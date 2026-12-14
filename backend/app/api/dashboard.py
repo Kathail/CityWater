@@ -26,6 +26,7 @@ from app.models import (
     WorkOrderAsset,
     WorkOrderTimeLog,
 )
+from app.services.permissions import user_roles
 
 dashboard_bp = Blueprint("dashboard", __name__, url_prefix="/api/v1/dashboard")
 
@@ -112,14 +113,24 @@ def _wo_kpis(now: datetime, week_ago: datetime, month_ago: datetime) -> dict[str
 
     stops_completed_week = (
         db.session.scalar(
-            select(func.count()).select_from(WorkOrderAsset).where(WorkOrderAsset.completed_at >= week_ago)
+            select(func.count())
+            .select_from(WorkOrderAsset)
+            .join(WorkOrder, WorkOrderAsset.work_order_id == WorkOrder.id)
+            .where(
+                WorkOrder.deleted_at.is_(None),
+                WorkOrderAsset.completed_at >= week_ago,
+            )
         )
         or 0
     )
     hours_week = (
         db.session.scalar(
-            select(func.coalesce(func.sum(WorkOrderTimeLog.hours_decimal), 0)).where(
-                WorkOrderTimeLog.started_at >= week_ago
+            select(func.coalesce(func.sum(WorkOrderTimeLog.hours_decimal), 0))
+            .select_from(WorkOrderTimeLog)
+            .join(WorkOrder, WorkOrderTimeLog.work_order_id == WorkOrder.id)
+            .where(
+                WorkOrder.deleted_at.is_(None),
+                WorkOrderTimeLog.started_at >= week_ago,
             )
         )
         or 0
@@ -254,15 +265,18 @@ def _recent_activity(since: datetime) -> list[dict[str, Any]]:
     Each row carries the entity's human-readable code (`wo_number` /
     `sr_number` / `inspection_number`) when available, so the frontend
     can deep-link to the entity's detail page rather than the list.
-    Internal numeric ids are excluded from the response per CLAUDE.md
+    Internal numeric ids are excluded from the response per AGENTS.md
     "no internal IDs in URLs."
     """
+    restricted = not bool(user_roles(current_user) & {"admin", "supervisor", "readonly"})
+    fetch_limit = _ACTIVITY_PER_STREAM * 4 if restricted else _ACTIVITY_PER_STREAM
+
     comment_rows = (
         db.session.execute(
             select(Comment)
             .where(Comment.created_at >= since)
             .order_by(desc(Comment.created_at))
-            .limit(_ACTIVITY_PER_STREAM)
+            .limit(fetch_limit)
         )
         .scalars()
         .all()
@@ -278,15 +292,17 @@ def _recent_activity(since: datetime) -> list[dict[str, Any]]:
                 AuditLog.action.in_(("wo_transition", "sr_transition", "sr_dispatch")),
             )
             .order_by(desc(AuditLog.occurred_at))
-            .limit(_ACTIVITY_PER_STREAM)
+            .limit(fetch_limit)
         )
         .scalars()
         .all()
     )
 
     # Resolve internal entity_ids → human codes in batched lookups
-    # (one query per entity type, regardless of row count).
-    code_lookup = _activity_code_lookup(comment_rows, audit_rows)
+    # (one query per entity type, regardless of row count). When `restricted`
+    # is True (tech/intake), only visible WO / Inspection rows are included in
+    # the lookup and all other WO / Inspection events are dropped.
+    code_lookup = _activity_code_lookup(comment_rows, audit_rows, restricted=restricted)
 
     def _coerce_id(v: Any) -> int | None:
         try:
@@ -294,10 +310,21 @@ def _recent_activity(since: datetime) -> list[dict[str, Any]]:
         except (TypeError, ValueError):
             return None
 
+    def _is_visible(canon: str, eid: int | None) -> bool:
+        if not restricted or canon not in {"work_order", "inspection"}:
+            return True
+        return eid is not None and (canon, eid) in code_lookup
+
     items: list[dict[str, Any]] = []
+    comment_count = 0
     for c in comment_rows:
+        if comment_count >= _ACTIVITY_PER_STREAM:
+            break
         canon = _canon_entity_type(c.entity_type)
         eid = _coerce_id(c.entity_id)
+        if not _is_visible(canon, eid):
+            continue
+        comment_count += 1
         items.append(
             {
                 "kind": "comment",
@@ -307,9 +334,15 @@ def _recent_activity(since: datetime) -> list[dict[str, Any]]:
                 "summary": c.body[:140],
             }
         )
+    audit_count = 0
     for ev in audit_rows:
+        if audit_count >= _ACTIVITY_PER_STREAM:
+            break
         canon = _canon_entity_type(ev.entity_type)
         eid = _coerce_id(ev.entity_id)
+        if not _is_visible(canon, eid):
+            continue
+        audit_count += 1
         before = (ev.before or {}).get("status") if isinstance(ev.before, dict) else None
         after = (ev.after or {}).get("status") if isinstance(ev.after, dict) else None
         items.append(
@@ -343,7 +376,9 @@ def _canon_entity_type(t: str) -> str:
     return _ENTITY_TYPE_CANONICAL.get(t, t)
 
 
-def _activity_code_lookup(comment_rows, audit_rows) -> dict[tuple[str, int], str]:
+def _activity_code_lookup(
+    comment_rows, audit_rows, *, restricted: bool = False
+) -> dict[tuple[str, int], str]:
     """Batch-resolve (canonical entity_type, entity_id) → human code
     for every activity row. One SELECT per entity type, regardless of
     row count. Tenant scoping comes from the session listener (all
@@ -363,9 +398,12 @@ def _activity_code_lookup(comment_rows, audit_rows) -> dict[tuple[str, int], str
     out: dict[tuple[str, int], str] = {}
 
     if "work_order" in by_type:
-        rows = db.session.execute(
-            select(WorkOrder.id, WorkOrder.wo_number).where(WorkOrder.id.in_(by_type["work_order"]))
-        ).all()
+        wo_stmt = select(WorkOrder.id, WorkOrder.wo_number).where(
+            WorkOrder.id.in_(by_type["work_order"])
+        )
+        if restricted:
+            wo_stmt = wo_stmt.where(WorkOrder.assigned_to == current_user.id)
+        rows = db.session.execute(wo_stmt).all()
         for wo_id, code in rows:
             out[("work_order", wo_id)] = code
     if "service_request" in by_type:
@@ -377,11 +415,19 @@ def _activity_code_lookup(comment_rows, audit_rows) -> dict[tuple[str, int], str
         for sr_id, code in rows:
             out[("service_request", sr_id)] = code
     if "inspection" in by_type:
-        rows = db.session.execute(
-            select(Inspection.id, Inspection.inspection_number).where(
-                Inspection.id.in_(by_type["inspection"])
+        ins_stmt = select(Inspection.id, Inspection.inspection_number).where(
+            Inspection.id.in_(by_type["inspection"])
+        )
+        if restricted:
+            ins_stmt = ins_stmt.outerjoin(
+                WorkOrder, Inspection.work_order_id == WorkOrder.id
+            ).where(
+                or_(
+                    Inspection.performed_by == current_user.id,
+                    WorkOrder.assigned_to == current_user.id,
+                )
             )
-        ).all()
+        rows = db.session.execute(ins_stmt).all()
         for ins_id, code in rows:
             out[("inspection", ins_id)] = code
 
@@ -500,7 +546,7 @@ def _throughput_14d(now: datetime) -> list[dict[str, Any]]:
     fourteen_days_ago = today_start - timedelta(days=13)
     rows = db.session.execute(
         select(
-            func.date_trunc("day", WorkOrder.completed_at).label("day"),
+            func.date_trunc("day", WorkOrder.completed_at, "UTC").label("day"),
             func.count().label("n"),
         )
         .where(

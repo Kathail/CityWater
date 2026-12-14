@@ -1,6 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
+import { Alert } from "../../components/Alert";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { StatusPill, type PillTone } from "../../components/StatusPill";
 import { ApiError } from "../../lib/apiClient";
+import { translateApiError } from "../../lib/translateApiError";
 import { useInspections } from "../inspections/hooks";
 import { useServiceRequests } from "../service-requests/hooks";
 import { useWorkOrders } from "../work-orders/hooks";
@@ -19,10 +23,10 @@ const KIND_LABELS: Record<LinkKind, string> = {
   caused_by: "caused by",
 };
 
-const KIND_PILL: Record<LinkKind, string> = {
-  parent_of: "bg-violet-500/15 text-violet-200 ring-1 ring-violet-500/30",
-  related: "bg-signal/15 text-cyan-100 ring-1 ring-signal/30",
-  caused_by: "bg-amber-500/15 text-amber-200 ring-1 ring-amber-500/30",
+const KIND_TONE: Record<LinkKind, PillTone> = {
+  parent_of: "neutral",
+  related: "info",
+  caused_by: "warning",
 };
 
 interface Props {
@@ -35,14 +39,15 @@ export function LinkedItems({ entityType, entityId }: Props) {
   const links = useLinks(entityType, entityId);
   const remove = useDeleteLink(entityType, entityId);
   const [adding, setAdding] = useState(false);
+  const [unlinkTarget, setUnlinkTarget] = useState<{ id: number; label: string } | null>(null);
+  const [unlinkError, setUnlinkError] = useState<string | null>(null);
 
   return (
     <section className="surface p-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-xs font-medium uppercase tracking-wider text-slate-500">
-          Linked items
-        </h2>
+        <h2 className="section-label">Linked items</h2>
         <button
+          type="button"
           onClick={() => setAdding((v) => !v)}
           className="text-xs text-signal hover:text-cyan-100 hover:underline"
         >
@@ -54,23 +59,45 @@ export function LinkedItems({ entityType, entityId }: Props) {
         <AddLinkForm sourceType={entityType} sourceId={entityId} onDone={() => setAdding(false)} />
       )}
 
+      {links.isError && <Alert className="mt-3">Failed to load linked items.</Alert>}
+
       <ul className="mt-3 divide-y divide-slate-800">
         {links.isLoading && <li className="py-3 text-sm text-slate-400">Loading…</li>}
-        {links.isError && (
-          <li className="py-3 text-sm text-red-400">Failed to load linked items.</li>
-        )}
         {links.data && links.data.items.length === 0 && (
-          <li className="py-3 text-sm text-slate-500">No linked items yet.</li>
+          <li className="py-3 text-sm text-slate-400">No linked items yet.</li>
         )}
         {links.data?.items.map((link) => (
           <LinkRow
             key={link.id}
             link={link}
             self={{ type: entityType, id: entityId }}
-            onRemove={() => remove.mutate(link.id)}
+            onRequestRemove={(label) => {
+              setUnlinkError(null);
+              setUnlinkTarget({ id: link.id, label });
+            }}
           />
         ))}
       </ul>
+
+      {unlinkTarget && (
+        <ConfirmDialog
+          title={`Unlink ${unlinkTarget.label}?`}
+          message="This removes the link between the two records. Neither record is deleted."
+          confirmLabel="Unlink"
+          errorMessage={unlinkError}
+          busy={remove.isPending}
+          onConfirm={() =>
+            remove.mutate(unlinkTarget.id, {
+              onSuccess: () => setUnlinkTarget(null),
+              onError: (err) => setUnlinkError(translateApiError(err)),
+            })
+          }
+          onCancel={() => {
+            setUnlinkTarget(null);
+            setUnlinkError(null);
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -78,11 +105,11 @@ export function LinkedItems({ entityType, entityId }: Props) {
 function LinkRow({
   link,
   self,
-  onRemove,
+  onRequestRemove,
 }: {
   link: LinkRead;
   self: { type: LinkEntityType; id: number };
-  onRemove: () => void;
+  onRequestRemove: (label: string) => void;
 }) {
   const { slug } = useParams<{ slug: string }>();
   // Determine which side of the link is "the other" relative to `self`.
@@ -95,22 +122,20 @@ function LinkRow({
 
   const path = otherRef
     ? otherType === "work_order"
-      ? `/${slug}/work-orders/${otherRef}`
+      ? `/${slug}/work-orders/${encodeURIComponent(otherRef)}`
       : otherType === "service_request"
-        ? `/${slug}/service-requests/${otherRef}`
-        : `/${slug}/inspections/${otherRef}`
+        ? `/${slug}/service-requests/${encodeURIComponent(otherRef)}`
+        : `/${slug}/inspections/${encodeURIComponent(otherRef)}`
     : null;
 
   return (
     <li className="py-3 text-sm flex items-start justify-between gap-3">
       <div className="flex-1 min-w-0">
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-slate-400">
           {ENTITY_LABELS[self.type]} {directionLabel}
         </p>
         <p className="mt-0.5 flex items-center gap-2">
-          <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${KIND_PILL[link.kind]}`}>
-            {ENTITY_LABELS[otherType]}
-          </span>
+          <StatusPill tone={KIND_TONE[link.kind]}>{ENTITY_LABELS[otherType]}</StatusPill>
           {path && otherRef ? (
             <Link
               to={path}
@@ -119,12 +144,17 @@ function LinkRow({
               {otherRef}
             </Link>
           ) : (
-            <span className="font-mono text-slate-500">{otherRef ?? "(deleted)"}</span>
+            <span className="font-mono text-slate-400">{otherRef ?? "(deleted)"}</span>
           )}
         </p>
         {link.note && <p className="mt-1 text-xs text-slate-400">{link.note}</p>}
       </div>
-      <button onClick={onRemove} className="btn-ghost px-2 py-1 text-xs" title="Remove link">
+      <button
+        type="button"
+        onClick={() => onRequestRemove(otherRef ?? ENTITY_LABELS[otherType])}
+        className="btn-ghost px-2 py-1 text-xs"
+        title="Remove link"
+      >
         Unlink
       </button>
     </li>
@@ -207,7 +237,7 @@ function AddLinkForm({
       onSubmit={onSubmit}
       className="mt-3 space-y-2 rounded border border-slate-800 bg-slate-950/40 p-3 text-sm"
     >
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <label className="block text-xs">
           <span className="text-slate-400">Type</span>
           <select
@@ -220,7 +250,7 @@ function AddLinkForm({
             <option value="inspection">Inspection</option>
           </select>
         </label>
-        <label className="block text-xs col-span-2">
+        <label className="block text-xs sm:col-span-2">
           <span className="text-slate-400">Number</span>
           <input
             className="input font-mono"
@@ -268,11 +298,7 @@ function AddLinkForm({
         />
       </label>
 
-      {errorMessage && (
-        <p className="rounded border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-300">
-          {errorMessage}
-        </p>
-      )}
+      {errorMessage && <Alert>{errorMessage}</Alert>}
 
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onDone} className="btn-ghost px-3 py-1.5 text-xs">

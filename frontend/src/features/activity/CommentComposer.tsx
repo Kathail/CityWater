@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent } from "react";
+import { Alert } from "../../components/Alert";
 import { ApiError } from "../../lib/apiClient";
 import { useAssets } from "../assets/hooks";
 import { ChecklistDraft } from "../tasks/ChecklistDraft";
@@ -164,7 +165,7 @@ export function CommentComposer({
                 {ref.comment ? (
                   <span className="text-slate-300">— {ref.comment}</span>
                 ) : (
-                  <span className="text-xs text-slate-500">(no observations recorded)</span>
+                  <span className="text-xs text-slate-400">(no observations recorded)</span>
                 )}
               </li>
             ))}
@@ -173,11 +174,12 @@ export function CommentComposer({
       )}
       <textarea
         ref={textareaRef}
+        aria-label="Add a comment"
         value={body}
         onChange={(e) => setBody(e.target.value)}
         rows={3}
         placeholder="Add a comment…"
-        className="block w-full rounded-md border border-slate-700 bg-slate-950/60 px-3 py-2 text-base text-slate-100 placeholder-slate-500 focus:border-signal focus:outline-none"
+        className="block w-full rounded-md border border-slate-700 bg-slate-950/60 px-3 py-2 text-base text-slate-100 placeholder-slate-400 focus:border-signal focus:outline-none focus:ring-1 focus:ring-signal/60"
       />
 
       {task && <ChecklistDraft task={task} taskData={taskData ?? {}} onPick={applySuggestion} />}
@@ -202,7 +204,7 @@ export function CommentComposer({
           <button
             type="button"
             onClick={() => setBody("")}
-            className="text-xs text-slate-400 hover:text-red-300 hover:underline"
+            className="text-xs text-slate-400 hover:text-rose-300 hover:underline"
           >
             Clear
           </button>
@@ -219,10 +221,11 @@ export function CommentComposer({
       {pickerOpen && (
         <div className="rounded-md border border-slate-800 bg-slate-950/60 p-3 space-y-2">
           <input
+            aria-label="Search assets to reference"
             value={assetQuery}
             onChange={(e) => setAssetQuery(e.target.value)}
             placeholder="Type asset UID, material, manufacturer…"
-            className="block w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-signal focus:outline-none"
+            className="block w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder-slate-400 focus:border-signal focus:outline-none focus:ring-1 focus:ring-signal/60"
             autoFocus
           />
           <div className="flex flex-wrap gap-2">
@@ -238,18 +241,14 @@ export function CommentComposer({
               </button>
             ))}
             {assets.data && assets.data.items.length === 0 && assetQuery && (
-              <p className="text-xs text-slate-500">No matching assets.</p>
+              <p className="text-xs text-slate-400">No matching assets.</p>
             )}
-            {!assetQuery && <p className="text-xs text-slate-500">Start typing to search.</p>}
+            {!assetQuery && <p className="text-xs text-slate-400">Start typing to search.</p>}
           </div>
         </div>
       )}
 
-      {errorMessage && (
-        <p className="rounded border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
-          {errorMessage}
-        </p>
-      )}
+      {errorMessage && <Alert>{errorMessage}</Alert>}
     </form>
   );
 }

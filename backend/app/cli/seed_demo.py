@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import click
-from flask import Flask, g
+from flask import Flask, current_app, g
 from flask.cli import with_appcontext
 from sqlalchemy import select
 
@@ -101,6 +101,7 @@ def _make_asset(
 
 
 def _wipe_demo() -> None:
+    # justified: CLI demo-seed wipes only the dedicated `demo` slug tenant explicitly by tenant_id
     g.skip_tenant_filter = True
     g.tenant_id = None
     existing = db.session.scalar(select(Tenant).where(Tenant.slug == DEMO_SLUG))
@@ -157,6 +158,7 @@ def _wipe_demo() -> None:
 
 
 def _seed() -> None:
+    # justified: CLI demo-seed creates the demo tenant from scratch and pins g.tenant_id immediately after flush
     g.skip_tenant_filter = True
     random.seed(42)  # stable output across runs
 
@@ -911,6 +913,12 @@ def register(app: Flask) -> None:
     )
     @with_appcontext
     def seed_demo(force: bool):
+        settings = current_app.config.get("SETTINGS")
+        if settings and settings.environment == "production" and not force:
+            raise click.ClickException(
+                "Refusing to run seed-demo in production without --force"
+            )
+        # justified: CLI demo-seed checks whether the `demo` tenant slug exists before seeding
         existing = db.session.scalar(
             select(Tenant).where(Tenant.slug == DEMO_SLUG).execution_options(skip_tenant_filter=True)
         )

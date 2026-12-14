@@ -11,13 +11,37 @@
     <link rel="canonical" href="https://citywater.ca/privacy" />
     <meta name="robots" content="index,follow" />
 
-    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <link rel="apple-touch-icon" href="./favicon.svg" />
+    <!-- Open Graph / social -->
+    <meta property="og:title" content="Privacy — CityWater" />
+    <meta
+      property="og:description"
+      content="What CityWater collects, why, and what you can do about it."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://citywater.ca/privacy" />
+    <meta property="og:site_name" content="CityWater" />
+    <meta property="og:locale" content="en_CA" />
+    <meta property="og:image" content="https://citywater.ca/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="CityWater — public-works software for small water utilities" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Privacy — CityWater" />
+    <meta
+      name="twitter:description"
+      content="What CityWater collects, why, and what you can do about it."
+    />
+    <meta name="twitter:image" content="https://citywater.ca/og-image.png" />
+
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT,WONK@9..144,400;9..144,500;9..144,600;9..144,700&family=Public+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT,WONK@0,9..144,400..700,0..100,0..1;1,9..144,400..700,0..100,0..1&family=Public+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="./dist/output.css" />
@@ -45,7 +69,7 @@
           <span class="font-display text-2xl font-semibold tracking-tight">CityWater</span>
           <span class="section-num">CA</span>
         </a>
-        <nav aria-label="Primary" class="flex items-center gap-6 md:gap-8">
+        <nav aria-label="Primary" class="flex items-center gap-4 md:gap-7">
           <a
             href="/#what"
             class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
@@ -61,10 +85,48 @@
             class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
             >Who it's for</a
           >
+          <a
+            href="https://app.citywater.ca/login"
+            class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
+            >Sign in</a
+          >
           <a href="https://app.citywater.ca/try-demo" class="btn-primary text-sm"
             >Try the demo
             <span class="arrow" aria-hidden="true">→</span></a
           >
+          <details class="mobile-menu relative md:hidden">
+            <summary
+              aria-label="Open navigation menu"
+              class="cursor-pointer rounded-sm border border-[var(--color-rule-strong)] px-3 py-2 font-mono text-xs uppercase tracking-wider text-[var(--color-ink)]"
+            >
+              Menu
+            </summary>
+            <div
+              class="absolute right-0 top-full z-20 mt-2 w-52 border border-[var(--color-rule-strong)] bg-[var(--color-paper)] py-2"
+            >
+              <a
+                href="/#what"
+                class="block px-4 py-2 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                >What's in the box</a
+              >
+              <a
+                href="/#setup"
+                class="block px-4 py-2 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                >Setup</a
+              >
+              <a
+                href="/#who"
+                class="block px-4 py-2 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                >Who it's for</a
+              >
+              <hr class="rule-dotted my-1" />
+              <a
+                href="https://app.citywater.ca/login"
+                class="block px-4 py-2 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-2)]"
+                >Sign in</a
+              >
+            </div>
+          </details>
         </nav>
       </div>
     </header>
@@ -77,7 +139,7 @@
         Privacy.
       </h1>
       <p class="mt-3 text-sm text-[var(--color-ink-faint)]">
-        Last updated <time datetime="2026-05-07">2026-05-07</time>.
+        Last updated <time datetime="2026-12-14">2026-12-14</time>.
       </p>
       <nav aria-label="Legal" class="mt-4 flex gap-5 text-sm">
         <span class="text-[var(--color-ink)]" aria-current="page">Privacy</span>
@@ -220,14 +282,32 @@
                 <td class="py-2 pr-4">Photo and file attachment storage</td>
                 <td class="py-2">United States</td>
               </tr>
-              <tr>
+              <tr class="border-b border-[var(--color-rule)]">
                 <td class="py-2 pr-4">Resend</td>
                 <td class="py-2 pr-4">Transactional email</td>
                 <td class="py-2">United States</td>
               </tr>
+              <tr class="border-b border-[var(--color-rule)]">
+                <td class="py-2 pr-4">Google Fonts (browser-direct)</td>
+                <td class="py-2 pr-4">Web font stylesheets and WOFF2 files on citywater.ca and app.citywater.ca</td>
+                <td class="py-2">Global CDN (Google LLC)</td>
+              </tr>
+              <tr>
+                <td class="py-2 pr-4">OpenStreetMap Foundation (browser-direct)</td>
+                <td class="py-2 pr-4">Base map raster tiles when viewing maps in app.citywater.ca</td>
+                <td class="py-2">Global CDN (OSM)</td>
+              </tr>
             </tbody>
           </table>
         </div>
+        <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
+          <strong class="font-medium text-[var(--color-ink)]">Direct browser requests.</strong>
+          When loading pages or maps, your browser requests web fonts directly from Google Fonts
+          and base map tiles directly from OpenStreetMap tile servers. Those requests do not carry
+          CityWater session cookies or tenant records, but your browser transmits standard network
+          metadata (such as your IP address, user agent, and map viewport tile coordinates) to
+          those providers under their respective privacy policies.
+        </p>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
           If we add a sub-processor, this list updates before they begin handling data. We
           disclose information when required by law (subpoena, court order, regulatory request)
@@ -391,12 +471,9 @@
           </nav>
         </div>
         <p class="mt-6 border-t border-[var(--color-rule)] pt-4 text-xs">
-          © <span id="footer-year">2026</span> CityWater
+          © 2026 CityWater
         </p>
       </div>
     </footer>
-    <script>
-      document.getElementById("footer-year").textContent = new Date().getFullYear();
-    </script>
   </body>
 </html>

@@ -18,7 +18,7 @@ export function AdminLayout() {
   if (!user) return null;
   if (!isAdmin) {
     return (
-      <div className="p-8 text-slate-200">
+      <div className="p-4 sm:p-8 text-slate-200">
         <h1 className="text-2xl font-semibold">Admin</h1>
         <p className="mt-2 text-sm">
           You need the <code className="rounded bg-slate-800 px-1">admin</code> role to access this
@@ -29,21 +29,24 @@ export function AdminLayout() {
   }
 
   return (
-    <div className="space-y-4 p-8">
+    <div className="space-y-4 p-4 sm:p-8">
       <header>
         <h1 className="text-2xl font-semibold text-slate-100">Admin</h1>
         <p className="text-sm text-slate-400">
           Tenant settings, users, invitations, and the asset class catalog.
         </p>
       </header>
-      <nav className="flex gap-2 border-b border-slate-800">
+      <nav
+        aria-label="Admin sections"
+        className="flex flex-wrap gap-2 overflow-x-auto border-b border-slate-800"
+      >
         {TABS.map((t) => (
           <NavLink
             key={t.to}
-            to={`/${slug}/admin/${t.to}`}
-            end
+            to={`/${encodeURIComponent(slug ?? "")}/admin/${t.to}`}
+            end={t.to !== "task-definitions"}
             className={({ isActive }) =>
-              `border-b-2 px-3 py-2 text-sm transition-colors ${
+              `whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors ${
                 isActive
                   ? "border-signal text-slate-100"
                   : "border-transparent text-slate-400 hover:border-slate-700 hover:text-slate-100"

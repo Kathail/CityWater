@@ -53,9 +53,7 @@ export function SmartCommentChips({ smartComments, taskData, onPick, className }
 
   return (
     <div className={className}>
-      <p className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-500">
-        Suggestions
-      </p>
+      <p className="mb-2 section-label">Suggestions</p>
       <div className="flex flex-wrap gap-2">
         {visible.map((s) =>
           s.missing.length > 0 ? (
@@ -67,7 +65,7 @@ export function SmartCommentChips({ smartComments, taskData, onPick, className }
               key={s.id}
               aria-disabled="true"
               title={`Fill ${s.missing.join(", ")} above to enable this suggestion`}
-              className="min-h-11 max-w-full cursor-not-allowed rounded-full border border-dashed border-slate-700 bg-slate-900/40 px-3 py-1.5 text-left text-sm text-slate-500"
+              className="min-h-11 max-w-full cursor-not-allowed rounded-full border border-dashed border-slate-700 bg-slate-900/40 px-3 py-1.5 text-left text-sm text-slate-400"
             >
               <span>{s.text}</span>
               <span className="ml-2 font-mono text-[10px] uppercase tracking-wider text-amber-300/80">
@@ -79,7 +77,7 @@ export function SmartCommentChips({ smartComments, taskData, onPick, className }
               key={s.id}
               type="button"
               onClick={() => onPick(s.text)}
-              className="min-h-11 max-w-full rounded-full border border-signal/40 bg-signal/10 px-3 py-1.5 text-left text-sm text-blue-100 hover:border-signal hover:bg-signal/20"
+              className="min-h-11 max-w-full rounded-full border border-signal/40 bg-signal/10 px-3 py-1.5 text-left text-sm text-cyan-100 hover:border-signal hover:bg-signal/20"
               title="Tap to insert. You can edit it after."
             >
               {s.text}

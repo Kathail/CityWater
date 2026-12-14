@@ -1,10 +1,29 @@
 import { getDB } from "./db";
+import { getActiveSessionOwner } from "./sessionOwner";
 
 const MAX_ENTRIES = 64;
 
-export async function cacheAssetResponse(url: string, payload: unknown): Promise<void> {
+function resolveTenantKey(url: string, tenantSlug?: string): { slug: string; key: string } | null {
+  const slug = tenantSlug ?? getActiveSessionOwner()?.tenantSlug;
+  if (!slug) return null;
+  return { slug, key: `${slug}::${url}` };
+}
+
+export async function cacheAssetResponse(
+  url: string,
+  payload: unknown,
+  tenantSlug?: string,
+): Promise<void> {
+  const resolved = resolveTenantKey(url, tenantSlug);
+  if (!resolved) return;
+
   const db = await getDB();
-  await db.put("assets_cache", { url, cachedAt: Date.now(), payload });
+  await db.put("assets_cache", {
+    url: resolved.key,
+    tenantSlug: resolved.slug,
+    cachedAt: Date.now(),
+    payload,
+  });
 
   // Trim oldest entries past the cap.
   const total = await db.count("assets_cache");
@@ -16,9 +35,12 @@ export async function cacheAssetResponse(url: string, payload: unknown): Promise
   }
 }
 
-export async function readAssetResponse(url: string): Promise<unknown | null> {
+export async function readAssetResponse(url: string, tenantSlug?: string): Promise<unknown | null> {
+  const resolved = resolveTenantKey(url, tenantSlug);
+  if (!resolved) return null;
+
   const db = await getDB();
-  const entry = await db.get("assets_cache", url);
+  const entry = await db.get("assets_cache", resolved.key);
   return entry ? entry.payload : null;
 }
 

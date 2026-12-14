@@ -69,7 +69,7 @@ export function LiveFeed({ activity, slug, tab }: Props) {
 
       {activity.length === 0 ? (
         <div className="flex flex-1 items-center justify-center px-4 py-12">
-          <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-slate-600">
+          <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-slate-400">
             Quiet last 48 hours
           </p>
         </div>
@@ -121,13 +121,11 @@ function FeedRow({
   // Recency tone: top of the list (newest) is brighter; older items
   // fade so the eye lands on what just happened. Five tone steps —
   // anything older than that is the muted floor.
-  const toneStep = Math.min(4, Math.floor((recencyRank / Math.max(1, total)) * 5));
+  const toneStep = Math.min(2, Math.floor((recencyRank / Math.max(1, total)) * 3));
   const timeTone = [
     "text-slate-200",
     "text-slate-300",
     "text-slate-400",
-    "text-slate-500",
-    "text-slate-600",
   ][toneStep];
 
   return (
@@ -156,7 +154,7 @@ function FeedRow({
                 {item.entity_code}
               </span>
             )}
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-slate-600">
+            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-slate-400">
               · {KIND_LABEL[item.kind]}
             </span>
           </span>

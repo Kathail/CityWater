@@ -21,6 +21,7 @@ def next_sr_number(tenant_id: int) -> str:
             ServiceRequest.tenant_id == tenant_id,
             ServiceRequest.sr_number.like(f"{prefix}%"),
         )
+        # justified: explicitly scoped by ServiceRequest.tenant_id == tenant_id; allows CLI/worker calls
         .execution_options(skip_tenant_filter=True, include_deleted=True)
     ).all()
     max_num = 0

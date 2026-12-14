@@ -4,6 +4,7 @@ from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.errors import ConflictError, ValidationError
 from app.extensions import db
@@ -48,6 +49,10 @@ def create_template():
         instructions=data.instructions,
     )
     db.session.add(template)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError as e:
+        db.session.rollback()
+        raise ConflictError(f"template {data.name!r} already exists", code="template_name_taken") from e
     db.session.refresh(template)
     return jsonify(_payload(template)), 201

@@ -1,9 +1,9 @@
 """`flask schedules-tick` — fan out due schedules across all tenants.
 
-Cron-driven entry point. Runs every hour in production. Sets
-`g.skip_tenant_filter = True` and processes all active schedules with
-`next_run_at <= now`. Failures on individual schedules are logged and skipped
-so one bad rrule doesn't kill the whole tick.
+Cron-driven entry point. Runs every hour in production. Invokes
+`tick(now, tenant_id=None)` to process all active schedules across tenants
+with `next_run_at <= now`, isolating each schedule in a savepoint and scoping
+all child lookups by `schedule.tenant_id`.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ def register(app: Flask) -> None:
     def schedules_tick() -> None:
         """Process every due schedule. Cron entry-point."""
         now = datetime.now(UTC)
-        summary = tick(now)
+        summary = tick(now, tenant_id=None)
         click.echo(
             f"[schedules-tick {now.isoformat()}] processed="
             f"{summary['schedules_processed']} fired={summary['fired']} "

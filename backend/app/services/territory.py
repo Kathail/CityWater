@@ -13,8 +13,7 @@ to manual selection rather than guessing.
 
 from __future__ import annotations
 
-from datetime import date as Date
-from datetime import datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import func, select
@@ -59,7 +58,7 @@ def primary_operator_for(
     tenant_id: int,
     location: Any,
     asset_id: int | None,
-    on_date: Date | None = None,
+    on_date: date | None = None,
 ) -> int | None:
     """Return the user_id of the operator on shift for this entity, or
     None if the routing has no unambiguous default.
@@ -71,7 +70,7 @@ def primary_operator_for(
          (dispatcher picks). Two operators at priority 1 in the same
          area is also a tie; same outcome.
 
-    `on_date` defaults to today.
+    `on_date` defaults to today (UTC).
 
     `tenant_id` is required and applied as an explicit predicate on
     every query. Defense in depth — the SQLAlchemy session-level
@@ -81,7 +80,7 @@ def primary_operator_for(
     explicit guard means a no-context call returns nothing instead of
     silently leaking rows from another tenant.
     """
-    on_date = on_date or datetime.now().date()
+    on_date = on_date or datetime.now(UTC).date()
     area_ids = _containing_area_ids(
         tenant_id=tenant_id, location=location, asset_id=asset_id
     )
@@ -90,10 +89,14 @@ def primary_operator_for(
 
     rows = db.session.execute(
         select(DailyAssignment.user_id, DailyAssignment.priority)
+        .join(User, User.id == DailyAssignment.user_id)
         .where(
             DailyAssignment.tenant_id == tenant_id,
             DailyAssignment.area_id.in_(area_ids),
             DailyAssignment.on_date == on_date,
+            User.tenant_id == tenant_id,
+            User.is_active.is_(True),
+            User.deleted_at.is_(None),
         )
         .order_by(DailyAssignment.priority)
     ).all()
@@ -103,13 +106,4 @@ def primary_operator_for(
     candidates = {r.user_id for r in rows if r.priority == top_priority}
     if len(candidates) != 1:
         return None
-    user_id = candidates.pop()
-    # Sanity check: don't auto-assign an inactive operator. select()
-    # rather than session.get() so the tenant-filter listener applies
-    # (matches the anti-pattern note in service_requests.py::_payload).
-    user = db.session.scalar(
-        select(User).where(User.id == user_id, User.tenant_id == tenant_id)
-    )
-    if user is None or not user.is_active:
-        return None
-    return user_id
+    return candidates.pop()

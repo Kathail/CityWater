@@ -18,7 +18,7 @@ const TONE: Record<string, string> = {
   default: "text-slate-100",
   success: "text-emerald-300",
   warning: "text-amber-300",
-  danger: "text-red-300",
+  danger: "text-rose-300",
   muted: "text-slate-400",
 };
 
@@ -52,9 +52,9 @@ function Stat({ label, value, to, tone = "default", sub, active = false }: StatP
   const ring = active ? "ring-1 ring-signal/40 bg-signal/5" : "";
   const inner = (
     <>
-      <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500">{label}</p>
+      <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{label}</p>
       <p className={`text-lg font-semibold tabular-nums leading-tight ${cls}`}>{value}</p>
-      {sub && <p className="text-[10px] text-slate-500">{sub}</p>}
+      {sub && <p className="text-[11px] text-slate-400">{sub}</p>}
     </>
   );
   if (to) {

@@ -17,11 +17,10 @@
   --color-paper-2: #efe9dc;
   --color-ink: #1a1815;
   --color-ink-soft: #4a463f;
-  /* Bumped from #8a847a → #6e6960 to clear WCAG AA (~4.6:1 on paper).
-     Used for section markers + footer copy + the "or email me directly"
-     secondary lines. Old value sat at ~3:1, fine for large text but
-     borderline for small. */
-  --color-ink-faint: #6e6960;
+  /* Bumped from #6e6960 → #635e56 to clear WCAG AA (>= 4.5:1) on both
+     --color-paper (#f6f2ea) and the alternating --color-band (#ebe4d4).
+     Used for section markers + footer copy + secondary lines. */
+  --color-ink-faint: #635e56;
   --color-rule: #2a282510;
   --color-rule-strong: #2a282530;
 
@@ -110,12 +109,11 @@ body {
   background-attachment: scroll, scroll, scroll;
 }
 
-/* Alternating section bands — every other top-level <section> on the
-   landing page picks up a slightly darker cream wash so the page reads
-   as a sequence of chapters when scrolled, not one undifferentiated
-   wall of paper. Selector targets sections that are direct children of
-   <body> (skips nested <section>s inside e.g. the Final CTA card). */
-body > section:nth-of-type(even) {
+/* Alternating section bands — every other top-level <section> inside
+   <main> on the landing page picks up a slightly darker cream wash so
+   the page reads as a sequence of chapters when scrolled, not one
+   undifferentiated wall of paper. */
+main > section:nth-of-type(even) {
   background-color: var(--color-band);
   position: relative;
   z-index: 1;
@@ -284,9 +282,28 @@ body > footer {
 .reveal-3 { animation-delay: 220ms; }
 .reveal-4 { animation-delay: 320ms; }
 
+/* Keyboard focus indicators (WCAG 2.4.7) */
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible,
+.btn-primary:focus-visible,
+.btn-secondary:focus-visible {
+  outline: 2px solid var(--color-ochre);
+  outline-offset: 2px;
+}
+
+/* Remove default disclosure triangle on mobile menu <summary> */
+.mobile-menu > summary {
+  list-style: none;
+}
+.mobile-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .reveal { opacity: 1; animation: none; }
-  .btn-primary { transition: none; }
+  .btn-primary,
+  .btn-primary .arrow { transition: none; }
 }
 
 /* Selection */

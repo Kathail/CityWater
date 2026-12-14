@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import timedelta
+
 from flask import Flask, g, jsonify
 from flask_login import current_user
 from flask_wtf.csrf import generate_csrf
@@ -50,24 +52,37 @@ def create_app(settings: Settings | None = None) -> Flask:
     settings = settings or Settings()
     configure_logging(settings)
 
+    # Lock down ReportLab globally so ParaParser cannot fetch remote/local URIs.
+    try:
+        from reportlab import rl_config
+
+        rl_config.trustedSchemes = []
+        rl_config.trustedHosts = []
+    except ImportError:
+        pass
+
     app = Flask(__name__)
-    # Behind Railway's load balancer the inbound socket is the proxy, not the
-    # client. ProxyFix rewrites WSGI environ from X-Forwarded-* headers so:
+    # Behind reverse proxies (e.g. Railway -> Nginx -> Gunicorn), ProxyFix
+    # rewrites WSGI environ from X-Forwarded-* headers so:
     #   - request.is_secure / url_scheme reflect the original https request
-    #     (Secure-cookie + HSTS branches in security.py + __init__.py)
     #   - request.remote_addr is the real client (rate-limit + audit log)
-    # x_for=1 / x_proto=1 / x_host=1 — Railway sets exactly one hop. Bumping
-    # the count would let a client spoof these headers if they ever reached
-    # the app directly. Keep at 1 unless infrastructure changes.
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+    # Match trusted_proxy_hops to the exact proxy hop count in deployment.
+    if settings.trusted_proxy_hops > 0:
+        app.wsgi_app = ProxyFix(
+            app.wsgi_app,
+            x_for=settings.trusted_proxy_hops,
+            x_proto=1,
+            x_host=1,
+        )
     app.config["SETTINGS"] = settings
     app.config["SECRET_KEY"] = settings.secret_key
     app.config["SQLALCHEMY_DATABASE_URI"] = settings.database_url
     app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
-    app.config["SESSION_COOKIE_SECURE"] = settings.environment == "production"
+    app.config["SESSION_COOKIE_SECURE"] = settings.environment not in {"development", "test"}
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-    app.config["WTF_CSRF_TIME_LIMIT"] = None
+    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=12)
+    app.config["WTF_CSRF_TIME_LIMIT"] = 43200
     # Imports cap at 10 MB; attachments at 25 MB. Flask uses one global limit,
     # so pick the larger; per-route enforcement adds finer checks.
     app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
@@ -91,9 +106,7 @@ def create_app(settings: Settings | None = None) -> Flask:
 
     @login_manager.user_loader
     def load_user(user_id: str):
-        # Bypass the tenant filter — at session-load time, g.tenant_id isn't
-        # set yet (we're populating it). Without the bypass, the listener
-        # filters out the user we're trying to load.
+        # justified: session user_loader resolves current_user before g.tenant_id is populated
         return db.session.scalar(select(User).where(User.id == int(user_id)).execution_options(skip_tenant_filter=True))
 
     @login_manager.unauthorized_handler

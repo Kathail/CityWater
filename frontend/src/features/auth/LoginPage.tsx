@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError } from "../../lib/apiClient";
+import { clearSessionCaches, setActiveSessionOwner } from "../../lib/offline";
 import { translateApiError } from "../../lib/translateApiError";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
@@ -9,8 +10,7 @@ import { Logo } from "../../components/Logo";
 import { login, type AuthEnvelope } from "./api";
 import { ME_QUERY_KEY } from "./useAuth";
 
-// Demo tenant ships seeded by `flask seed-demo` and pre-loaded with 12
-// months of simulated work via `flask simulate-year`. Anyone hitting the
+// Sandbox demo tenant pre-loaded with simulated work. Anyone hitting the
 // "Try the demo" button lands on the admin profile of this tenant — the
 // data is sandbox content, no real customers.
 const DEMO_LOGIN = {
@@ -21,17 +21,25 @@ const DEMO_LOGIN = {
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
-  const [tenantSlug, setTenantSlug] = useState("");
+  const [tenantSlug, setTenantSlug] = useState(() => searchParams.get("slug") ?? "");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  async function completeLogin(data: AuthEnvelope) {
+    await clearSessionCaches();
+    queryClient.clear();
+    setActiveSessionOwner({ tenantSlug: data.tenant.slug, userId: data.user.id });
+    queryClient.setQueryData(ME_QUERY_KEY, data);
+    navigate(`/${encodeURIComponent(data.tenant.slug)}/`, { replace: true });
+  }
+
   const mutation = useMutation<AuthEnvelope, Error>({
     mutationFn: () => login({ tenant_slug: tenantSlug, email, password }),
     onSuccess: (data) => {
-      queryClient.setQueryData(ME_QUERY_KEY, data);
-      navigate(`/${data.tenant.slug}/`, { replace: true });
+      void completeLogin(data);
     },
     onError: (err) => setErrorMessage(translateApiError(err)),
   });
@@ -39,14 +47,13 @@ export function LoginPage() {
   const demoMutation = useMutation<AuthEnvelope, Error>({
     mutationFn: () => login(DEMO_LOGIN),
     onSuccess: (data) => {
-      queryClient.setQueryData(ME_QUERY_KEY, data);
-      navigate(`/${data.tenant.slug}/`, { replace: true });
+      void completeLogin(data);
     },
     onError: (err) => {
-      // Special-case the missing-seed scenario for the demo CTA — it's
-      // operational guidance, not a generic auth failure.
       if (err instanceof ApiError && err.code === "bad_credentials") {
-        setErrorMessage("Demo tenant isn't seeded. Run `flask seed-demo` then retry.");
+        setErrorMessage(
+          "The demo workspace is temporarily unavailable. Please try again later or sign in with your account.",
+        );
         return;
       }
       setErrorMessage(translateApiError(err));
@@ -69,7 +76,7 @@ export function LoginPage() {
       <div aria-hidden className="dot-grid-bg" />
       <form
         onSubmit={onSubmit}
-        className="relative z-10 w-full max-w-md console-panel space-y-4 p-6 shadow-2xl shadow-signal/5"
+        className="relative z-10 w-full max-w-md console-panel space-y-4 p-6"
       >
         <div className="flex items-center gap-3 border-b border-dashed border-slate-800 pb-4">
           <Logo size={40} />
@@ -118,7 +125,7 @@ export function LoginPage() {
           {mutation.isPending ? "Signing in…" : "Sign in"}
         </Button>
 
-        <div className="flex items-center gap-3 text-xs text-slate-500">
+        <div className="flex items-center gap-3 text-xs text-slate-400">
           <div className="h-px flex-1 bg-slate-800" />
           <span>or</span>
           <div className="h-px flex-1 bg-slate-800" />
@@ -135,7 +142,7 @@ export function LoginPage() {
         >
           {demoMutation.isPending ? "Loading demo…" : "Try the demo →"}
         </button>
-        <p className="text-center text-xs text-slate-500">
+        <p className="text-center text-xs text-slate-400">
           Sandbox tenant with 12 months of simulated work. No sign-up needed.
         </p>
 

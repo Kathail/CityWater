@@ -26,6 +26,7 @@ def list_pacp_codes():
         stmt = stmt.where(PacpCode.is_om.is_(True))
 
     rows = db.session.scalars(
+        # justified: PacpCode is a globally shared read-only standards catalog with no tenant_id
         stmt.order_by(PacpCode.group, PacpCode.code).execution_options(skip_tenant_filter=True)
     ).all()
     return jsonify([PacpCodeRead.model_validate(r).model_dump(mode="json") for r in rows])

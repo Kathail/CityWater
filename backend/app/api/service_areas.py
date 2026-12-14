@@ -16,8 +16,9 @@ from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
-from app.errors import NotFoundError, ValidationError
+from app.errors import ConflictError, NotFoundError, ValidationError
 from app.extensions import db
 from app.models import Asset, ServiceArea
 from app.schemas.service_area import (
@@ -90,11 +91,43 @@ def get_service_area(area_id: int):
     return jsonify(ServiceAreaRead.model_validate(_payload(area)).model_dump(mode="json"))
 
 
+def _validate_parent(parent_id: int | None, *, self_id: int | None = None) -> None:
+    """Verify `parent_id` belongs to `current_user.tenant_id` and creates no cycle."""
+    if parent_id is None:
+        return
+    if self_id is not None and parent_id == self_id:
+        raise ValidationError("service area cannot be its own parent", code="self_parent")
+    visited: set[int] = {self_id} if self_id is not None else set()
+    curr_id: int | None = parent_id
+    for _ in range(32):
+        if curr_id is None:
+            return
+        if curr_id in visited:
+            raise ValidationError("parent_id would create a cycle", code="parent_cycle")
+        visited.add(curr_id)
+        parent = db.session.scalar(
+            select(ServiceArea).where(
+                ServiceArea.id == curr_id,
+                ServiceArea.tenant_id == current_user.tenant_id,
+            )
+        )
+        if parent is None:
+            if curr_id == parent_id:
+                raise ValidationError(
+                    f"parent_id {parent_id} not found",
+                    code="unknown_parent",
+                )
+            return
+        curr_id = parent.parent_id
+    raise ValidationError("service area hierarchy too deep", code="parent_cycle")
+
+
 @service_areas_bp.post("")
 @login_required
 @require_roles("admin", "supervisor")
 def create_service_area():
     data = _validate(ServiceAreaCreate, request.get_json(silent=True) or {})
+    _validate_parent(data.parent_id)
     geom = _normalize_to_multipolygon(data.geometry)
     area = ServiceArea(
         tenant_id=current_user.tenant_id,
@@ -107,7 +140,14 @@ def create_service_area():
         attrs=data.attrs,
     )
     db.session.add(area)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError as e:
+        db.session.rollback()
+        raise ConflictError(
+            f"service area with code {data.code!r} already exists",
+            code="area_code_taken",
+        ) from e
     db.session.refresh(area)
     return jsonify(ServiceAreaRead.model_validate(_payload(area)).model_dump(mode="json")), 201
 
@@ -120,13 +160,22 @@ def update_service_area(area_id: int):
     area = db.session.scalar(select(ServiceArea).where(ServiceArea.id == area_id))
     if area is None or area.deleted_at is not None:
         raise NotFoundError(f"service area {area_id} not found")
+    if data.parent_id is not None:
+        _validate_parent(data.parent_id, self_id=area.id)
     for field in ("code", "name", "kind", "color", "parent_id", "attrs"):
         val = getattr(data, field)
         if val is not None:
             setattr(area, field, val)
     if data.geometry is not None:
         area.geom = geojson_to_wkb(_normalize_to_multipolygon(data.geometry))
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError as e:
+        db.session.rollback()
+        raise ConflictError(
+            "service area code already exists",
+            code="area_code_taken",
+        ) from e
     db.session.refresh(area)
     return jsonify(ServiceAreaRead.model_validate(_payload(area)).model_dump(mode="json"))
 

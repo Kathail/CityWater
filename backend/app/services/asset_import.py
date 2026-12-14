@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
 from typing import Any, BinaryIO, Literal
 
 from flask_login import current_user
@@ -16,7 +17,12 @@ from app.services.asset_uid import next_asset_uid
 from app.services.audit import emit_event
 from app.services.geometry import geojson_to_wkb
 
+logger = logging.getLogger(__name__)
+
 OnConflict = Literal["skip", "update"]
+
+MAX_IMPORT_ROWS = 10_000
+MAX_ERRORS = 200
 
 # Fields that participate in CSV/GeoJSON imports. The order is also the CSV
 # header order on export.
@@ -124,6 +130,7 @@ def _process(
                 "code": "asset_uid_taken",
                 "message": f"asset_uid {existing.asset_uid} already exists; skipped",
             }
+        existing.deleted_at = None
         existing.geom = geojson_to_wkb(geom_dict)
         _apply_props(existing, props)
         if attrs:
@@ -159,6 +166,11 @@ def _finalize(summary: dict[str, int], dry_run: bool, format_label: str) -> None
     db.session.commit()
 
 
+def _append_error(errors: list[dict[str, Any]], entry: dict[str, Any]) -> None:
+    if len(errors) < MAX_ERRORS:
+        errors.append(entry)
+
+
 def import_csv(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_run: bool = False) -> dict:
     """Import CSV. Point classes only — Lines/Polygons rejected per row."""
     text = io.TextIOWrapper(stream, encoding="utf-8-sig", newline="")
@@ -170,8 +182,16 @@ def import_csv(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_run: b
     summary = {"created": 0, "updated": 0, "skipped": 0, "failed": 0}
     errors: list[dict[str, Any]] = []
     processed = 0
+    total_rows = 0
 
     for row_num, raw in enumerate(reader, start=2):  # row 1 is header
+        total_rows += 1
+        if total_rows > MAX_IMPORT_ROWS:
+            db.session.rollback()
+            raise ValidationError(
+                f"CSV import exceeds maximum of {MAX_IMPORT_ROWS} rows",
+                code="too_many_rows",
+            )
         row = {(k or "").lower().strip(): (v if v is not None else "") for k, v in raw.items() if k}
 
         class_code = (row.get("class_code") or "").strip()
@@ -180,7 +200,8 @@ def import_csv(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_run: b
         # CSV is point-only; check class first so users learn quickly
         asset_class = db.session.get(AssetClass, class_code) if class_code else None
         if asset_class and asset_class.geometry_type != "Point":
-            errors.append(
+            _append_error(
+                errors,
                 {
                     "row": row_num,
                     "code": "geometry_type_unsupported_in_csv",
@@ -188,7 +209,7 @@ def import_csv(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_run: b
                         f"class {class_code} has geometry type {asset_class.geometry_type}; CSV import is Point-only"
                     ),
                     "raw": row,
-                }
+                },
             )
             summary["failed"] += 1
             continue
@@ -196,26 +217,28 @@ def import_csv(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_run: b
         lon = (row.get("lon") or "").strip()
         lat = (row.get("lat") or "").strip()
         if lon == "" or lat == "":
-            errors.append(
+            _append_error(
+                errors,
                 {
                     "row": row_num,
                     "code": "missing_geometry",
                     "message": "lon and lat are required",
                     "raw": row,
-                }
+                },
             )
             summary["failed"] += 1
             continue
         try:
             geom_dict = {"type": "Point", "coordinates": [float(lon), float(lat)]}
         except ValueError:
-            errors.append(
+            _append_error(
+                errors,
                 {
                     "row": row_num,
                     "code": "bad_lon_lat",
                     "message": f"could not parse lon={lon!r}, lat={lat!r}",
                     "raw": row,
-                }
+                },
             )
             summary["failed"] += 1
             continue
@@ -236,15 +259,32 @@ def import_csv(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_run: b
                 on_conflict=on_conflict,
             )
             savepoint.commit()
-        except Exception as e:
+        except ValidationError as e:
             savepoint.rollback()
-            errors.append({"row": row_num, "code": "row_error", "message": str(e), "raw": row})
+            _append_error(
+                errors,
+                {"row": row_num, "code": e.code, "message": e.message, "raw": row},
+            )
+            summary["failed"] += 1
+            continue
+        except Exception:
+            savepoint.rollback()
+            logger.exception("CSV asset import row %s failed unexpectedly", row_num)
+            _append_error(
+                errors,
+                {
+                    "row": row_num,
+                    "code": "row_error",
+                    "message": "Row failed to import",
+                    "raw": row,
+                },
+            )
             summary["failed"] += 1
             continue
 
         summary[outcome] += 1
         if err:
-            errors.append({"row": row_num, "raw": row, **err})
+            _append_error(errors, {"row": row_num, "raw": row, **err})
 
         processed += 1
         if processed % FLUSH_BATCH == 0:
@@ -266,6 +306,11 @@ def import_geojson(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_ru
     features = data.get("features") or []
     if not isinstance(features, list):
         raise ValidationError("'features' must be an array", code="bad_format")
+    if len(features) > MAX_IMPORT_ROWS:
+        raise ValidationError(
+            f"GeoJSON import exceeds maximum of {MAX_IMPORT_ROWS} features",
+            code="too_many_rows",
+        )
 
     summary = {"created": 0, "updated": 0, "skipped": 0, "failed": 0}
     errors: list[dict[str, Any]] = []
@@ -273,24 +318,31 @@ def import_geojson(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_ru
 
     for row_num, feature in enumerate(features, start=1):
         if not isinstance(feature, dict):
-            errors.append({"row": row_num, "code": "bad_feature", "message": "feature is not an object"})
+            _append_error(
+                errors,
+                {"row": row_num, "code": "bad_feature", "message": "feature is not an object"},
+            )
             summary["failed"] += 1
             continue
 
         geom = feature.get("geometry")
         if not isinstance(geom, dict):
-            errors.append({"row": row_num, "code": "missing_geometry", "message": "feature missing geometry"})
+            _append_error(
+                errors,
+                {"row": row_num, "code": "missing_geometry", "message": "feature missing geometry"},
+            )
             summary["failed"] += 1
             continue
 
         props = feature.get("properties") or {}
         if not isinstance(props, dict):
-            errors.append(
+            _append_error(
+                errors,
                 {
                     "row": row_num,
                     "code": "bad_properties",
                     "message": "properties must be an object",
-                }
+                },
             )
             summary["failed"] += 1
             continue
@@ -312,15 +364,27 @@ def import_geojson(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_ru
                 on_conflict=on_conflict,
             )
             savepoint.commit()
-        except Exception as e:
+        except ValidationError as e:
             savepoint.rollback()
-            errors.append({"row": row_num, "code": "row_error", "message": str(e)})
+            _append_error(
+                errors,
+                {"row": row_num, "code": e.code, "message": e.message},
+            )
+            summary["failed"] += 1
+            continue
+        except Exception:
+            savepoint.rollback()
+            logger.exception("GeoJSON asset import feature %s failed unexpectedly", row_num)
+            _append_error(
+                errors,
+                {"row": row_num, "code": "row_error", "message": "Row failed to import"},
+            )
             summary["failed"] += 1
             continue
 
         summary[outcome] += 1
         if err:
-            errors.append({"row": row_num, **err})
+            _append_error(errors, {"row": row_num, **err})
 
         processed += 1
         if processed % FLUSH_BATCH == 0:

@@ -2,13 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { PageHeader } from "../../components/PageHeader";
+import { PaginationBar } from "../../components/PaginationBar";
 import { ConditionBadge } from "../../components/ConditionBadge";
 import { Dash } from "../../components/Dash";
 import { RowActions } from "../../components/RowActions";
-import { EmptyState } from "../../components/States";
+import { EmptyState, ErrorState } from "../../components/States";
 import { StatusPill } from "../../components/StatusPill";
 import { SummaryBar } from "../../components/SummaryBar";
 import { formatDateTime } from "../../lib/format";
+import { translateApiError } from "../../lib/translateApiError";
 import { CreateInspectionDialog } from "./CreateInspectionDialog";
 import { ImportPacpDialog } from "./ImportPacpDialog";
 import { exportInspectionsUrl, type InspectionKind, type InspectionListParams } from "./api";
@@ -221,17 +223,26 @@ export function InspectionListPage() {
         </label>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900">
+      {insQuery.isError && (
+        <ErrorState
+          message={translateApiError(insQuery.error)}
+          retry={() => insQuery.refetch()}
+        />
+      )}
+
+      <div className="overflow-x-auto rounded-md border border-slate-800 bg-slate-900">
         <table className="w-full text-sm">
           <thead className="bg-slate-800/50 text-slate-300">
             <tr>
-              <th className="px-3 py-2 text-left">Number</th>
-              <th className="px-3 py-2 text-left">Kind</th>
-              <th className="px-3 py-2 text-left">Asset</th>
-              <th className="px-3 py-2 text-left">Performed</th>
-              <th className="px-3 py-2 text-left">Condition</th>
-              <th className="px-3 py-2 text-left">Pass</th>
-              <th className="px-3 py-2 text-right" />
+              <th scope="col" className="px-3 py-2 text-left">Number</th>
+              <th scope="col" className="px-3 py-2 text-left">Kind</th>
+              <th scope="col" className="px-3 py-2 text-left">Asset</th>
+              <th scope="col" className="px-3 py-2 text-left">Performed</th>
+              <th scope="col" className="px-3 py-2 text-left">Condition</th>
+              <th scope="col" className="px-3 py-2 text-left">Pass</th>
+              <th scope="col" className="px-3 py-2 text-right">
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -273,7 +284,7 @@ export function InspectionListPage() {
               <tr
                 key={i.inspection_number}
                 className={`border-t border-slate-800 transition-colors hover:bg-slate-800/30 ${
-                  i.pass === false ? "bg-red-500/[0.04]" : ""
+                  i.pass === false ? "bg-rose-500/[0.04]" : ""
                 }`}
               >
                 <td className="px-3 py-2 font-mono text-xs">
@@ -365,6 +376,14 @@ export function InspectionListPage() {
           </tbody>
         </table>
       </div>
+
+      <PaginationBar
+        page={params.page ?? 1}
+        perPage={params.page_size ?? 50}
+        total={insQuery.data?.total ?? 0}
+        onPageChange={(nextPage) => setParam("page", String(nextPage))}
+        itemLabel="inspections"
+      />
     </div>
   );
 }

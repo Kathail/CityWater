@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import type { ServiceAreaFeatureProps, TileLayerDescriptor } from "./api";
 import { BASEMAP_OPTIONS, type BasemapId } from "./basemap";
 
@@ -45,6 +45,21 @@ export function LayerPanel({
   open = true,
   onClose,
 }: Props) {
+  const asideRef = useRef<HTMLElement | null>(null);
+
+  // Sync the HTML `inert` attribute imperatively (React 18 lacks native
+  // boolean `inert` JSX typing) so off-screen checkboxes are never keyboard-
+  // focusable while the panel is collapsed.
+  useEffect(() => {
+    const el = asideRef.current;
+    if (!el) return;
+    if (!open) {
+      el.setAttribute("inert", "");
+    } else {
+      el.removeAttribute("inert");
+    }
+  }, [open]);
+
   const areasByKind = serviceAreas.reduce<
     Record<
       string,
@@ -85,6 +100,7 @@ export function LayerPanel({
         />
       )}
       <aside
+        ref={asideRef}
         // Mobile (<md): always position fixed, slide in/out via
         //   translate-x; off-screen by default.
         // Desktop (>=md): same fixed/slide pattern, but the slot in
@@ -104,7 +120,7 @@ export function LayerPanel({
             type="button"
             onClick={onClose}
             aria-label="Hide layers panel"
-            className="absolute right-3 top-3 rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-signal"
+            className="absolute right-3 top-3 rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-signal"
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -132,7 +148,7 @@ export function LayerPanel({
           <select
             value={basemap}
             onChange={(e) => onBasemapChange(e.target.value as BasemapId)}
-            className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-slate-100 focus:border-signal focus:outline-none"
+            className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-slate-100 focus-visible:border-signal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50"
             aria-label="Basemap"
           >
             {BASEMAP_OPTIONS.map((b) => (

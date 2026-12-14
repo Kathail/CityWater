@@ -1,11 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ErrorState, LoadingState } from "../../components/States";
 import { StatusPill } from "../../components/StatusPill";
 import { translateApiError } from "../../lib/translateApiError";
-import { type UserRead, deactivateUser, listUsers, updateUserRoles } from "./api";
+import {
+  type UserRead,
+  deactivateUser,
+  listUsers,
+  reactivateUser,
+  updateUserRoles,
+} from "./api";
 
 const ROLE_OPTIONS = [
   { code: "admin", label: "Administrator" },
@@ -78,6 +85,15 @@ function UserRow({ user, onChanged }: { user: UserRead; onChanged: () => void })
     onError: (e) => setDeactivateError(translateApiError(e)),
   });
 
+  const reactivate = useMutation<UserRead, Error>({
+    mutationFn: () => reactivateUser(user.user_uid),
+    onSuccess: () => {
+      setErrorMessage(null);
+      onChanged();
+    },
+    onError: (e) => setErrorMessage(translateApiError(e)),
+  });
+
   function toggle(code: string) {
     setSelected((s) => (s.includes(code) ? s.filter((x) => x !== code) : [...s, code]));
   }
@@ -111,7 +127,11 @@ function UserRow({ user, onChanged }: { user: UserRead; onChanged: () => void })
               {user.roles.length === 0 && <span className="text-xs text-slate-400">none</span>}
             </div>
           )}
-          {errorMessage && <p className="mt-1 text-xs text-red-400">{errorMessage}</p>}
+          {errorMessage && (
+            <div className="mt-2">
+              <Alert>{errorMessage}</Alert>
+            </div>
+          )}
         </td>
         <td className="px-3 py-2">
           {user.is_active ? (
@@ -145,7 +165,7 @@ function UserRow({ user, onChanged }: { user: UserRead; onChanged: () => void })
               <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
                 Edit roles
               </Button>
-              {user.is_active && (
+              {user.is_active ? (
                 <Button
                   size="sm"
                   variant="danger"
@@ -156,6 +176,18 @@ function UserRow({ user, onChanged }: { user: UserRead; onChanged: () => void })
                   disabled={deactivate.isPending}
                 >
                   Deactivate
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setErrorMessage(null);
+                    reactivate.mutate();
+                  }}
+                  disabled={reactivate.isPending}
+                >
+                  {reactivate.isPending ? "Reactivating…" : "Reactivate"}
                 </Button>
               )}
             </div>

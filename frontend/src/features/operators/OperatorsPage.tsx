@@ -40,9 +40,7 @@ export function OperatorsPage() {
         caption="Who's on shift, what they're carrying, and where they're rostered."
         trailing={
           <label className="flex items-baseline gap-2 text-sm">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
-              date
-            </span>
+            <span className="section-label">date</span>
             <input
               type="date"
               value={date}
@@ -91,7 +89,7 @@ function OperatorRow({ op, slug }: { op: OperatorLoad; slug: string }) {
   return (
     <Link
       to={woHref}
-      className={`group block rounded-lg border ${tone} p-4 transition-colors hover:border-signal/40`}
+      className={`group block rounded-md border ${tone} p-4 transition-colors hover:border-signal/40`}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div className="min-w-0">
@@ -100,11 +98,11 @@ function OperatorRow({ op, slug }: { op: OperatorLoad; slug: string }) {
               {op.full_name}
             </span>
             {op.employee_number && (
-              <span className="font-mono text-[11px] uppercase tracking-wider text-slate-500">
+              <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
                 #{op.employee_number}
               </span>
             )}
-            <span className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
+            <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
               {op.role_codes.join(" · ")}
             </span>
             {op.title && (
@@ -120,14 +118,14 @@ function OperatorRow({ op, slug }: { op: OperatorLoad; slug: string }) {
                 >
                   <span aria-hidden className={`inline-block h-1.5 w-1.5 translate-y-[1px] rounded-full ${DOMAIN_DOT[a.kind] ?? "bg-slate-500"}`} />
                   <span className="text-slate-200">{a.name}</span>
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
                     P{a.priority} · {DOMAIN_LABEL_SHORT[a.kind] ?? a.kind}
                   </span>
                 </span>
               ))}
             </div>
           ) : (
-            <p className="mt-1 text-[11px] text-slate-500">No territory assigned this date.</p>
+            <p className="mt-1 text-[11px] text-slate-400">No territory assigned this date.</p>
           )}
         </div>
 
@@ -149,7 +147,7 @@ function OperatorRow({ op, slug }: { op: OperatorLoad; slug: string }) {
             value={op.emergency_wos}
             tone={op.emergency_wos > 0 ? "rose" : undefined}
           />
-          <span className="font-mono text-[10px] uppercase tracking-wider text-slate-600 group-hover:text-signal">
+          <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400 group-hover:text-signal">
             {total} active →
           </span>
         </div>
@@ -174,11 +172,11 @@ function Stat({
         ? "text-amber-300"
         : value > 0
           ? "text-slate-100"
-          : "text-slate-600";
+          : "text-slate-400";
   return (
     <div className="flex flex-col items-end">
       <span className={`text-base tabular-nums ${valueClass}`}>{value}</span>
-      <span className="font-mono text-[9px] uppercase tracking-wider text-slate-500">
+      <span className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
         {label}
       </span>
     </div>

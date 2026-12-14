@@ -10,8 +10,9 @@ to filter by tenant_id explicitly.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from typing import Any
 
 from sqlalchemy import case, cast, func, select
@@ -22,6 +23,17 @@ from app.models import Asset, AssetClass, Inspection, WorkOrder
 
 # Allowed domain values mirror SPEC §3.4 / §3.7 enum.
 DOMAINS = ("water", "sewer", "storm")
+
+INSPECTION_KINDS = (
+    "cctv",
+    "hydrant_flow",
+    "valve_exercise",
+    "manhole",
+    "catch_basin",
+    "lift_station_round",
+)
+
+_CLASS_CODE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 
 
 @dataclass
@@ -38,10 +50,15 @@ def _parse_date(value: str | None, *, name: str) -> datetime | None:
     if value is None or value == "":
         return None
     try:
-        # Accept date-only ('2026-01-01') or full ISO; anchor to UTC midnight
-        # for date-only so range filters are tz-stable.
+        # Accept date-only ('2026-01-01') or full ISO; anchor "from" to UTC
+        # start-of-day and "to" to UTC end-of-day so range filters are inclusive.
         if len(value) == 10:
-            dt = datetime.fromisoformat(value).replace(tzinfo=UTC)
+            base = datetime.fromisoformat(value)
+            dt = (
+                datetime.combine(base.date(), time.max, tzinfo=UTC)
+                if name == "to"
+                else base.replace(tzinfo=UTC)
+            )
         else:
             dt = datetime.fromisoformat(value)
             if dt.tzinfo is None:
@@ -49,6 +66,28 @@ def _parse_date(value: str | None, *, name: str) -> datetime | None:
         return dt
     except ValueError as e:
         raise ValidationError(f"`{name}` must be ISO-8601 date or datetime", code="bad_date") from e
+
+
+def _validate_class_code(class_code: str | None) -> str | None:
+    if class_code is None or class_code == "":
+        return None
+    if not _CLASS_CODE_RE.match(class_code):
+        raise ValidationError(
+            "`class` must be 1-64 alphanumeric, underscore, dot, or hyphen characters",
+            code="bad_class_code",
+        )
+    return class_code
+
+
+def _validate_kind(kind: str | None) -> str | None:
+    if kind is None or kind == "":
+        return None
+    if kind not in INSPECTION_KINDS:
+        raise ValidationError(
+            f"`kind` must be one of {INSPECTION_KINDS}",
+            code="bad_kind",
+        )
+    return kind
 
 
 def _range_subtitle(date_from: datetime | None, date_to: datetime | None) -> str:
@@ -71,6 +110,7 @@ def break_history(
     by asset class. Includes the linked asset's class + UID + material."""
     df = _parse_date(date_from, name="from")
     dt = _parse_date(date_to, name="to")
+    class_code = _validate_class_code(class_code)
 
     stmt = (
         select(WorkOrder, Asset, AssetClass)
@@ -161,6 +201,7 @@ def inspection_summary(
     """Per-kind counts with pass/fail breakdown and mean overall condition."""
     df = _parse_date(date_from, name="from")
     dt = _parse_date(date_to, name="to")
+    kind = _validate_kind(kind)
 
     pass_count = func.sum(case((Inspection.pass_.is_(True), 1), else_=0))
     fail_count = func.sum(case((Inspection.pass_.is_(False), 1), else_=0))

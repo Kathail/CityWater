@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 
-from flask import Blueprint, current_app, g, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request, session
 from flask_login import current_user, login_required, login_user, logout_user
 from sqlalchemy import select
 
@@ -25,6 +25,17 @@ from app.utils.uids import generate_user_uid
 log = logging.getLogger(__name__)
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/v1/auth")
+
+# Precomputed dummy Argon2id hash used on unknown-tenant / unknown-user logins
+# so failed logins still pay password verification cost (mitigates timing oracle).
+_DUMMY_PASSWORD_HASH: str | None = None
+
+
+def _dummy_verify(password: str) -> None:
+    global _DUMMY_PASSWORD_HASH
+    if _DUMMY_PASSWORD_HASH is None:
+        _DUMMY_PASSWORD_HASH = hash_password("citywater-timing-oracle-dummy-secret")
+    verify_password(_DUMMY_PASSWORD_HASH, password)
 
 DEFAULT_ROLES: list[tuple[str, str]] = [
     ("admin", "Administrator"),
@@ -57,6 +68,7 @@ def _login_limit() -> str:
 def register_tenant():
     data = _validate(RegisterTenantRequest, request.get_json(silent=True) or {})
 
+    # justified: unauthenticated tenant onboarding checks global Tenant.slug uniqueness before any tenant exists
     g.skip_tenant_filter = True
 
     existing = db.session.scalar(select(Tenant).where(Tenant.slug == data.slug))
@@ -103,6 +115,7 @@ def register_tenant():
     db.session.commit()
     db.session.refresh(user)
 
+    session.clear()
     login_user(user)
 
     return (
@@ -116,10 +129,12 @@ def register_tenant():
 @limiter.limit(_login_limit)
 def login():
     data = _validate(LoginRequest, request.get_json(silent=True) or {})
+    # justified: unauthenticated login resolves Tenant by slug and scopes User lookup explicitly by tenant.id
     g.skip_tenant_filter = True
 
     tenant = db.session.scalar(select(Tenant).where(Tenant.slug == data.tenant_slug))
     if not tenant:
+        _dummy_verify(data.password)
         emit_event(
             action="login_failed",
             entity_type="User",
@@ -137,13 +152,25 @@ def login():
         )
     )
 
-    if not user or not verify_password(user.password_hash, data.password):
+    if not user:
+        _dummy_verify(data.password)
         emit_event(
             action="login_failed",
             entity_type="User",
-            entity_id=str(user.id) if user else data.email,
+            entity_id=data.email,
             tenant_id=tenant.id,
-            user_id=user.id if user else None,
+            user_id=None,
+        )
+        db.session.commit()
+        raise AuthError("invalid credentials", code="bad_credentials")
+
+    if not verify_password(user.password_hash, data.password):
+        emit_event(
+            action="login_failed",
+            entity_type="User",
+            entity_id=str(user.id),
+            tenant_id=tenant.id,
+            user_id=user.id,
         )
         db.session.commit()
         raise AuthError("invalid credentials", code="bad_credentials")
@@ -175,6 +202,7 @@ def login():
     db.session.commit()
     db.session.refresh(user)
 
+    session.clear()
     login_user(user)
 
     return jsonify({"user": _user_payload(user), "tenant": _tenant_payload(tenant)})

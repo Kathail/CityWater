@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Link,
   Navigate,
@@ -12,6 +12,7 @@ import {
 import { logout } from "../features/auth/api";
 import { useAuth } from "../features/auth/useAuth";
 import { type DashboardResponse, getDashboard } from "../features/dashboard/api";
+import { clearSessionCaches } from "../lib/offline/sessionCleanup";
 import { AppFooter } from "./AppFooter";
 import { ConflictDrawer } from "./ConflictDrawer";
 import { DemoBanner } from "./DemoBanner";
@@ -54,9 +55,10 @@ export function TenantShell() {
 
   const signOut = useMutation({
     mutationFn: logout,
-    onSuccess: () => {
-      // Clear *every* query so signing into a different tenant doesn't
-      // briefly show stale data from the previous one.
+    onSuccess: async () => {
+      // Purge client-side tenant caches + queries so shared field tablets
+      // never leak data across sessions.
+      await clearSessionCaches();
       queryClient.clear();
       navigate("/login", { replace: true });
     },
@@ -108,7 +110,7 @@ export function TenantShell() {
       to={to}
       end={to === `/${slug}/`}
       className={({ isActive }) =>
-        `relative flex items-center gap-2 rounded-sm px-3 py-1 text-[13px] transition-colors ${
+        `relative flex min-h-10 items-center gap-2 rounded-sm px-3 py-1 text-[13px] transition-colors md:min-h-0 ${
           isActive
             ? "bg-signal/10 text-signal"
             : "text-slate-300 hover:bg-slate-900 hover:text-slate-100"
@@ -127,7 +129,7 @@ export function TenantShell() {
           {count !== null && count > 0 && (
             <span
               className={`font-mono text-[10px] tabular-nums ${
-                isActive ? "text-signal/80" : "text-slate-500"
+                isActive ? "text-signal/80" : "text-slate-400"
               }`}
             >
               {count}
@@ -164,7 +166,7 @@ export function TenantShell() {
       />
 
       <p className="section-label mb-1.5 mt-4 px-3">Operations</p>
-      <nav className="flex flex-col gap-0">
+      <nav aria-label="Operations" className="flex flex-col gap-0">
         {navLink(`/${slug}/`, "Home")}
         {navLink(`/${slug}/map`, "Map")}
         {navLink(`/${slug}/work-orders`, "Work orders", woOpen)}
@@ -174,7 +176,7 @@ export function TenantShell() {
       </nav>
 
       <p className="section-label mb-1.5 mt-4 px-3">Plan</p>
-      <nav className="flex flex-col gap-0">
+      <nav aria-label="Planning" className="flex flex-col gap-0">
         {canPlan && navLink(`/${slug}/operators`, "Operators")}
         {canPlan && navLink(`/${slug}/planning`, "Day roster")}
         {navLink(`/${slug}/schedules`, "Schedules")}
@@ -182,12 +184,16 @@ export function TenantShell() {
       </nav>
 
       <p className="section-label mb-1.5 mt-4 px-3">You</p>
-      <nav className="flex flex-col gap-0">{navLink(`/${slug}/profile`, "Profile")}</nav>
+      <nav aria-label="Account" className="flex flex-col gap-0">
+        {navLink(`/${slug}/profile`, "Profile")}
+      </nav>
 
       {isAdmin && (
         <>
           <p className="section-label mb-1.5 mt-4 px-3">Admin</p>
-          <nav className="flex flex-col gap-0">{navLink(`/${slug}/admin`, "Settings")}</nav>
+          <nav aria-label="Admin" className="flex flex-col gap-0">
+            {navLink(`/${slug}/admin`, "Settings")}
+          </nav>
         </>
       )}
     </>
@@ -195,6 +201,12 @@ export function TenantShell() {
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-950 text-slate-100">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded focus:bg-slate-900 focus:px-3 focus:py-2 focus:text-sm focus:text-signal focus:ring-2 focus:ring-signal"
+      >
+        Skip to main content
+      </a>
       {isDemo && <DemoBanner />}
 
       {/* Mobile top bar — only visible below md breakpoint. */}
@@ -234,13 +246,18 @@ export function TenantShell() {
 
         {/* Mobile drawer */}
         {navOpen && (
-          <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true">
+          <div
+            className="fixed inset-0 z-40 md:hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation menu"
+          >
             <div
               className="absolute inset-0 bg-slate-950/70 backdrop-blur-sm"
               onClick={() => setNavOpen(false)}
               aria-hidden="true"
             />
-            <aside className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-slate-800 bg-slate-900 p-4 shadow-2xl">
+            <aside className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-slate-800 bg-slate-900 p-4">
               <button
                 type="button"
                 onClick={() => setNavOpen(false)}
@@ -264,7 +281,7 @@ export function TenantShell() {
           </div>
         )}
 
-        <main className="relative flex-1 overflow-auto bg-slate-950">
+        <main id="main-content" tabIndex={-1} className="relative flex-1 overflow-auto bg-slate-950 outline-none">
           <OfflineBanner onOpenConflicts={() => setConflictsOpen(true)} />
           <Outlet />
         </main>
@@ -301,11 +318,41 @@ function TenantMenu({
   signOutPending: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  // Close on outside click + Escape.
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  // Close on outside click + Escape; support ArrowUp/ArrowDown/Home/End navigation.
   useEffect(() => {
     if (!open) return;
+    const items = () =>
+      Array.from(
+        menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [],
+      );
+    items()[0]?.focus();
+
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+        return;
+      }
+      const list = items();
+      if (list.length === 0) return;
+      const idx = list.indexOf(document.activeElement as HTMLElement);
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        list[(idx + 1) % list.length]?.focus();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        list[(idx - 1 + list.length) % list.length]?.focus();
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        list[0]?.focus();
+      } else if (e.key === "End") {
+        e.preventDefault();
+        list[list.length - 1]?.focus();
+      }
     }
     function onClick(e: MouseEvent) {
       const tgt = e.target as HTMLElement | null;
@@ -322,6 +369,7 @@ function TenantMenu({
   return (
     <div className="relative" data-tenant-menu>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
@@ -333,10 +381,10 @@ function TenantMenu({
       >
         <Logo size={28} className="shrink-0" />
         <div className="min-w-0 flex-1">
-          <h1 className="line-clamp-1 break-words text-[13px] font-semibold leading-tight text-slate-100">
+          <span className="block line-clamp-1 break-words text-[13px] font-semibold leading-tight text-slate-100">
             {tenant.name}
-          </h1>
-          <p className="section-label-signal">/{slug}</p>
+          </span>
+          <span className="block section-label-signal">/{slug}</span>
         </div>
         <svg
           aria-hidden
@@ -345,15 +393,16 @@ function TenantMenu({
           fill="none"
           stroke="currentColor"
           strokeWidth="2"
-          className={`h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform ${open ? "rotate-180" : ""}`}
+          className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform ${open ? "rotate-180" : ""}`}
         >
           <polyline points="6 9 12 15 18 9" />
         </svg>
       </button>
       {open && (
         <div
+          ref={menuRef}
           role="menu"
-          className="absolute left-0 right-0 top-full z-30 mt-1 overflow-hidden rounded border border-slate-800 bg-slate-950 shadow-2xl shadow-black/60"
+          className="absolute left-0 right-0 top-full z-30 mt-1 overflow-hidden rounded border border-slate-800 bg-slate-950"
         >
           <div className="border-b border-dashed border-slate-800 px-3 py-2">
             <p className="section-label">Tenant</p>

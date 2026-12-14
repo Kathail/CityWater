@@ -1,8 +1,18 @@
+# Preserve upstream X-Forwarded-Proto (e.g. Railway TLS edge sets `https`)
+# instead of overwriting it with nginx's internal HTTP `$scheme`.
+# Templates in /etc/nginx/templates/ render into /etc/nginx/conf.d/, which
+# nginx includes inside `http { ... }`, so `map` is valid here.
+map $http_x_forwarded_proto $forwarded_proto {
+    default $http_x_forwarded_proto;
+    ""      $scheme;
+}
+
 server {
     # Railway routes by Host header to the per-service public domain;
     # `_` is a catch-all that accepts any host.
     listen ${PORT};
     server_name _;
+    server_tokens off;
     root /usr/share/nginx/html;
     index index.html;
 
@@ -10,14 +20,13 @@ server {
     access_log /dev/stdout;
     error_log /dev/stderr warn;
 
-    # Security headers for the SPA shell. The backend sets its own
-    # CSP/HSTS on /api responses; these cover everything served by
-    # nginx (index.html, /assets/, sw.js, etc.).
-    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-    add_header X-Frame-Options "DENY" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-    add_header Permissions-Policy "geolocation=(self), camera=(self), microphone=(), payment=(), usb=(), interest-cohort=()" always;
+    # Security headers are included per static/HTML location from
+    # /etc/nginx/snippets/security-headers.conf (baked in Dockerfile).
+    # Intentionally NOT set at server {} level so:
+    #   1. Location blocks with `add_header Cache-Control ...` never silently
+    #      drop inherited security headers.
+    #   2. Proxied /api/ and /healthz responses rely cleanly on Flask's own
+    #      security headers without emitting duplicate headers.
 
     # DNS resolver — required for nginx to re-resolve $upstream per
     # request. Without this, nginx caches the backend's IP at startup
@@ -32,33 +41,45 @@ server {
     resolver ${NGINX_LOCAL_RESOLVERS} valid=10s;
     set $upstream "${BACKEND_URL}";
 
+    # Dedicated frontend liveness probe — decoupled from the backend so a
+    # backend outage never takes the static PWA shell offline.
+    location = /_health {
+        access_log off;
+        default_type text/plain;
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-store" always;
+        return 200 "ok\n";
+    }
+
     # Long cache for hashed assets (Vite emits content-hashed filenames).
     location /assets/ {
         try_files $uri =404;
         expires 1y;
-        add_header Cache-Control "public, immutable";
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "public, immutable" always;
     }
 
     # Service worker must NOT be cached — vite-plugin-pwa relies on the
     # browser noticing a new sw.js to trigger update prompts.
     location = /sw.js {
         try_files $uri =404;
-        add_header Cache-Control "no-cache, no-store, must-revalidate";
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
     }
     location = /registerSW.js {
         try_files $uri =404;
-        add_header Cache-Control "no-cache, no-store, must-revalidate";
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
     }
 
-    # Backend healthcheck proxy — kept so the frontend's healthcheck can
-    # also exercise the backend round-trip if needed. Uses $upstream so
-    # nginx re-resolves backend's IP per request (see resolver above).
+    # Backend healthcheck proxy — kept so operators can exercise the backend
+    # round-trip through the frontend proxy when diagnosing connectivity.
     location /healthz {
         proxy_pass $upstream/healthz;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
     }
 
     # API proxy — same-origin so SameSite=Lax cookies work without CORS.
@@ -67,7 +88,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
         # File uploads — match the backend's MAX_CONTENT_LENGTH (25 MiB).
         client_max_body_size 25m;
         # Long-running operations (CSV import, report PDF) shouldn't time out
@@ -78,16 +99,14 @@ server {
     # index.html points at hashed asset bundles. If browsers cache the
     # shell, returning visitors keep loading yesterday's bundle pointer.
     location = /index.html {
+        include /etc/nginx/snippets/security-headers.conf;
         add_header Cache-Control "no-cache, no-store, must-revalidate" always;
-        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-        add_header X-Frame-Options "DENY" always;
-        add_header X-Content-Type-Options "nosniff" always;
-        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     }
 
     # SPA fallback — anything else returns index.html so the data router
     # can resolve the route client-side.
     location / {
+        include /etc/nginx/snippets/security-headers.conf;
         try_files $uri $uri/ /index.html;
     }
 }

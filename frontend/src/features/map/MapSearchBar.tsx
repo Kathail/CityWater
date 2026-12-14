@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { apiJson } from "../../lib/apiClient";
 import { useMapOverlays } from "./hooks";
 
@@ -38,11 +38,27 @@ interface AssetListResp {
   items: AssetItem[];
 }
 
-export function MapSearchBar({ onPick }: { onPick: (hit: MapSearchHit) => void }) {
+export function MapSearchBar({
+  onPick,
+  className,
+}: {
+  onPick: (hit: MapSearchHit) => void;
+  className?: string;
+}) {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<MapSearchHit[]>([]);
   const [active, setActive] = useState(0);
   const [open, setOpen] = useState(false);
+  const listboxId = useId();
+  const blurTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (blurTimerRef.current !== null) {
+        window.clearTimeout(blurTimerRef.current);
+      }
+    };
+  }, []);
 
   // Reuse the same overlay query as the LayerPanel so we don't double-
   // fetch and so freshly-created WOs/SRs (which invalidate the
@@ -88,10 +104,20 @@ export function MapSearchBar({ onPick }: { onPick: (hit: MapSearchHit) => void }
     setHits([]);
   }
 
+  const isExpanded = open && hits.length > 0;
+  const activeOptionId = isExpanded && hits[active] ? `${listboxId}-opt-${active}` : undefined;
+
   return (
-    <div className="absolute left-1/2 top-3 z-10 w-[min(28rem,calc(100%-2rem))] -translate-x-1/2">
+    <div className={className ?? "w-full md:w-[min(28rem,100%)]"}>
       <div className="relative">
         <input
+          type="search"
+          role="combobox"
+          aria-label="Search map assets and work orders"
+          aria-autocomplete="list"
+          aria-expanded={isExpanded}
+          aria-controls={listboxId}
+          aria-activedescendant={activeOptionId}
           value={q}
           onChange={(e) => {
             setQ(e.target.value);
@@ -112,19 +138,26 @@ export function MapSearchBar({ onPick }: { onPick: (hit: MapSearchHit) => void }
             }
           }}
           onFocus={() => hits.length && setOpen(true)}
-          onBlur={() => setTimeout(() => setOpen(false), 150)}
+          onBlur={() => {
+            if (blurTimerRef.current !== null) window.clearTimeout(blurTimerRef.current);
+            blurTimerRef.current = window.setTimeout(() => setOpen(false), 150);
+          }}
           placeholder="Search assets, work orders, service requests…"
-          className="w-full rounded border border-slate-800 bg-slate-950/80 px-3 py-2 text-sm text-slate-100 backdrop-blur placeholder:text-slate-600 focus:border-signal focus:outline-none focus:ring-1 focus:ring-signal/40"
+          className="w-full rounded border border-slate-800 bg-slate-950/90 px-3 py-2 text-sm text-slate-100 backdrop-blur placeholder:text-slate-400 focus-visible:border-signal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/40"
         />
-        {open && hits.length > 0 && (
+        {isExpanded && (
           <ul
-            className="absolute left-0 right-0 mt-1 max-h-80 overflow-y-auto rounded border border-slate-800 bg-slate-950/95 shadow-2xl shadow-black/60 backdrop-blur"
+            id={listboxId}
+            className="absolute left-0 right-0 mt-1 max-h-80 overflow-y-auto rounded border border-slate-800 bg-slate-950/95 backdrop-blur"
             role="listbox"
           >
             {hits.map((h, i) => (
-              <li key={`${h.kind}-${h.uid}-${i}`}>
+              <li key={`${h.kind}-${h.uid}-${i}`} role="none">
                 <button
+                  id={`${listboxId}-opt-${i}`}
                   type="button"
+                  role="option"
+                  aria-selected={i === active}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(h)}
                   onMouseEnter={() => setActive(i)}
@@ -138,7 +171,7 @@ export function MapSearchBar({ onPick }: { onPick: (hit: MapSearchHit) => void }
                     </p>
                     <p className="truncate text-[11px] text-slate-400">{h.label}</p>
                   </div>
-                  <span className="text-[10px] uppercase text-slate-500">
+                  <span className="text-[10px] uppercase text-slate-400">
                     {h.class_code ?? h.priority ?? ""}
                   </span>
                 </button>

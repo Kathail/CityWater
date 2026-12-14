@@ -185,11 +185,11 @@ export function AssetDetailPage() {
 
       <form
         onSubmit={onSubmit}
-        className="rounded-lg border border-slate-800 bg-slate-900 p-4 space-y-3"
+        className="rounded-md border border-slate-800 bg-slate-900 p-4 space-y-3"
       >
         <h2 className="section-label-strong">Properties</h2>
         {errorMessage && <Alert>{errorMessage}</Alert>}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Material">
             <input
               value={form.material}
@@ -274,7 +274,7 @@ export function AssetDetailPage() {
         </Button>
       </form>
 
-      <details className="rounded-lg border border-slate-800 bg-slate-900 p-4">
+      <details className="rounded-md border border-slate-800 bg-slate-900 p-4">
         <summary className="text-sm font-medium text-slate-200 cursor-pointer">
           Geometry (raw GeoJSON)
         </summary>
@@ -351,7 +351,7 @@ function RelatedWork({ slug, assetUid }: { slug: string; assetUid: string }) {
                   </div>
                   <div className="mt-0.5 truncate text-sm text-slate-200">{w.title}</div>
                   {w.due_by && (
-                    <div className="mt-0.5 text-[11px] text-slate-500">
+                    <div className="mt-0.5 text-[11px] text-slate-400">
                       due {formatDate(w.due_by)}
                     </div>
                   )}
@@ -392,7 +392,7 @@ function RelatedWork({ slug, assetUid }: { slug: string; assetUid: string }) {
                   <div className="mt-0.5 truncate text-sm text-slate-200">
                     {i.kind.replace(/_/g, " ")}
                   </div>
-                  <div className="mt-0.5 text-[11px] text-slate-500">
+                  <div className="mt-0.5 text-[11px] text-slate-400">
                     {formatDateTime(i.performed_at)}
                   </div>
                 </Link>
@@ -429,7 +429,7 @@ function RelatedWork({ slug, assetUid }: { slug: string; assetUid: string }) {
                   <div className="mt-0.5 truncate text-sm text-slate-200">
                     {s.category.replace(/_/g, " ")}
                   </div>
-                  <div className="mt-0.5 text-[11px] text-slate-500">
+                  <div className="mt-0.5 text-[11px] text-slate-400">
                     {formatDateTime(s.reported_at)}
                   </div>
                 </Link>
@@ -456,20 +456,20 @@ function Panel({
   children: ReactNode;
 }) {
   return (
-    <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4">
+    <div className="rounded-md border border-slate-800 bg-slate-900/60 p-4">
       <div className="mb-2 flex items-baseline justify-between border-b border-dashed border-slate-800 pb-2">
         <h3 className="section-label-strong">{title}</h3>
         {typeof count === "number" && count > 0 && (
-          <span className="font-mono text-[10px] tabular-nums text-slate-500">{count}</span>
+          <span className="font-mono text-[11px] tabular-nums text-slate-400">{count}</span>
         )}
       </div>
       {loading ? (
-        <p className="py-2 text-xs text-slate-500">Loading…</p>
+        <p className="py-2 text-xs text-slate-400">Loading…</p>
       ) : (
         children
       )}
       <div className="mt-3 border-t border-dashed border-slate-800 pt-2 text-right">
-        <Link to={viewAllTo} className="text-[11px] uppercase tracking-wider text-slate-500 hover:text-signal">
+        <Link to={viewAllTo} className="text-[11px] uppercase tracking-wider text-slate-400 hover:text-signal">
           View all →
         </Link>
       </div>
@@ -478,5 +478,5 @@ function Panel({
 }
 
 function Empty({ label }: { label: string }) {
-  return <p className="py-2 text-xs text-slate-500">{label}.</p>;
+  return <p className="py-2 text-xs text-slate-400">{label}.</p>;
 }

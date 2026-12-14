@@ -130,11 +130,14 @@ class WorkOrderListResponse(BaseModel):
     total: int
 
 
+WoCreateStatus = Literal["draft", "open"]
+
+
 class WorkOrderCreate(BaseModel):
     type: WoType = "reactive"
     category: WoCategory = "other"
     priority: WoPriority = "normal"
-    status: WoStatus = "draft"
+    status: WoCreateStatus = "draft"
     title: str = Field(min_length=1, max_length=200)
     description: str | None = None
     asset_uid: str | None = None

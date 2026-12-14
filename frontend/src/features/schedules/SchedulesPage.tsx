@@ -135,16 +135,18 @@ export function SchedulesPage() {
       {query.data && query.data.items.length > 0 && (
         <div className="surface overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="bg-slate-950/40 text-left text-xs uppercase text-slate-500">
+            <thead className="bg-slate-950/40 text-left text-xs uppercase text-slate-400">
               <tr>
-                <th className="px-3 py-2">Name</th>
-                <th className="px-3 py-2">Kind</th>
-                <th className="px-3 py-2">RRULE</th>
-                <th className="px-3 py-2">Asset</th>
-                <th className="px-3 py-2">Next run</th>
-                <th className="px-3 py-2">Last run</th>
-                <th className="px-3 py-2">Active</th>
-                <th className="px-3 py-2"></th>
+                <th scope="col" className="px-3 py-2">Name</th>
+                <th scope="col" className="px-3 py-2">Kind</th>
+                <th scope="col" className="px-3 py-2">RRULE</th>
+                <th scope="col" className="px-3 py-2">Asset</th>
+                <th scope="col" className="px-3 py-2">Next run</th>
+                <th scope="col" className="px-3 py-2">Last run</th>
+                <th scope="col" className="px-3 py-2">Active</th>
+                <th scope="col" className="px-3 py-2 text-right">
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">
@@ -180,7 +182,7 @@ function Row({ schedule }: { schedule: ScheduleRead }) {
         <td className="px-3 py-2">
           <div className="text-slate-100">{schedule.name}</div>
           {schedule.description && (
-            <div className="text-xs text-slate-500">{schedule.description}</div>
+            <div className="text-xs text-slate-400">{schedule.description}</div>
           )}
         </td>
         <td className="px-3 py-2">
@@ -204,17 +206,21 @@ function Row({ schedule }: { schedule: ScheduleRead }) {
         <td className="px-3 py-2 text-xs text-slate-300">
           {formatDateTime(schedule.next_run_at) || <Dash />}
         </td>
-        <td className="px-3 py-2 text-xs text-slate-500">
+        <td className="px-3 py-2 text-xs text-slate-400">
           {schedule.last_run_at ? formatDateTime(schedule.last_run_at) : "never"}
         </td>
         <td className="px-3 py-2">
           <button
             type="button"
             onClick={() => update.mutate({ active: !schedule.active })}
-            className={`text-xs hover:underline ${schedule.active ? "text-emerald-300" : "text-slate-500"}`}
-            aria-label={schedule.active ? "Pause schedule" : "Activate schedule"}
+            className={`text-xs hover:underline ${schedule.active ? "text-emerald-300" : "text-slate-400"}`}
+            aria-label={
+              schedule.active
+                ? `Active — pause ${schedule.name}`
+                : `Paused — activate ${schedule.name}`
+            }
           >
-            {schedule.active ? "active" : "paused"}
+            {schedule.active ? "Active" : "Paused"}
           </button>
         </td>
         <td className="px-3 py-2 text-right">
@@ -224,7 +230,7 @@ function Row({ schedule }: { schedule: ScheduleRead }) {
               setDeleteError(null);
               setDeleteOpen(true);
             }}
-            className="text-xs text-red-300 hover:text-red-200 hover:underline"
+            className="text-xs text-rose-300 hover:text-rose-200 hover:underline"
           >
             Delete
           </button>
@@ -258,8 +264,8 @@ function EmptySchedulesHero({ onPick }: { onPick: (initial: ScheduleTemplatePref
   return (
     <div className="space-y-6">
       {/* Headline + the why */}
-      <section className="rounded-lg border border-slate-800 bg-slate-900 p-8 text-center">
-        <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
+      <section className="rounded-md border border-slate-800 bg-slate-900 p-8 text-center">
+        <p className="section-label">
           No schedules yet
         </p>
         <h2 className="mt-2 text-2xl font-semibold text-slate-100">
@@ -279,7 +285,7 @@ function EmptySchedulesHero({ onPick }: { onPick: (initial: ScheduleTemplatePref
           <h3 className="text-sm font-medium uppercase tracking-wide text-slate-300">
             Suggested schedules
           </h3>
-          <p className="text-xs text-slate-500">Click a card to start with it pre-filled.</p>
+          <p className="text-xs text-slate-400">Click a card to start with it pre-filled.</p>
         </header>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {SCHEDULE_TEMPLATES.map((t) => (
@@ -298,7 +304,7 @@ function EmptySchedulesHero({ onPick }: { onPick: (initial: ScheduleTemplatePref
                 </StatusPill>
               </header>
               <p className="text-xs leading-snug text-slate-400">{t.blurb}</p>
-              <p className="font-mono text-[10px] text-slate-500">{t.rrule}</p>
+              <p className="font-mono text-[11px] text-slate-400">{t.rrule}</p>
             </button>
           ))}
         </div>

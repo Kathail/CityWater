@@ -35,6 +35,12 @@ function Root({ label, children }: RootProps) {
 
   useEffect(() => {
     if (!open) return;
+    const getItems = () =>
+      Array.from(
+        menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [],
+      );
+    getItems()[0]?.focus();
+
     function onClickOutside(e: MouseEvent) {
       if (
         menuRef.current &&
@@ -46,8 +52,26 @@ function Root({ label, children }: RootProps) {
     }
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
+        e.preventDefault();
         setOpen(false);
         triggerRef.current?.focus();
+        return;
+      }
+      const list = getItems();
+      if (list.length === 0) return;
+      const idx = list.indexOf(document.activeElement as HTMLElement);
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        list[(idx + 1) % list.length]?.focus();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        list[(idx - 1 + list.length) % list.length]?.focus();
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        list[0]?.focus();
+      } else if (e.key === "End") {
+        e.preventDefault();
+        list[list.length - 1]?.focus();
       }
     }
     window.addEventListener("mousedown", onClickOutside);
@@ -67,7 +91,7 @@ function Root({ label, children }: RootProps) {
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label={label}
-        className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-100"
+        className="inline-flex min-h-9 min-w-9 items-center justify-center rounded text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-100 sm:min-h-7 sm:min-w-7"
       >
         <span aria-hidden="true" className="text-lg leading-none">
           ⋯
@@ -77,7 +101,7 @@ function Root({ label, children }: RootProps) {
         <div
           ref={menuRef}
           role="menu"
-          className="absolute right-0 top-full z-20 mt-1 min-w-[10rem] rounded-md border border-slate-700 bg-slate-900 p-1 shadow-xl"
+          className="absolute right-0 top-full z-20 mt-1 min-w-[10rem] rounded-md border border-slate-700 bg-slate-900 p-1"
           onClick={() => setOpen(false)}
         >
           {children}
@@ -109,7 +133,7 @@ function MenuAction({
   children: ReactNode;
 }) {
   const cls = destructive
-    ? "text-red-300 hover:bg-red-500/10"
+    ? "text-rose-300 hover:bg-rose-500/10"
     : "text-slate-200 hover:bg-slate-800";
   return (
     <button

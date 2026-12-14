@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { exportAssetsUrl } from "./api";
@@ -7,6 +7,34 @@ export function ExportButton() {
   const [search] = useSearchParams();
   const [open, setOpen] = useState(false);
   const [includeFilters, setIncludeFilters] = useState(true);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    }
+    function onClickOutside(e: MouseEvent) {
+      if (
+        popoverRef.current &&
+        !popoverRef.current.contains(e.target as Node) &&
+        !triggerRef.current?.contains(e.target as Node)
+      ) {
+        setOpen(false);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onClickOutside);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onClickOutside);
+    };
+  }, [open]);
 
   const filters = includeFilters
     ? {
@@ -21,18 +49,19 @@ export function ExportButton() {
   return (
     <div className="relative">
       <Button
+        ref={triggerRef}
         variant="ghost"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        aria-haspopup="menu"
       >
         Export…
       </Button>
       {open && (
         <div
-          role="menu"
-          className="absolute right-0 mt-1 w-64 rounded-md border border-slate-800 bg-slate-900 shadow-lg z-20 p-3 space-y-2"
-          onMouseLeave={() => setOpen(false)}
+          ref={popoverRef}
+          role="region"
+          aria-label="Export options"
+          className="absolute right-0 mt-1 w-64 rounded-md border border-slate-700 bg-slate-900 z-20 p-3 space-y-2"
         >
           <label className="flex items-center gap-2 text-xs text-slate-200">
             <input
@@ -42,17 +71,12 @@ export function ExportButton() {
             />
             Apply current filters
           </label>
-          {/* Anchors (not <Button>) so the browser's download handler runs.
-              .btn-primary keeps them visually consistent with the rest of
-              the app. The earlier `hover:bg-signal/30 hover:bg-slate-700`
-              had two conflicting hover backgrounds — Tailwind's last-rule
-              wins, so the slate hover always defeated blue. Both gone now. */}
+          {/* Anchors (not <Button>) so the browser's download handler runs. */}
           <div className="flex gap-2">
             <a
               href={exportAssetsUrl("csv", filters)}
               download
               className="btn-primary flex-1 text-center"
-              role="menuitem"
             >
               CSV
             </a>
@@ -60,7 +84,6 @@ export function ExportButton() {
               href={exportAssetsUrl("geojson", filters)}
               download
               className="btn-primary flex-1 text-center"
-              role="menuitem"
             >
               GeoJSON
             </a>

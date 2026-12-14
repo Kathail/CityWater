@@ -12,7 +12,7 @@ from app.models.audit import AuditLog
 from app.models.mixins import AuditableMixin
 
 _PENDING_KEY = "_pending_audit_entries"
-_NEVER_AUDIT_FIELDS: set[str] = {"password_hash"}
+_NEVER_AUDIT_FIELDS: set[str] = {"password_hash", "token_hash"}
 
 
 def _serialize(value: Any) -> Any:
@@ -65,9 +65,9 @@ def _diff(obj: Any) -> tuple[dict[str, Any], dict[str, Any]]:
 def _request_meta() -> tuple[str | None, str | None]:
     if not has_request_context():
         return None, None
-    ip = request.headers.get("X-Forwarded-For", request.remote_addr)
-    if ip and "," in ip:
-        ip = ip.split(",")[0].strip()
+    # ProxyFix resolves trusted reverse-proxy hops into request.remote_addr;
+    # never trust raw client-spoofable X-Forwarded-For here.
+    ip = request.remote_addr
     ua = request.headers.get("User-Agent")
     return ip, ua
 
@@ -157,6 +157,13 @@ def _emit_pending(session: Session, _flush_context) -> None:
             )
         )
     session.add_all(new_entries)
+
+
+@event.listens_for(Session, "after_soft_rollback")
+def _clear_pending_on_rollback(session: Session, _previous_transaction) -> None:
+    """Discard queued audit entries if a flush or savepoint rolls back so
+    subsequent flushes never emit phantom AuditLog rows."""
+    session.info.pop(_PENDING_KEY, None)
 
 
 def emit_event(

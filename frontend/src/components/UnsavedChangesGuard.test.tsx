@@ -87,7 +87,7 @@ describe("UnsavedChangesGuard", () => {
   it("renders the confirm dialog when blocker.state === 'blocked'", () => {
     mockBlocker = { state: "blocked", proceed: vi.fn(), reset: vi.fn() };
     render(<UnsavedChangesGuard dirty={true} />);
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(screen.getByText(/Discard unsaved changes/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Discard changes/ })).toBeInTheDocument();
   });

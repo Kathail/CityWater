@@ -1,4 +1,4 @@
-import { type ChangeEvent } from "react";
+import { useId, type ChangeEvent } from "react";
 import { safeEvaluate } from "../../lib/expr";
 import { type FormField, type TaskDefinitionRead } from "./api";
 
@@ -26,7 +26,7 @@ interface Props {
 }
 
 const inputClass =
-  "block w-full rounded-md border border-slate-700 bg-slate-950/60 px-3 py-2 text-base text-slate-100 placeholder-slate-500 focus:border-signal focus:outline-none";
+  "block w-full rounded-md border border-slate-700 bg-slate-950/60 px-3 py-2 text-base text-slate-100 placeholder-slate-400 focus:border-signal focus:outline-none focus:ring-1 focus:ring-signal/60";
 
 export function TaskFormRenderer({
   task,
@@ -74,6 +74,13 @@ function FieldRow({
   error?: string;
   disabled?: boolean;
 }) {
+  const baseId = useId();
+  const helpId = `${baseId}-help`;
+  const errorId = `${baseId}-error`;
+  const describedBy = [field.help ? helpId : null, error ? errorId : null]
+    .filter(Boolean)
+    .join(" ") || undefined;
+
   const labelEl = (
     <span className="block text-sm font-medium text-slate-200">
       {field.label}
@@ -82,11 +89,19 @@ function FieldRow({
           *
         </span>
       )}
-      {field.unit && <span className="ml-2 text-xs text-slate-500">({field.unit})</span>}
+      {field.unit && <span className="ml-2 text-xs text-slate-400">({field.unit})</span>}
     </span>
   );
-  const helpEl = field.help ? <p className="mt-1 text-xs text-slate-500">{field.help}</p> : null;
-  const errorEl = error ? <p className="mt-1 text-xs text-red-400">{error}</p> : null;
+  const helpEl = field.help ? (
+    <p id={helpId} className="mt-1 text-xs text-slate-400">
+      {field.help}
+    </p>
+  ) : null;
+  const errorEl = error ? (
+    <p id={errorId} role="alert" className="mt-1 text-xs text-rose-300">
+      {error}
+    </p>
+  ) : null;
 
   switch (field.type) {
     case "boolean":
@@ -97,6 +112,8 @@ function FieldRow({
             checked={value === true}
             onChange={(e) => onChange(e.target.checked)}
             disabled={disabled}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={describedBy}
             className="mt-1 h-5 w-5 rounded border-slate-700 bg-slate-900 text-signal focus:ring-signal"
           />
           <div className="flex-1">
@@ -120,6 +137,8 @@ function FieldRow({
             max={field.max}
             step={field.step ?? "any"}
             disabled={disabled}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={describedBy}
             className={`${inputClass} mt-2`}
           />
           {helpEl}
@@ -136,6 +155,8 @@ function FieldRow({
             value={typeof value === "string" ? value : ""}
             onChange={(e) => onChange(e.target.value || null)}
             disabled={disabled}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={describedBy}
             className={`${inputClass} mt-2`}
           />
           {helpEl}
@@ -152,6 +173,8 @@ function FieldRow({
             value={typeof value === "string" ? value : ""}
             onChange={(e) => onChange(e.target.value || null)}
             disabled={disabled}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={describedBy}
             className={`${inputClass} mt-2`}
           />
           {helpEl}
@@ -161,7 +184,7 @@ function FieldRow({
 
     case "choice":
       return (
-        <fieldset>
+        <fieldset aria-invalid={error ? true : undefined} aria-describedby={describedBy}>
           <legend className="text-sm font-medium text-slate-200">
             {field.label}
             {field.required_for_complete && <span className="ml-1 text-signal">*</span>}
@@ -178,7 +201,7 @@ function FieldRow({
                   aria-pressed={selected}
                   className={`min-h-11 rounded-full px-4 py-2 text-sm transition-colors ${
                     selected
-                      ? "bg-signal/20 text-white shadow-sm shadow-signal/30"
+                      ? "bg-signal/20 text-white ring-1 ring-signal/50"
                       : "bg-slate-900 text-slate-200 ring-1 ring-slate-700 hover:bg-slate-800 hover:ring-signal/40"
                   } disabled:opacity-50`}
                 >
@@ -195,7 +218,7 @@ function FieldRow({
     case "multi_choice": {
       const arr = Array.isArray(value) ? (value as string[]) : [];
       return (
-        <fieldset>
+        <fieldset aria-invalid={error ? true : undefined} aria-describedby={describedBy}>
           <legend className="text-sm font-medium text-slate-200">{field.label}</legend>
           <div className="mt-2 flex flex-wrap gap-2">
             {(field.choices ?? []).map((choice) => {
@@ -214,7 +237,7 @@ function FieldRow({
                   aria-pressed={selected}
                   className={`min-h-11 rounded-full px-4 py-2 text-sm transition-colors ${
                     selected
-                      ? "bg-signal/20 text-white"
+                      ? "bg-signal/20 text-white ring-1 ring-signal/50"
                       : "bg-slate-900 text-slate-200 ring-1 ring-slate-700 hover:bg-slate-800"
                   } disabled:opacity-50`}
                 >
@@ -231,9 +254,6 @@ function FieldRow({
     }
 
     case "asset_pick":
-      // Real picker is a map-bounded selector wired to /api/v1/assets — for
-      // this PR we surface a plain text input for the asset_uid; it'll get
-      // upgraded to the map picker in a follow-up PR per the spec.
       return (
         <label className="block">
           {labelEl}
@@ -243,10 +263,12 @@ function FieldRow({
             value={typeof value === "string" ? value : ""}
             onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value || null)}
             disabled={disabled}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={describedBy}
             className={`${inputClass} mt-2 font-mono`}
           />
-          <p className="mt-1 text-xs text-slate-500">
-            Picker UI lands in a follow-up PR — type the UID for now.
+          <p className="mt-1 text-xs text-slate-400">
+            Asset selection coming soon — enter the asset UID directly.
           </p>
           {errorEl}
         </label>
@@ -261,6 +283,8 @@ function FieldRow({
             value={typeof value === "string" ? value : ""}
             onChange={(e) => onChange(e.target.value || null)}
             disabled={disabled}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={describedBy}
             className={`${inputClass} mt-2`}
           />
           {errorEl}
@@ -278,6 +302,8 @@ function FieldRow({
             value={typeof value === "number" ? value : ""}
             onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}
             disabled={disabled}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={describedBy}
             className={`${inputClass} mt-2`}
           />
           {errorEl}
@@ -286,14 +312,13 @@ function FieldRow({
 
     case "photo":
     case "signature":
-      // Camera + canvas integrations land later; the form should still
-      // render a placeholder so the operator sees the slot.
       return (
         <div>
           {labelEl}
-          <p className="mt-2 rounded border border-slate-800 bg-slate-900/40 p-3 text-xs text-slate-500">
-            {field.type === "photo" ? "Photo capture" : "Signature capture"} arrives in a follow-up
-            PR.
+          <p className="mt-2 rounded border border-slate-800 bg-slate-900/40 p-3 text-xs text-slate-400">
+            {field.type === "photo"
+              ? "Photo attachment available on the Work Order page."
+              : "Signature capture coming soon."}
           </p>
         </div>
       );

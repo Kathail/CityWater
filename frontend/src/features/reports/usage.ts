@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useState } from "react";
+import { scopedStorageKey } from "../../lib/persistedState";
 
 const FAV_KEY = "citywater.reports.favorites.v1";
 const RUN_KEY = "citywater.reports.lastRun.v1";
@@ -32,26 +33,28 @@ function write<T>(key: string, value: T): void {
   }
 }
 
-export function useReportFavorites(): {
+export function useReportFavorites(tenantSlug?: string): {
   favorites: Set<string>;
   toggle: (slug: string) => void;
   isFavorite: (slug: string) => boolean;
 } {
+  const storageKey = scopedStorageKey(FAV_KEY, tenantSlug);
   const [favorites, setFavorites] = useState<Set<string>>(
-    () => new Set(read<string[]>(FAV_KEY, [])),
+    () => new Set(read<string[]>(storageKey, [])),
   );
 
   useEffect(() => {
     function reload() {
-      setFavorites(new Set(read<string[]>(FAV_KEY, [])));
+      setFavorites(new Set(read<string[]>(storageKey, [])));
     }
+    reload();
     window.addEventListener("citywater:reports-usage", reload);
     window.addEventListener("storage", reload);
     return () => {
       window.removeEventListener("citywater:reports-usage", reload);
       window.removeEventListener("storage", reload);
     };
-  }, []);
+  }, [storageKey]);
 
   return {
     favorites,
@@ -60,36 +63,38 @@ export function useReportFavorites(): {
       const next = new Set(favorites);
       if (next.has(slug)) next.delete(slug);
       else next.add(slug);
-      write(FAV_KEY, [...next]);
+      write(storageKey, [...next]);
     },
   };
 }
 
-export function useReportLastRun(): {
+export function useReportLastRun(tenantSlug?: string): {
   lastRun: Record<string, string>;
   markRun: (slug: string) => void;
 } {
+  const storageKey = scopedStorageKey(RUN_KEY, tenantSlug);
   const [lastRun, setLastRun] = useState<Record<string, string>>(() =>
-    read<Record<string, string>>(RUN_KEY, {}),
+    read<Record<string, string>>(storageKey, {}),
   );
 
   useEffect(() => {
     function reload() {
-      setLastRun(read<Record<string, string>>(RUN_KEY, {}));
+      setLastRun(read<Record<string, string>>(storageKey, {}));
     }
+    reload();
     window.addEventListener("citywater:reports-usage", reload);
     window.addEventListener("storage", reload);
     return () => {
       window.removeEventListener("citywater:reports-usage", reload);
       window.removeEventListener("storage", reload);
     };
-  }, []);
+  }, [storageKey]);
 
   return {
     lastRun,
     markRun: (slug: string) => {
       const next = { ...lastRun, [slug]: new Date().toISOString() };
-      write(RUN_KEY, next);
+      write(storageKey, next);
     },
   };
 }

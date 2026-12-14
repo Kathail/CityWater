@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import io
 from collections.abc import Generator
+from datetime import UTC, datetime
 from typing import Any
 
 from flask import Blueprint, Response, jsonify, request, stream_with_context
@@ -14,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from app.api import validate_request as _validate
 from app.errors import ConflictError, NotFoundError, ValidationError
 from app.extensions import db
-from app.models import Asset, WorkOrder
+from app.models import Asset, TaskDefinition, WorkOrder
 from app.models.inspection import Inspection
 from app.schemas.inspection import (
     KIND_DATA_SCHEMA,
@@ -27,7 +28,13 @@ from app.schemas.inspection import (
 )
 from app.services.hydrant_flow import color_class, gpm_at_20psi
 from app.services.inspection_number import next_inspection_number
-from app.services.permissions import require_roles
+from app.services.permissions import (
+    can_view_inspection,
+    is_supervisor_or_admin,
+    require_roles,
+    user_roles,
+)
+from app.services.report_renderers import sanitize_csv_cell
 
 inspections_bp = Blueprint("inspections", __name__, url_prefix="/api/v1/inspections")
 
@@ -51,11 +58,21 @@ KIND_ASSET_COMPATIBILITY: dict[str, set[str]] = {
 
 
 def _user_roles() -> set[str]:
-    return {r.code for r in current_user._get_current_object().roles}
+    return user_roles(current_user)
 
 
 def _is_supervisor_or_admin() -> bool:
-    return bool(_user_roles() & {"admin", "supervisor"})
+    return is_supervisor_or_admin(current_user)
+
+
+def _parse_iso_ts(raw: str, *, name: str) -> datetime:
+    try:
+        dt = datetime.fromisoformat(raw)
+    except ValueError as e:
+        raise ValidationError(f"`{name}` must be an ISO-8601 timestamp", code="bad_timestamp") from e
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt
 
 
 def _derive_pass_for_cctv(data: dict[str, Any] | None) -> bool | None:
@@ -120,7 +137,9 @@ def _resolve_wo_id(wo_number: str | None) -> int | None:
     return wo.id
 
 
-def _payload(ins: Inspection) -> dict[str, Any]:
+def _payload(
+    ins: Inspection, *, task_def_codes: dict[int, str] | None = None
+) -> dict[str, Any]:
     # Eager-loaded relationships (asset_obj, work_order_obj — both
     # lazy="joined") give us asset_uid and wo_number without an extra
     # round-trip. Earlier code did `db.session.get(Asset, ...)` per
@@ -130,10 +149,13 @@ def _payload(ins: Inspection) -> dict[str, Any]:
     wo_number = ins.work_order_obj.wo_number if ins.work_order_obj else None
     task_definition_code: str | None = None
     if ins.task_definition_id is not None:
-        from app.models import TaskDefinition
-
-        td = db.session.scalar(select(TaskDefinition).where(TaskDefinition.id == ins.task_definition_id))
-        task_definition_code = td.code if td else None
+        if task_def_codes is not None:
+            task_definition_code = task_def_codes.get(ins.task_definition_id)
+        else:
+            td = db.session.scalar(
+                select(TaskDefinition).where(TaskDefinition.id == ins.task_definition_id)
+            )
+            task_definition_code = td.code if td else None
     return {
         "id": ins.id,
         "inspection_number": ins.inspection_number,
@@ -157,14 +179,8 @@ def _payload(ins: Inspection) -> dict[str, Any]:
 
 def _get_inspection(n: str) -> Inspection:
     ins = db.session.scalar(select(Inspection).where(Inspection.inspection_number == n))
-    if not ins:
+    if not ins or not can_view_inspection(current_user, ins):
         raise NotFoundError(f"inspection {n} not found")
-    if not _is_supervisor_or_admin() and "readonly" not in _user_roles():
-        # Tech sees only inspections they performed OR linked to a WO they're assigned to
-        own = ins.performed_by == current_user.id
-        wo_assigned = bool(ins.work_order_obj and ins.work_order_obj.assigned_to == current_user.id)
-        if not (own or wo_assigned):
-            raise NotFoundError(f"inspection {n} not found")
     return ins
 
 
@@ -190,10 +206,10 @@ def list_inspections():
 
     after = request.args.get("performed_after")
     if after:
-        stmt = stmt.where(Inspection.performed_at >= after)
+        stmt = stmt.where(Inspection.performed_at >= _parse_iso_ts(after, name="performed_after"))
     before = request.args.get("performed_before")
     if before:
-        stmt = stmt.where(Inspection.performed_at <= before)
+        stmt = stmt.where(Inspection.performed_at <= _parse_iso_ts(before, name="performed_before"))
 
     pass_ = request.args.get("pass")
     if pass_ is not None:
@@ -212,9 +228,20 @@ def list_inspections():
         stmt.order_by(Inspection.performed_at.desc()).offset((page - 1) * page_size).limit(page_size)
     ).all()
 
+    td_ids = {i.task_definition_id for i in items if i.task_definition_id is not None}
+    task_def_codes: dict[int, str] = {}
+    if td_ids:
+        for td_id, td_code in db.session.execute(
+            select(TaskDefinition.id, TaskDefinition.code).where(TaskDefinition.id.in_(td_ids))
+        ).all():
+            task_def_codes[td_id] = td_code
+
     return jsonify(
         InspectionListResponse(
-            items=[InspectionRead.model_validate(_payload(i)) for i in items],
+            items=[
+                InspectionRead.model_validate(_payload(i, task_def_codes=task_def_codes))
+                for i in items
+            ],
             page=page,
             page_size=page_size,
             total=total,
@@ -305,6 +332,8 @@ def update_inspection(inspection_number: str):
     # their model defaults are dict, not None.
     fields_set = data.model_fields_set
     if "performed_at" in fields_set:
+        if data.performed_at is None:
+            raise ValidationError("performed_at cannot be null", code="bad_performed_at")
         ins.performed_at = data.performed_at
     if "overall_condition" in fields_set:
         ins.overall_condition = data.overall_condition
@@ -380,6 +409,11 @@ def export_inspections():
     if fmt != "csv":
         raise ValidationError("only format=csv is supported in S6", code="bad_format")
     kind = request.args.get("kind")
+    if kind is not None and kind != "" and kind not in KIND_ASSET_COMPATIBILITY:
+        raise ValidationError(
+            f"unknown inspection kind {kind!r} (allowed: {sorted(KIND_ASSET_COMPATIBILITY)})",
+            code="bad_kind",
+        )
 
     stmt = select(Inspection)
     if kind:
@@ -427,21 +461,21 @@ def _stream_csv(stmt: Select, kind: str | None) -> Generator[str, None, None]:
     buffer.truncate()
 
     for ins in db.session.scalars(stmt.execution_options(yield_per=500)):
-        row = {
-            "inspection_number": ins.inspection_number,
-            "kind": ins.kind,
+        row: dict[str, Any] = {
+            "inspection_number": sanitize_csv_cell(ins.inspection_number),
+            "kind": sanitize_csv_cell(ins.kind),
             "asset_uid": "",
             "performed_at": ins.performed_at.isoformat(),
             "overall_condition": ins.overall_condition or "",
             "pass": "" if ins.pass_ is None else str(ins.pass_).lower(),
-            "notes": ins.notes or "",
+            "notes": sanitize_csv_cell(ins.notes or ""),
         }
         if ins.asset_obj:
-            row["asset_uid"] = ins.asset_obj.asset_uid
+            row["asset_uid"] = sanitize_csv_cell(ins.asset_obj.asset_uid)
         if extra:
             for key in extra:
                 v = (ins.data or {}).get(key)
-                row[key] = "" if v is None else str(v)
+                row[key] = "" if v is None else sanitize_csv_cell(str(v))
         writer.writerow(row)
         if buffer.tell() > 64 * 1024:
             yield buffer.getvalue()
@@ -455,8 +489,6 @@ def _stream_csv(stmt: Select, kind: str | None) -> Generator[str, None, None]:
 @login_required
 @require_roles("admin", "supervisor", "tech")
 def import_pacp():
-    from datetime import UTC, datetime
-
     from app.services.wincan_import import parse as parse_wincan
 
     file = request.files.get("file")
@@ -466,9 +498,9 @@ def import_pacp():
     # Bound the import per-route. Global Flask MAX_CONTENT_LENGTH is
     # 25 MB but PACP/WinCAN exports rarely exceed 5 MB legitimately —
     # anything bigger is suspicious (deep XML nesting, mass-observation
-    # injection). Read once, count bytes, then hand to the parser.
+    # injection). Read bounded + 1 byte, count bytes, then hand to the parser.
     # INS-P1-1.
-    raw = file.stream.read()
+    raw = file.stream.read(_PACP_MAX_BYTES + 1)
     if len(raw) > _PACP_MAX_BYTES:
         raise ValidationError(
             f"PACP/WinCAN file exceeds {_PACP_MAX_BYTES // (1024 * 1024)} MB cap",
@@ -486,6 +518,7 @@ def import_pacp():
             code="too_many_observations",
         )
     normalized_data = _normalize_data("cctv", parsed)
+    derived_pass = _derive_pass_for_cctv(normalized_data)
 
     asset_id = _resolve_asset_id(request.form.get("asset_uid"), "cctv")
     work_order_id = _resolve_wo_id(request.form.get("work_order_number"))
@@ -501,6 +534,7 @@ def import_pacp():
             work_order_id=work_order_id,
             performed_at=datetime.now(UTC),
             performed_by=current_user.id,
+            pass_=derived_pass,
             data=normalized_data,
             attrs={},
         )

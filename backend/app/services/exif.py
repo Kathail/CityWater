@@ -6,13 +6,16 @@ from typing import BinaryIO
 
 from PIL import ExifTags, Image
 
+# Cap decoded pixel count (~25 MP) to prevent decompression bomb DoS.
+Image.MAX_IMAGE_PIXELS = 25_000_000
+
 _GPS_TAG_ID = next((tag for tag, name in ExifTags.TAGS.items() if name == "GPSInfo"), None)
 
 
 def _ratio_to_float(value) -> float | None:
     try:
         return float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, ZeroDivisionError):
         return None
 
 
@@ -25,7 +28,7 @@ def _dms_to_decimal(dms, ref) -> float | None:
         if ref in ("S", "W"):
             decimal = -decimal
         return decimal
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, ZeroDivisionError):
         return None
 
 
@@ -38,8 +41,8 @@ def extract_metadata(stream: BinaryIO) -> tuple[tuple[float, float] | None, date
     try:
         img = Image.open(stream)
         exif = img._getexif() if hasattr(img, "_getexif") else None
-    except (OSError, AttributeError, Image.UnidentifiedImageError):
-        # Not a recognised image, or the EXIF block is malformed.
+    except (OSError, AttributeError, Image.UnidentifiedImageError, Image.DecompressionBombError):
+        # Not a recognised image, exceeds pixel limit, or EXIF block is malformed.
         stream.seek(pos)
         return None, None
 
@@ -74,15 +77,19 @@ def strip_non_gps_exif(stream: BinaryIO) -> bytes:
     Privacy-by-default: device serials, ICC profiles, etc. removed.
 
     GPS data was already extracted; we don't re-embed it (the database is
-    the source of truth)."""
+    the source of truth). Raises ValueError on unreadable or oversized images."""
     pos = stream.tell()
-    img = Image.open(stream)
-    out = BytesIO()
-    fmt = img.format or "JPEG"
-    save_kwargs = {}
-    if fmt == "JPEG":
-        save_kwargs["quality"] = 90
-    # No `exif=` parameter → no EXIF in output
-    img.save(out, format=fmt, **save_kwargs)
+    try:
+        img = Image.open(stream)
+        out = BytesIO()
+        fmt = img.format or "JPEG"
+        save_kwargs = {}
+        if fmt == "JPEG":
+            save_kwargs["quality"] = 90
+        # No `exif=` parameter → no EXIF in output
+        img.save(out, format=fmt, **save_kwargs)
+    except (OSError, Image.UnidentifiedImageError, Image.DecompressionBombError) as e:
+        stream.seek(pos)
+        raise ValueError(f"invalid or oversized image: {e}") from e
     stream.seek(pos)
     return out.getvalue()

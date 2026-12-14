@@ -19,11 +19,11 @@ function setup(overrides: Partial<React.ComponentProps<typeof ConfirmDialog>> = 
 }
 
 describe("ConfirmDialog", () => {
-  it("renders title, message, default labels and exposes a labelled dialog role", () => {
+  it("renders title, message, default labels and exposes a labelled alertdialog role", () => {
     setup();
-    const dialog = screen.getByRole("dialog");
+    const dialog = screen.getByRole("alertdialog", { name: "Delete asset HYD-001?" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
-    expect(dialog).toHaveAttribute("aria-labelledby", "confirm-dialog-title");
+    expect(dialog).toHaveAttribute("aria-labelledby");
     expect(screen.getByText("Delete asset HYD-001?")).toBeInTheDocument();
     expect(screen.getByText("This will soft-delete the asset.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
@@ -49,7 +49,9 @@ describe("ConfirmDialog", () => {
 
   it("invokes onCancel when the backdrop is clicked", async () => {
     const { onCancel } = setup();
-    await userEvent.click(screen.getByRole("dialog"));
+    const backdrop = screen.getByRole("alertdialog").parentElement;
+    expect(backdrop).not.toBeNull();
+    await userEvent.click(backdrop!);
     expect(onCancel).toHaveBeenCalledOnce();
   });
 

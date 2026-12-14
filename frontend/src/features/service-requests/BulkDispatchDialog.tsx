@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
+import { Modal } from "../../components/Modal";
 import { translateApiError } from "../../lib/translateApiError";
 import { lookupUserByEmployeeNumber } from "../admin/api";
 import {
@@ -94,6 +95,10 @@ export function BulkDispatchDialog({ srNumbers, onClose, onComplete }: Props) {
     }
   }
 
+  const employeeInputId = useId();
+  const employeeErrorId = useId();
+  const employeeHintId = useId();
+
   const dispatch = useMutation<BulkDispatchResponse, Error>({
     mutationFn: () =>
       bulkDispatchServiceRequests({
@@ -107,23 +112,15 @@ export function BulkDispatchDialog({ srNumbers, onClose, onComplete }: Props) {
     onSuccess: (resp) => {
       setResult(resp);
       // Refresh the SR list so dispatched rows update; refresh WO list
-      // so the new WOs appear if a supervisor flips over.
+      // and map overlays so the new WOs appear immediately.
       queryClient.invalidateQueries({ queryKey: ["service-requests"] });
       queryClient.invalidateQueries({ queryKey: ["work-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       onComplete(resp);
     },
     onError: (e) => setErrorMessage(translateApiError(e)),
   });
-
-  // Esc to close — but not while a dispatch is in flight (avoid
-  // partial-result confusion).
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !dispatch.isPending) onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, dispatch.isPending]);
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -131,37 +128,26 @@ export function BulkDispatchDialog({ srNumbers, onClose, onComplete }: Props) {
     dispatch.mutate();
   }
 
+  const modalTitle = result
+    ? "Dispatch result"
+    : `Dispatch ${srNumbers.length} service request${srNumbers.length === 1 ? "" : "s"}`;
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="bulk-dispatch-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !dispatch.isPending) onClose();
-      }}
-    >
-      <div className="w-full max-w-lg rounded-lg bg-slate-900 p-5 shadow-xl space-y-4">
-        <header>
-          <h2 id="bulk-dispatch-title" className="text-lg font-semibold text-slate-100">
-            {result ? "Dispatch result" : `Dispatch ${srNumbers.length} service request${srNumbers.length === 1 ? "" : "s"}`}
-          </h2>
-          {!result && (
-            <p className="mt-1 text-xs text-slate-400">
-              Each request becomes its own work order. Auto-routing assigns by
-              territory unless you override.
-            </p>
-          )}
-        </header>
+    <Modal open onClose={onClose} title={modalTitle} dismissible={!dispatch.isPending}>
+      <div className="space-y-4">
+        {!result && (
+          <p className="text-xs text-slate-400">
+            Each request becomes its own work order. Auto-routing assigns by territory unless you
+            override.
+          </p>
+        )}
 
         {errorMessage && <Alert>{errorMessage}</Alert>}
 
         {!result && (
           <form onSubmit={onSubmit} className="space-y-3">
             <label className="block text-sm">
-              <span className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
-                Category
-              </span>
+              <span className="section-label">Category</span>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as typeof category)}
@@ -176,9 +162,7 @@ export function BulkDispatchDialog({ srNumbers, onClose, onComplete }: Props) {
             </label>
 
             <label className="block text-sm">
-              <span className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
-                Priority floor
-              </span>
+              <span className="section-label">Priority floor</span>
               <select
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as SrPriority | "")}
@@ -191,17 +175,18 @@ export function BulkDispatchDialog({ srNumbers, onClose, onComplete }: Props) {
                   </option>
                 ))}
               </select>
-              <p className="mt-1 text-[11px] text-slate-500">
+              <p className="mt-1 text-[11px] text-slate-400">
                 Sets a floor — emergencies are never downgraded.
               </p>
             </label>
 
             <div className="rounded border border-slate-800 bg-slate-950/40 p-3 space-y-2">
-              <p className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
-                Assign all to (optional)
-              </p>
+              <label htmlFor={employeeInputId} className="block section-label">
+                Assign all to (optional employee #)
+              </label>
               <div className="flex items-center gap-2">
                 <input
+                  id={employeeInputId}
                   type="text"
                   inputMode="numeric"
                   value={employeeNumber}
@@ -211,6 +196,8 @@ export function BulkDispatchDialog({ srNumbers, onClose, onComplete }: Props) {
                     setEmployeeError(null);
                   }}
                   onBlur={resolveEmployee}
+                  aria-invalid={employeeError ? true : undefined}
+                  aria-describedby={employeeError ? employeeErrorId : employeeHintId}
                   placeholder="Employee #"
                   className="input flex-1"
                 />
@@ -228,15 +215,15 @@ export function BulkDispatchDialog({ srNumbers, onClose, onComplete }: Props) {
                 )}
               </div>
               {resolvedAssignee && (
-                <p className="text-xs text-emerald-300">
-                  → {resolvedAssignee.name}
-                </p>
+                <p className="text-xs text-emerald-300">→ {resolvedAssignee.name}</p>
               )}
               {employeeError && (
-                <p className="text-xs text-rose-300">{employeeError}</p>
+                <p id={employeeErrorId} role="alert" className="text-xs text-rose-300">
+                  {employeeError}
+                </p>
               )}
               {!resolvedAssignee && !employeeError && (
-                <p className="text-[11px] text-slate-500">
+                <p id={employeeHintId} className="text-[11px] text-slate-400">
                   Leave blank to auto-route per SR by territory.
                 </p>
               )}
@@ -252,9 +239,7 @@ export function BulkDispatchDialog({ srNumbers, onClose, onComplete }: Props) {
                 Cancel
               </Button>
               <Button type="submit" disabled={dispatch.isPending}>
-                {dispatch.isPending
-                  ? "Dispatching…"
-                  : `Dispatch ${srNumbers.length}`}
+                {dispatch.isPending ? "Dispatching…" : `Dispatch ${srNumbers.length}`}
               </Button>
             </footer>
           </form>
@@ -277,14 +262,14 @@ export function BulkDispatchDialog({ srNumbers, onClose, onComplete }: Props) {
             </p>
             {result.skipped.length > 0 && (
               <div className="rounded border border-amber-700/30 bg-amber-950/10 p-3 space-y-1.5">
-                <p className="font-mono text-[10px] uppercase tracking-wider text-amber-300">
+                <p className="font-mono text-[11px] uppercase tracking-wider text-amber-300">
                   Skipped
                 </p>
                 <ul className="space-y-0.5 text-xs">
                   {result.skipped.map((row) => (
                     <li key={row.sr_number} className="font-mono">
                       <span className="text-slate-200">{row.sr_number}</span>
-                      <span className="text-slate-500"> — {row.reason}</span>
+                      <span className="text-slate-400"> — {row.reason}</span>
                     </li>
                   ))}
                 </ul>
@@ -296,6 +281,6 @@ export function BulkDispatchDialog({ srNumbers, onClose, onComplete }: Props) {
           </div>
         )}
       </div>
-    </div>
+    </Modal>
   );
 }

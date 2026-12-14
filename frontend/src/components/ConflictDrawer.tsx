@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import { formatDateTime } from "../lib/format";
-import { type QueuedMutation, discardMutation, drainQueue, listMutations } from "../lib/offline";
+import {
+  type QueuedMutation,
+  discardMutation,
+  listMutations,
+  retryMutation,
+} from "../lib/offline";
+import { Button } from "./Button";
+import { Modal } from "./Modal";
 import { StatusPill, type PillTone } from "./StatusPill";
 
 const QUEUE_STATUS_TONE: Record<string, PillTone> = {
@@ -38,14 +45,10 @@ export function ConflictDrawer({ onClose }: Props) {
     }
   }
 
-  async function retry(_id: number) {
-    setBusyId(_id);
+  async function retry(id: number) {
+    setBusyId(id);
     try {
-      // The queue's drainQueue() only retries entries with status='queued'.
-      // For now, retry from the conflict drawer kicks a full drain — pending
-      // entries with status='queued' will go, and conflict entries surface
-      // their state for the user to discard or wait for a new SW build.
-      await drainQueue();
+      await retryMutation(id);
       await refresh();
     } finally {
       setBusyId(null);
@@ -53,66 +56,66 @@ export function ConflictDrawer({ onClose }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex">
-      <div className="flex-1 bg-slate-950/70 backdrop-blur-sm" onClick={onClose} />
-      <aside className="w-full max-w-md overflow-auto border-l border-slate-800 bg-slate-900 text-slate-100 shadow-2xl shadow-signal/10">
-        <header className="flex items-center justify-between border-b border-slate-800 p-4">
-          <h2 className="text-lg font-semibold text-slate-100">Offline queue</h2>
-          <button
-            onClick={onClose}
-            className="text-sm text-slate-400 hover:text-cyan-100 hover:underline"
-          >
-            Close
-          </button>
-        </header>
-        <ul className="divide-y divide-slate-800">
-          {items.length === 0 && (
-            <li className="p-6 text-center text-sm text-slate-400">
-              Nothing pending. You're caught up.
-            </li>
-          )}
-          {items.map((m) => (
-            <li key={m.id} className="space-y-2 p-4 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-xs text-slate-400">
-                  {m.method} {m.url}
-                </span>
-                <StatusPill tone={QUEUE_STATUS_TONE[m.status] ?? "neutral"}>{m.status}</StatusPill>
-              </div>
-              <p className="text-xs text-slate-400">
-                Enqueued {formatDateTime(new Date(m.enqueuedAt).toISOString())} · attempts:{" "}
-                {m.attempts}
+    <Modal
+      open
+      onClose={onClose}
+      variant="drawer"
+      title="Sync conflicts"
+      eyebrow="Offline queue"
+      maxWidthClass="max-w-md"
+      zIndexClass="z-40"
+    >
+      <ul className="flex-1 divide-y divide-slate-800 overflow-y-auto">
+        {items.length === 0 && (
+          <li className="p-6 text-center text-sm text-slate-400">
+            Nothing pending. You're caught up.
+          </li>
+        )}
+        {items.map((m) => (
+          <li key={m.id} className="space-y-2 p-4 text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate font-mono text-xs text-slate-300">
+                {m.method} {m.url}
+              </span>
+              <StatusPill tone={QUEUE_STATUS_TONE[m.status] ?? "neutral"}>{m.status}</StatusPill>
+            </div>
+            <p className="text-xs text-slate-400">
+              Enqueued {formatDateTime(new Date(m.enqueuedAt).toISOString())} · attempts:{" "}
+              {m.attempts}
+            </p>
+            {m.errorStatus && (
+              <p className="text-xs text-rose-300">
+                Server returned {m.errorStatus}
+                {m.errorMessage ? `: ${m.errorMessage}` : ""}
               </p>
-              {m.errorStatus && (
-                <p className="text-xs text-red-400">
-                  Server returned {m.errorStatus}
-                  {m.errorMessage ? `: ${m.errorMessage}` : ""}
-                </p>
+            )}
+            <div className="flex gap-2">
+              {m.id !== undefined && (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void retry(m.id!)}
+                    disabled={busyId === m.id}
+                  >
+                    Retry
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="danger"
+                    onClick={() => void discard(m.id!)}
+                    disabled={busyId === m.id}
+                  >
+                    Discard
+                  </Button>
+                </>
               )}
-              <div className="flex gap-2">
-                {m.id !== undefined && (
-                  <>
-                    <button
-                      onClick={() => retry(m.id!)}
-                      disabled={busyId === m.id}
-                      className="btn-ghost px-2 py-1 text-xs"
-                    >
-                      Retry
-                    </button>
-                    <button
-                      onClick={() => discard(m.id!)}
-                      disabled={busyId === m.id}
-                      className="btn-danger px-2 py-1 text-xs"
-                    >
-                      Discard
-                    </button>
-                  </>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      </aside>
-    </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Modal>
   );
 }

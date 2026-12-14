@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { ExpressionError, evaluate, interpolate, safeEvaluate } from "./expr";
+import {
+  ExpressionError,
+  ExpressionParseError,
+  MAX_DEPTH,
+  MAX_EXPR_LENGTH,
+  MAX_TOKENS,
+  evaluate,
+  interpolate,
+  parse,
+  safeEvaluate,
+} from "./expr";
 import fixtures from "./expr.fixtures.json";
 
 interface FixtureCase {
@@ -60,5 +70,38 @@ describe("interpolate", () => {
 
   it("preserves non-placeholder text", () => {
     expect(interpolate("no vars here", { x: 1 })).toBe("no vars here");
+  });
+});
+
+describe("expr security hardening", () => {
+  it("blocks __proto__, constructor, prototype, and inherited Object.prototype keys", () => {
+    expect(evaluate("__proto__ == null", {})).toBe(true);
+    expect(evaluate("constructor == null", {})).toBe(true);
+    expect(evaluate("prototype == null", {})).toBe(true);
+    expect(evaluate("toString == null", {})).toBe(true);
+    expect(evaluate("a.__proto__ == null", { a: {} })).toBe(true);
+    expect(evaluate("a.constructor == null", { a: {} })).toBe(true);
+    expect(interpolate("{__proto__} {constructor} {toString}", {})).toBe("? ? ?");
+  });
+
+  it("rejects expressions exceeding MAX_EXPR_LENGTH", () => {
+    const huge = "x == 1" + " ".repeat(MAX_EXPR_LENGTH);
+    expect(() => parse(huge)).toThrow(ExpressionParseError);
+    expect(safeEvaluate(huge, {})).toBe(false);
+  });
+
+  it("rejects expressions exceeding MAX_TOKENS", () => {
+    const manyTokens = Array.from({ length: MAX_TOKENS }, () => "true").join(" && ");
+    expect(() => parse(manyTokens)).toThrow(ExpressionParseError);
+  });
+
+  it("rejects deeply nested expressions exceeding MAX_DEPTH without stack overflow", () => {
+    const depth = MAX_DEPTH + 5;
+    const nestedParens = "(".repeat(depth) + "true" + ")".repeat(depth);
+    expect(() => parse(nestedParens)).toThrow(ExpressionParseError);
+    expect(safeEvaluate(nestedParens, {})).toBe(false);
+
+    const nestedNots = "!".repeat(depth) + "true";
+    expect(() => parse(nestedNots)).toThrow(ExpressionParseError);
   });
 });

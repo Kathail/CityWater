@@ -47,10 +47,11 @@ export interface RegisterTenantInput {
   phone?: string;
 }
 
-export function login(input: LoginInput): Promise<AuthEnvelope> {
+export function login(input: LoginInput, signal?: AbortSignal): Promise<AuthEnvelope> {
   return apiJson<AuthEnvelope>("/api/v1/auth/login", {
     method: "POST",
     body: JSON.stringify(input),
+    signal,
   });
 }
 

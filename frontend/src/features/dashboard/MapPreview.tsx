@@ -78,7 +78,6 @@ export function MapPreview({ slug, tab }: Props) {
       style: DARK_STYLE,
       center: DEFAULT_CENTER,
       zoom: DEFAULT_ZOOM,
-      attributionControl: false,
       scrollZoom: false,
       dragPan: false,
       dragRotate: false,
@@ -242,8 +241,14 @@ export function MapPreview({ slug, tab }: Props) {
         overlays.open_wos,
       );
     };
-    if (map.isStyleLoaded() && map.getSource("areas")) apply();
-    else map.once("idle", apply);
+    if (map.isStyleLoaded() && map.getSource("areas")) {
+      apply();
+      return;
+    }
+    map.once("idle", apply);
+    return () => {
+      map.off("idle", apply);
+    };
   }, [overlaysQuery.data]);
 
   const wos = overlaysQuery.data?.open_wos.features.length ?? 0;
@@ -335,7 +340,7 @@ export function MapPreview({ slug, tab }: Props) {
         </Link>
         {tab === "crew" && (
           <div className="pointer-events-none absolute bottom-3 left-3 rounded border border-slate-700/60 bg-slate-900/80 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.18em] text-slate-300 backdrop-blur">
-            Showing your route preview
+            Active work orders &amp; requests
           </div>
         )}
       </div>

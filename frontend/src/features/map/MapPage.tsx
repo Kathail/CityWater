@@ -12,8 +12,9 @@ import { AddAssetDialog } from "./AddAssetDialog";
 import { MapSearchBar, type MapSearchHit } from "./MapSearchBar";
 import { CreateWorkOrderDialog } from "../work-orders/CreateWorkOrderDialog";
 import { IntakeDialog } from "../service-requests/IntakeDialog";
-import { setSerde, usePersistedState } from "../../lib/persistedState";
-import { DEFAULT_BASEMAP } from "./basemap";
+import { scopedStorageKey, setSerde, usePersistedState } from "../../lib/persistedState";
+import { TONE_HEX } from "../../lib/theme";
+import { DEFAULT_BASEMAP, HAS_SATELLITE_BASEMAP } from "./basemap";
 
 const SATELLITE_TILE_URL = (import.meta as { env: { VITE_SATELLITE_TILE_URL?: string } }).env
   .VITE_SATELLITE_TILE_URL;
@@ -173,6 +174,7 @@ function readCenterZoom(search: URLSearchParams): { center: [number, number]; zo
 }
 
 export function MapPage() {
+  const { slug } = useParams<{ slug: string }>();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const tileLayersQuery = useTileLayers();
@@ -202,21 +204,30 @@ export function MapPage() {
   // user just clicked.
   const suppressUrlWrite = useRef(false);
 
-  // Layer toggles persist across refresh — operators routinely turn off
-  // entire domains (e.g. only show storm assets while triaging a flood)
-  // and shouldn't have to redo that every page load.
-  const [basemap, setBasemap] = usePersistedState<BasemapId>("map.basemap", DEFAULT_BASEMAP);
+  // Layer toggles persist across refresh, scoped per tenant — operators
+  // routinely turn off entire domains (e.g. only show storm assets while
+  // triaging a flood) and shouldn't have to redo that every page load.
+  const [storedBasemap, setBasemap] = usePersistedState<BasemapId>(
+    "map.basemap",
+    DEFAULT_BASEMAP,
+    undefined,
+    slug,
+  );
+  const basemap: BasemapId =
+    storedBasemap === "satellite" && !HAS_SATELLITE_BASEMAP ? DEFAULT_BASEMAP : storedBasemap;
   const [visibleClasses, setVisibleClasses] = usePersistedState<Set<string>>(
     "map.visibleClasses",
     new Set(),
     setSerde,
+    slug,
   );
-  const [showWos, setShowWos] = usePersistedState("map.showWos", true);
-  const [showSrs, setShowSrs] = usePersistedState("map.showSrs", true);
+  const [showWos, setShowWos] = usePersistedState("map.showWos", true, undefined, slug);
+  const [showSrs, setShowSrs] = usePersistedState("map.showSrs", true, undefined, slug);
   const [areaKindsVisible, setAreaKindsVisible] = usePersistedState<Set<string>>(
     "map.areaKinds",
     new Set(),
     setSerde,
+    slug,
   );
   const areaKindsInited = useRef(false);
 
@@ -268,7 +279,7 @@ export function MapPage() {
   // it's the left rail. Persisted so an operator who hides it stays
   // hidden across sessions. Default `true` (visible) so the first-
   // visit experience still surfaces the layer controls.
-  const [layersOpen, setLayersOpen] = usePersistedState("map.layersOpen", true);
+  const [layersOpen, setLayersOpen] = usePersistedState("map.layersOpen", true, undefined, slug);
   useEffect(() => {
     if (!layersOpen) return;
     function onKey(e: KeyboardEvent) {
@@ -283,7 +294,7 @@ export function MapPage() {
   // panel, their saved set wins, even if they hid everything
   // intentionally.
   //
-  // Uses a dedicated `map.classesInitialized` sentinel rather than
+  // Uses a dedicated tenant-scoped `map.classesInitialized` sentinel rather than
   // checking whether `map.visibleClasses` is set: under React
   // StrictMode dev, usePersistedState's mount effect runs twice, and
   // the second run writes the initial empty Set back to localStorage
@@ -294,12 +305,12 @@ export function MapPage() {
     if (layerInitRan.current) return;
     if (!tileLayersQuery.data) return;
     layerInitRan.current = true;
-    const SENTINEL = "map.classesInitialized";
+    const SENTINEL = scopedStorageKey("map.classesInitialized", slug);
     if (window.localStorage.getItem(SENTINEL) === null) {
       setVisibleClasses(new Set(tileLayersQuery.data.map((l) => l.class_code)));
       window.localStorage.setItem(SENTINEL, "1");
     }
-  }, [tileLayersQuery.data, setVisibleClasses]);
+  }, [tileLayersQuery.data, setVisibleClasses, slug]);
 
   // Track the applied basemap so the swap effect below can skip its
   // first run — the map was created with this style already, and a
@@ -607,21 +618,21 @@ export function MapPage() {
         }
       }
 
-      // Operational overlay layers — open WOs (purple ring, color by
-      // priority) and active SRs (filled pin, color by priority).
+      // Operational overlay layers — open WOs (ring, color by priority)
+      // and active SRs (filled pin, color by priority), aligned with TONE_HEX.
       // Drawn on top of assets so they're always clickable first.
       const priorityColor: maplibregl.ExpressionSpecification = [
         "match",
         ["get", "priority"],
         "emergency",
-        "#ef4444",
+        TONE_HEX.danger,
         "high",
-        "#f59e0b",
+        TONE_HEX.warn,
         "normal",
-        "#3b82f6",
+        TONE_HEX.signal,
         "low",
-        "#94a3b8",
-        "#94a3b8",
+        TONE_HEX.neutral,
+        TONE_HEX.neutral,
       ];
       map.addLayer({
         id: "op-wos-layer",
@@ -748,8 +759,14 @@ export function MapPage() {
         overlays.service_areas,
       );
     }
-    if (map.isStyleLoaded() && map.getSource("op-wos")) update();
-    else map.once("idle", update);
+    if (map.isStyleLoaded() && map.getSource("op-wos")) {
+      update();
+      return;
+    }
+    map.once("idle", update);
+    return () => {
+      map.off("idle", update);
+    };
   }, [overlaysQuery.data, basemap]);
 
   // Initialize area visibility — start with everything OFF (less noise);
@@ -950,33 +967,39 @@ export function MapPage() {
             container has no in-flow content). With h-full w-full the
             container fills its flex-1 parent regardless of position. */}
         <div ref={containerRef} className="h-full w-full" data-testid="map-container" />
-        {/* Reveal-layers button. Always available on mobile (the panel
-            slides over the map there); on desktop, only when the
-            operator has explicitly hidden the panel. Visually a
-            chevron-right "pull me in" affordance. */}
-        {!layersOpen && (
-          <button
-            type="button"
-            onClick={() => setLayersOpen(true)}
-            aria-label="Show layers panel"
-            className="absolute left-3 top-3 z-10 flex items-baseline gap-2 rounded border border-slate-800 bg-slate-950/80 px-3 py-1.5 backdrop-blur transition-colors hover:border-signal/40 hover:text-signal"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              className="h-3.5 w-3.5 self-center text-signal"
-              aria-hidden
-            >
-              <polyline points="9 18 15 12 9 6" />
-            </svg>
-            <span className="section-label-strong">Layers</span>
-          </button>
-        )}
-        <MapHeader layersHidden={!layersOpen} />
-        <MapSearchBar onPick={flyToHit} />
+        {/* Responsive top overlay bar — stacks Layers/Home above Search on
+            mobile (<md) so pills never collide, and lays out cleanly across
+            the top on desktop while leaving room for MapLibre's top-right
+            NavigationControl. */}
+        <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-col gap-2 pr-12 md:flex-row md:items-start md:justify-between">
+          <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+            {!layersOpen && (
+              <button
+                type="button"
+                onClick={() => setLayersOpen(true)}
+                aria-label="Show layers panel"
+                className="flex items-baseline gap-2 rounded border border-slate-800 bg-slate-950/90 px-3 py-1.5 backdrop-blur transition-colors hover:border-signal/40 hover:text-signal"
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  className="h-3.5 w-3.5 self-center text-signal"
+                  aria-hidden
+                >
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
+                <span className="section-label-strong">Layers</span>
+              </button>
+            )}
+            <MapHeader />
+          </div>
+          <div className="pointer-events-auto w-full md:max-w-md md:flex-1">
+            <MapSearchBar onPick={flyToHit} className="w-full" />
+          </div>
+        </div>
         {selected && <AssetSidePanel feature={selected} onClose={() => setSelected(null)} />}
         {contextMenu && (
           <MapContextMenu
@@ -1016,18 +1039,12 @@ export function MapPage() {
   );
 }
 
-function MapHeader({ layersHidden }: { layersHidden: boolean }) {
+function MapHeader() {
   const { slug } = useParams<{ slug: string }>();
   return (
-    // Sits flush left when the Layers button isn't visible; shifts
-    // right when the panel is hidden so the two pills don't collide.
-    <div
-      className={`absolute top-3 z-10 flex items-baseline gap-2 rounded border border-slate-800 bg-slate-950/80 px-3 py-1.5 backdrop-blur ${
-        layersHidden ? "left-28" : "left-3"
-      }`}
-    >
+    <div className="flex items-baseline gap-2 rounded border border-slate-800 bg-slate-950/90 px-3 py-1.5 backdrop-blur">
       <Link
-        to={`/${slug}/`}
+        to={`/${encodeURIComponent(slug ?? "")}/`}
         className="section-label hover:text-signal"
         aria-label="Back to home"
       >

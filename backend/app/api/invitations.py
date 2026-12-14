@@ -203,6 +203,7 @@ def accept_invitation():
     """
     data = _validate(InvitationAccept, request.get_json(silent=True) or {})
 
+    # justified: unauthenticated invite-accept looks up token prefix and verifies Argon2 hash
     g.skip_tenant_filter = True
 
     prefix = token_prefix(data.token)

@@ -50,9 +50,9 @@ export function CockpitGauges({ data, slug, tab }: Props) {
         </span>
       </div>
       <ul className="flex flex-1 flex-col gap-3">
-        {gauges.map((g) => (
+        {gauges.map((g, idx) => (
           <li key={g.label}>
-            <GaugeRow gauge={g} />
+            <GaugeRow gauge={g} isPrimary={idx === 0} />
           </li>
         ))}
       </ul>
@@ -60,7 +60,7 @@ export function CockpitGauges({ data, slug, tab }: Props) {
   );
 }
 
-function GaugeRow({ gauge }: { gauge: Gauge }) {
+function GaugeRow({ gauge, isPrimary }: { gauge: Gauge; isPrimary: boolean }) {
   return (
     <Link
       to={gauge.href}
@@ -72,7 +72,7 @@ function GaugeRow({ gauge }: { gauge: Gauge }) {
           {gauge.label}
         </p>
         <p
-          className={`font-display text-3xl leading-none tabular-nums ${
+          className={`${isPrimary ? "font-display text-3xl" : "font-mono text-2xl font-semibold"} leading-none tabular-nums ${
             gauge.tone === "danger"
               ? "text-rose-200"
               : gauge.tone === "warn"
@@ -85,7 +85,7 @@ function GaugeRow({ gauge }: { gauge: Gauge }) {
           {gauge.display}
         </p>
         {gauge.caption && (
-          <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.16em] text-slate-500">
+          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.16em] text-slate-400">
             {gauge.caption}
           </p>
         )}

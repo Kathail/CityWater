@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { Dash } from "../../components/Dash";
 import { PageHeader } from "../../components/PageHeader";
+import { PaginationBar } from "../../components/PaginationBar";
 import { RowActions } from "../../components/RowActions";
-import { EmptyState } from "../../components/States";
+import { EmptyState, ErrorState } from "../../components/States";
 import { StatusPill } from "../../components/StatusPill";
 import { SummaryBar } from "../../components/SummaryBar";
 import { formatDate, formatRelative } from "../../lib/format";
@@ -111,6 +112,15 @@ export function WorkOrderListPage() {
   // applied when ?new=1 isn't set (which is the create-WO prefill flow,
   // where asset_uid is a *default* for the new WO, not a list filter).
   const filterAssetUid = search.get("new") === "1" ? undefined : search.get("asset_uid") || undefined;
+
+  const [assetUidInput, setAssetUidInput] = useState(filterAssetUid ?? "");
+  const [searchInput, setSearchInput] = useState(search.get("q") ?? "");
+  useEffect(() => {
+    setAssetUidInput(filterAssetUid ?? "");
+  }, [filterAssetUid]);
+  useEffect(() => {
+    setSearchInput(search.get("q") ?? "");
+  }, [search]);
 
   const params: WorkOrderListParams = {
     status: explicitStatus,
@@ -245,8 +255,7 @@ export function WorkOrderListPage() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                const input = e.currentTarget.elements.namedItem("asset_uid_input") as HTMLInputElement;
-                setParam("asset_uid", input.value || null);
+                setParam("asset_uid", assetUidInput.trim() || null);
               }}
               className="block"
             >
@@ -254,8 +263,9 @@ export function WorkOrderListPage() {
                 <span className="text-xs text-slate-300">Asset UID</span>
                 <input
                   name="asset_uid_input"
-                  defaultValue={filterAssetUid ?? ""}
-                  onBlur={(e) => setParam("asset_uid", e.target.value || null)}
+                  value={assetUidInput}
+                  onChange={(e) => setAssetUidInput(e.target.value)}
+                  onBlur={() => setParam("asset_uid", assetUidInput.trim() || null)}
                   placeholder="e.g. HYD-00001"
                   className="mt-1 w-44 rounded border border-slate-700 px-2 py-1 text-sm"
                 />
@@ -264,8 +274,7 @@ export function WorkOrderListPage() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                const input = e.currentTarget.elements.namedItem("q") as HTMLInputElement;
-                setParam("q", input.value || null);
+                setParam("q", searchInput.trim() || null);
               }}
               className="block"
             >
@@ -273,8 +282,9 @@ export function WorkOrderListPage() {
                 <span className="text-xs text-slate-300">Search</span>
                 <input
                   name="q"
-                  defaultValue={search.get("q") ?? ""}
-                  onBlur={(e) => setParam("q", e.target.value || null)}
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  onBlur={() => setParam("q", searchInput.trim() || null)}
                   placeholder="WO number, title, asset…"
                   className="mt-1 w-72 rounded border border-slate-700 px-2 py-1 text-sm"
                 />
@@ -282,17 +292,26 @@ export function WorkOrderListPage() {
             </form>
           </div>
 
-          <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900">
+          {woQuery.isError && (
+            <ErrorState
+              message={translateApiError(woQuery.error)}
+              retry={() => woQuery.refetch()}
+            />
+          )}
+
+          <div className="overflow-x-auto rounded-md border border-slate-800 bg-slate-900">
             <table className="w-full text-sm">
               <thead className="bg-slate-800/50 text-slate-300">
                 <tr>
-                  <th className="px-3 py-2 text-left">Number</th>
-                  <th className="px-3 py-2 text-left">Title</th>
-                  <th className="px-3 py-2 text-left">Status</th>
-                  <th className="px-3 py-2 text-left">Priority</th>
-                  <th className="px-3 py-2 text-left">Asset</th>
-                  <th className="px-3 py-2 text-left">Due</th>
-                  <th className="px-3 py-2 text-right" />
+                  <th scope="col" className="px-3 py-2 text-left">Number</th>
+                  <th scope="col" className="px-3 py-2 text-left">Title</th>
+                  <th scope="col" className="px-3 py-2 text-left">Status</th>
+                  <th scope="col" className="px-3 py-2 text-left">Priority</th>
+                  <th scope="col" className="px-3 py-2 text-left">Asset</th>
+                  <th scope="col" className="px-3 py-2 text-left">Due</th>
+                  <th scope="col" className="px-3 py-2 text-right">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -349,7 +368,7 @@ export function WorkOrderListPage() {
                     <tr
                       key={w.wo_number}
                       className={`border-t border-slate-800 transition-colors hover:bg-slate-800/30 ${
-                        overdue ? "bg-red-500/5" : ""
+                        overdue ? "bg-rose-500/5" : ""
                       }`}
                     >
                       <td className="px-3 py-2 font-mono text-xs">
@@ -441,10 +460,28 @@ export function WorkOrderListPage() {
               </tbody>
             </table>
           </div>
+
+          <PaginationBar
+            page={params.page ?? 1}
+            perPage={params.page_size ?? 50}
+            total={woQuery.data?.total ?? 0}
+            onPageChange={(nextPage) => setParam("page", String(nextPage))}
+            itemLabel="work orders"
+          />
         </>
       )}
 
-      {view === "kanban" && <KanbanBoard items={woQuery.data?.items ?? []} slug={slug ?? ""} />}
+      {view === "kanban" && (
+        <>
+          {woQuery.isError && (
+            <ErrorState
+              message={translateApiError(woQuery.error)}
+              retry={() => woQuery.refetch()}
+            />
+          )}
+          <KanbanBoard items={woQuery.data?.items ?? []} slug={slug ?? ""} />
+        </>
+      )}
     </div>
   );
 }
@@ -473,8 +510,8 @@ function DueCell({ iso, overdue }: { iso: string; overdue: boolean }) {
   }
   return (
     <div className="leading-tight">
-      <p className={`text-xs ${overdue ? "text-red-300 font-medium" : "text-slate-200"}`}>{chip}</p>
-      <p className="text-[10px] text-slate-500">{formatDate(iso)}</p>
+      <p className={`text-xs ${overdue ? "text-rose-300 font-medium" : "text-slate-200"}`}>{chip}</p>
+      <p className="text-[11px] text-slate-400">{formatDate(iso)}</p>
     </div>
   );
 }
@@ -495,18 +532,38 @@ function ScopeTabs({
     { key: "mine", label: "Mine" },
     { key: "all", label: "All" },
   ];
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  function onKeyDown(e: React.KeyboardEvent, idx: number) {
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = tabs.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    onChange(tabs[nextIdx].key);
+    tabRefs.current[nextIdx]?.focus();
+  }
+
   return (
     <div
       role="tablist"
+      aria-label="Work order status filter"
       className="inline-flex rounded border border-slate-700 bg-slate-950/40 p-0.5"
     >
-      {tabs.map((t) => (
+      {tabs.map((t, idx) => (
         <button
           key={t.key}
+          ref={(el) => {
+            tabRefs.current[idx] = el;
+          }}
           role="tab"
+          tabIndex={scope === t.key ? 0 : -1}
           aria-selected={scope === t.key}
           type="button"
           onClick={() => onChange(t.key)}
+          onKeyDown={(e) => onKeyDown(e, idx)}
           className={`rounded px-3 py-1 text-xs transition-colors ${
             scope === t.key ? "bg-signal/20 text-white" : "text-slate-400 hover:text-slate-100"
           }`}
@@ -530,9 +587,14 @@ function ViewToggle({
   onChange: (v: "list" | "kanban") => void;
 }) {
   return (
-    <div className="inline-flex rounded border border-slate-700 bg-slate-950/40 p-0.5">
+    <div
+      role="group"
+      aria-label="Work order view"
+      className="inline-flex rounded border border-slate-700 bg-slate-950/40 p-0.5"
+    >
       <button
         type="button"
+        aria-pressed={current === "list"}
         onClick={() => onChange("list")}
         className={`rounded px-2.5 py-1 text-xs transition-colors ${
           current === "list" ? "bg-signal/20 text-white" : "text-slate-400 hover:text-slate-100"
@@ -542,6 +604,7 @@ function ViewToggle({
       </button>
       <button
         type="button"
+        aria-pressed={current === "kanban"}
         onClick={() => onChange("kanban")}
         className={`rounded px-2.5 py-1 text-xs transition-colors ${
           current === "kanban" ? "bg-signal/20 text-white" : "text-slate-400 hover:text-slate-100"

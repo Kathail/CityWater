@@ -48,6 +48,11 @@ class ExpressionEvalError(ExpressionError):
     pass
 
 
+MAX_EXPR_LENGTH = 2048
+MAX_EXPR_TOKENS = 256
+MAX_EXPR_DEPTH = 32
+
+
 # ---------- AST nodes ----------
 
 
@@ -132,10 +137,18 @@ _KEYWORDS = {
 
 
 def _tokenize(src: str) -> list[tuple[str, Any]]:
+    if len(src) > MAX_EXPR_LENGTH:
+        raise ExpressionParseError(
+            f"expression exceeds maximum length of {MAX_EXPR_LENGTH} characters"
+        )
     out: list[tuple[str, Any]] = []
     i = 0
     n = len(src)
     while i < n:
+        if len(out) >= MAX_EXPR_TOKENS:
+            raise ExpressionParseError(
+                f"expression exceeds maximum of {MAX_EXPR_TOKENS} tokens"
+            )
         c = src[i]
         if c.isspace():
             i += 1
@@ -221,6 +234,17 @@ class _Parser:
     def __init__(self, tokens: list[tuple[str, Any]]) -> None:
         self.t = tokens
         self.i = 0
+        self.depth = 0
+
+    def _enter(self) -> None:
+        self.depth += 1
+        if self.depth > MAX_EXPR_DEPTH:
+            raise ExpressionParseError(
+                f"expression exceeds maximum nesting depth of {MAX_EXPR_DEPTH}"
+            )
+
+    def _leave(self) -> None:
+        self.depth -= 1
 
     def _peek(self) -> tuple[str, Any]:
         return self.t[self.i]
@@ -259,7 +283,11 @@ class _Parser:
     def _not(self) -> Node:
         if self._peek()[0] == Tok.NOT:
             self._eat()
-            return Not(self._not())
+            self._enter()
+            try:
+                return Not(self._not())
+            finally:
+                self._leave()
         return self._cmp()
 
     def _cmp(self) -> Node:
@@ -289,26 +317,42 @@ class _Parser:
             return Ident(tuple(val.split(".")))
         if kind == Tok.LPAREN:
             self._eat()
-            inner = self._or()
-            self._expect(Tok.RPAREN)
-            return inner
+            self._enter()
+            try:
+                inner = self._or()
+                self._expect(Tok.RPAREN)
+                return inner
+            finally:
+                self._leave()
         if kind == Tok.LBRACK:
             self._eat()
-            items: list[Node] = []
-            if self._peek()[0] != Tok.RBRACK:
-                items.append(self._value())
-                while self._peek()[0] == Tok.COMMA:
-                    self._eat()
+            self._enter()
+            try:
+                items: list[Node] = []
+                if self._peek()[0] != Tok.RBRACK:
                     items.append(self._value())
-            self._expect(Tok.RBRACK)
-            return Arr(tuple(items))
+                    while self._peek()[0] == Tok.COMMA:
+                        self._eat()
+                        items.append(self._value())
+                self._expect(Tok.RBRACK)
+                return Arr(tuple(items))
+            finally:
+                self._leave()
         raise ExpressionParseError(f"unexpected token {kind!r}")
 
 
 @lru_cache(maxsize=2048)
-def parse(expression: str) -> Node:
+def _parse_cached(expression: str) -> Node:
     tokens = _tokenize(expression)
     return _Parser(tokens).parse()
+
+
+def parse(expression: str) -> Node:
+    if len(expression) > MAX_EXPR_LENGTH:
+        raise ExpressionParseError(
+            f"expression exceeds maximum length of {MAX_EXPR_LENGTH} characters"
+        )
+    return _parse_cached(expression)
 
 
 # ---------- interpreter ----------

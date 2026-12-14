@@ -74,8 +74,8 @@ export function ReportsPage() {
   const { slug } = useParams<{ slug: string }>();
   const [filter, setFilter] = useState("");
   const query = useReportCatalog();
-  const favs = useReportFavorites();
-  const runs = useReportLastRun();
+  const favs = useReportFavorites(slug);
+  const runs = useReportLastRun(slug);
 
   const filtered = useMemo(() => {
     if (!query.data) return [];
@@ -122,10 +122,11 @@ export function ReportsPage() {
         trailing={
           <input
             type="search"
+            aria-label="Search reports"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Filter reports…"
-            className="rounded border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm w-64"
+            className="w-full rounded border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-slate-100 placeholder:text-slate-400 sm:w-64"
           />
         }
       />
@@ -274,15 +275,14 @@ function ReportCard({ report, slug, iconKey, favs, runs }: ReportCardProps) {
       <footer className="mt-4 flex items-center justify-between border-t border-slate-800 pt-3">
         <div className="flex items-center gap-3">
           <Link
-            to={`/${slug}/reports/${report.slug}`}
+            to={`/${encodeURIComponent(slug)}/reports/${encodeURIComponent(report.slug)}`}
             onClick={() => runs.markRun(report.slug)}
-            className="btn-primary"
-            style={{ paddingTop: "0.4rem", paddingBottom: "0.4rem" }}
+            className="btn-primary py-1.5"
           >
             Run report
           </Link>
           {lastRun && (
-            <span className="text-[10px] text-slate-500" title={new Date(lastRun).toLocaleString()}>
+            <span className="text-[11px] text-slate-400" title={new Date(lastRun).toLocaleString()}>
               Last run {formatRelative(lastRun)}
             </span>
           )}
@@ -320,7 +320,7 @@ function ReportIcon({ kind }: { kind: ReportIconKey }) {
   const props = {
     asset: { color: "text-cyan-100", path: "M3 7l9-4 9 4-9 4-9-4zM3 12l9 4 9-4M3 17l9 4 9-4" },
     ops: { color: "text-amber-300", path: "M4 6h16M4 12h16M4 18h10" },
-    ins: { color: "text-purple-300", path: "M9 12l2 2 4-4M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z" },
+    ins: { color: "text-slate-400", path: "M9 12l2 2 4-4M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z" },
   }[kind];
   return (
     <span

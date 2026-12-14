@@ -3,9 +3,11 @@ from __future__ import annotations
 import logging
 
 from flask import Blueprint, current_app, jsonify
+from flask_login import current_user
 from sqlalchemy import text
 
 from app.extensions import db
+from app.services.permissions import user_roles
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +53,10 @@ def healthz_deep():
         curl -s https://<backend>/healthz/deep | jq
     """
     settings = current_app.config["SETTINGS"]
+    expose_details = settings.environment in {"development", "test"} or (
+        bool(current_user and current_user.is_authenticated)
+        and "admin" in user_roles(current_user)
+    )
     checks: dict[str, dict[str, str]] = {}
     overall_ok = True
 
@@ -69,7 +75,10 @@ def healthz_deep():
     # PostGIS
     try:
         version = db.session.execute(text("SELECT PostGIS_version()")).scalar_one()
-        checks["postgis"] = {"status": "ok", "version": str(version)}
+        if expose_details:
+            checks["postgis"] = {"status": "ok", "version": str(version)}
+        else:
+            checks["postgis"] = {"status": "ok"}
     except Exception:
         log.exception("healthz/deep: postgis check failed")
         checks["postgis"] = {"status": "error"}
@@ -80,10 +89,13 @@ def healthz_deep():
     # production state, so we surface that as a warning).
     storage_uri = current_app.config.get("RATELIMIT_STORAGE_URI", "memory://")
     if storage_uri.startswith("memory://"):
-        checks["redis"] = {
-            "status": "warning",
-            "detail": "RATELIMIT_STORAGE_URI is in-memory; rate limits are per-replica only",
-        }
+        if expose_details:
+            checks["redis"] = {
+                "status": "warning",
+                "detail": "RATELIMIT_STORAGE_URI is in-memory; rate limits are per-replica only",
+            }
+        else:
+            checks["redis"] = {"status": "warning"}
     else:
         try:
             import redis as redis_lib  # type: ignore[import-untyped]
@@ -99,10 +111,16 @@ def healthz_deep():
             checks["redis"] = {"status": "error"}
             overall_ok = False
 
-    body = {
-        "ok": overall_ok,
-        "version": settings.effective_git_sha,
-        "environment": settings.environment,
-        "checks": checks,
-    }
+    if expose_details:
+        body: dict[str, object] = {
+            "ok": overall_ok,
+            "version": settings.effective_git_sha,
+            "environment": settings.environment,
+            "checks": checks,
+        }
+    else:
+        body = {
+            "ok": overall_ok,
+            "checks": checks,
+        }
     return jsonify(body), 200 if overall_ok else 503

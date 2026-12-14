@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import { PageHeader } from "../../components/PageHeader";
 import { ErrorState, LoadingState } from "../../components/States";
 import { translateApiError } from "../../lib/translateApiError";
 import { downloadUrl } from "./api";
@@ -41,21 +42,18 @@ export function ReportDetailPage() {
 
   return (
     <div className="p-4 sm:p-8 space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <Link
-            to={`/${slug}/reports`}
-            className="text-xs uppercase text-slate-400 hover:underline"
-          >
-            ← All reports
-          </Link>
-          <h1 className="mt-1 text-2xl font-semibold text-slate-100">
-            {report.data?.title ?? meta?.title ?? reportSlug}
-          </h1>
-          {report.data && <p className="text-sm text-slate-400">{report.data.subtitle}</p>}
-        </div>
-        <div className="flex gap-2">
-          {reportSlug && (
+      <Link
+        to={`/${encodeURIComponent(slug ?? "")}/reports`}
+        className="inline-block font-mono text-xs uppercase tracking-wider text-slate-400 hover:text-signal hover:underline"
+      >
+        ← All reports
+      </Link>
+      <PageHeader
+        eyebrow="Report"
+        title={report.data?.title ?? meta?.title ?? reportSlug}
+        caption={report.data?.subtitle}
+        trailing={
+          reportSlug ? (
             <>
               {/* Download buttons must stay anchors (not <Button>) so the
                   browser handles the download attribute + content-disposition;
@@ -68,9 +66,9 @@ export function ReportDetailPage() {
                 Download PDF
               </a>
             </>
-          )}
-        </div>
-      </div>
+          ) : undefined
+        }
+      />
 
       {meta && meta.filters.length > 0 && (
         <div className="flex flex-wrap items-end gap-3 text-sm">

@@ -78,13 +78,16 @@ export const PRIORITY_TEXT: Record<string, string> = {
 };
 
 /** Tone for a numeric KPI threshold (completion-rate-style metrics). */
-export function tonForRatio(rate: number | null): Tone {
+export function toneForRatio(rate: number | null): Tone {
   if (rate === null) return "neutral";
   if (rate >= 1.0) return "signal";
   if (rate >= 0.8) return "neutral";
   if (rate >= 0.5) return "warn";
   return "danger";
 }
+
+/** Backwards-compatible alias for `toneForRatio`. */
+export const tonForRatio = toneForRatio;
 
 /** Tone-classed helper — picks the right text colour for a tone. */
 export function toneText(tone: Tone): string {

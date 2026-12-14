@@ -3,11 +3,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Dash } from "../../components/Dash";
 import { ErrorState, LoadingState } from "../../components/States";
 import { StatusPill as SharedStatusPill } from "../../components/StatusPill";
 import { UnsavedChangesGuard } from "../../components/UnsavedChangesGuard";
 import { formatDateTime } from "../../lib/format";
+import { showToast } from "../../lib/toast";
+import { translateApiError } from "../../lib/translateApiError";
 import { ActivityTimeline } from "../activity/ActivityTimeline";
 import { LinkedItems } from "../links/LinkedItems";
 import { AreaChips } from "../tasks/AreaChips";
@@ -65,17 +68,38 @@ export function WorkOrderDetailPage() {
     );
   const clearPendingAssetRefs = () => setPendingAssetRefs([]);
 
+  const [transitionError, setTransitionError] = useState<string | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+
   const transition = useMutation({
     mutationFn: (to: WoStatus) => transitionWorkOrder(woNumber!, to),
     onSuccess: (next) => {
+      setTransitionError(null);
+      setConfirmCancel(false);
       queryClient.setQueryData(["work-order", woNumber], next);
       queryClient.invalidateQueries({ queryKey: ["work-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
+    },
+    onError: (err: Error) => {
+      const msg = translateApiError(err);
+      setTransitionError(msg);
+      showToast({ tone: "danger", message: msg });
     },
   });
 
-  // Single-letter hotkeys for status transitions. Skips when the user
-  // is typing in an input/textarea/contenteditable/select so it doesn't
-  // hijack their keystrokes mid-comment.
+  function requestTransition(to: WoStatus) {
+    if (to === "cancelled") {
+      setTransitionError(null);
+      setConfirmCancel(true);
+      return;
+    }
+    transition.mutate(to);
+  }
+
+  // Alt+Shift+<key> hotkeys for status transitions (WCAG 2.1.4 requires
+  // modifier keys for single-character shortcuts). Skips editable fields,
+  // open dialogs, in-flight transitions, and non-admin reopens; opens
+  // confirmation dialog before cancelling.
   useEffect(() => {
     function isEditableTarget(t: EventTarget | null): boolean {
       if (!(t instanceof HTMLElement)) return false;
@@ -85,18 +109,26 @@ export function WorkOrderDetailPage() {
       return false;
     }
     function onKey(e: KeyboardEvent) {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!e.altKey || !e.shiftKey || e.metaKey || e.ctrlKey) return;
       if (isEditableTarget(e.target)) return;
+      if (document.querySelector('[role="dialog"],[role="alertdialog"]')) return;
+      if (transition.isPending) return;
       if (!woQuery.data) return;
       const allowed = TRANSITIONS[woQuery.data.status];
       const target = allowed.find((s) => WO_HOTKEY[s] === e.key.toLowerCase());
       if (!target) return;
+      if (isReopen(woQuery.data.status, target) && !isAdmin) return;
       e.preventDefault();
-      transition.mutate(target);
+      if (target === "cancelled") {
+        setTransitionError(null);
+        setConfirmCancel(true);
+      } else {
+        transition.mutate(target);
+      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [woQuery.data, transition]);
+  }, [woQuery.data, transition, isAdmin]);
 
   const taskCode = woQuery.data?.task_definition_code ?? null;
   const taskQuery = useQuery<TaskDefinitionRead, Error>({
@@ -110,22 +142,19 @@ export function WorkOrderDetailPage() {
     return <ErrorState message={woQuery.error.message} retry={() => woQuery.refetch()} />;
   const wo = woQuery.data!;
 
+  const rawReferrer = sessionStorage.getItem("wo-list-referrer");
+  const backHref =
+    slug && rawReferrer && rawReferrer.startsWith(`/${slug}/work-orders`)
+      ? rawReferrer
+      : `/${slug}/work-orders`;
+
   return (
     <div className="p-4 sm:p-8 space-y-6 max-w-4xl">
       <header className="space-y-1">
-        <Link
-          to={
-            // Restore the filters the operator was viewing (?scope=mine,
-            // ?overdue=1, etc.) when they clicked into this WO. Falls
-            // back to the unfiltered list on first visit / after the
-            // tab is re-opened. The list page writes this on every render.
-            sessionStorage.getItem("wo-list-referrer") ?? `/${slug}/work-orders`
-          }
-          className="text-sm text-slate-400 hover:underline"
-        >
+        <Link to={backHref} className="text-sm text-slate-400 hover:underline">
           ← Back to work orders
         </Link>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-2xl font-semibold text-slate-100">{wo.wo_number}</h1>
             <p className="mt-1 text-base text-slate-200">{wo.title}</p>
@@ -148,25 +177,25 @@ export function WorkOrderDetailPage() {
                     key={to}
                     variant="ghost"
                     size="sm"
-                    onClick={() => transition.mutate(to)}
+                    onClick={() => requestTransition(to)}
                     disabled={transition.isPending}
                     aria-label={
                       reopen
                         ? `Re-open work order (admin)`
-                        : `Transition to ${to.replace("_", " ")} (shortcut ${hotkey?.toUpperCase()})`
+                        : `Transition to ${to.replace("_", " ")} (shortcut Alt+Shift+${hotkey?.toUpperCase()})`
                     }
                     title={
                       reopen
                         ? "Re-open this work order — admin only. Clears completed_at."
                         : hotkey
-                          ? `Shortcut: ${hotkey.toUpperCase()}`
+                          ? `Shortcut: Alt+Shift+${hotkey.toUpperCase()}`
                           : undefined
                     }
                   >
                     {reopen ? "↻ re-open" : `→ ${to.replace("_", " ")}`}
                     {!reopen && hotkey && (
                       <kbd className="ml-2 rounded bg-slate-800 px-1 text-[10px] font-mono text-slate-400">
-                        {hotkey.toUpperCase()}
+                        Alt+Shift+{hotkey.toUpperCase()}
                       </kbd>
                     )}
                   </Button>
@@ -175,7 +204,27 @@ export function WorkOrderDetailPage() {
             </div>
           </div>
         </div>
+        {transitionError && !confirmCancel && (
+          <div className="pt-2">
+            <Alert>{transitionError}</Alert>
+          </div>
+        )}
       </header>
+
+      {confirmCancel && (
+        <ConfirmDialog
+          title={`Cancel ${wo.wo_number}?`}
+          message="This moves the work order to cancelled. Only an admin can re-open it afterwards."
+          confirmLabel="Cancel work order"
+          errorMessage={transitionError}
+          busy={transition.isPending}
+          onConfirm={() => transition.mutate("cancelled")}
+          onCancel={() => {
+            setConfirmCancel(false);
+            setTransitionError(null);
+          }}
+        />
+      )}
 
       <AssignByEmployeeNumber
         woNumber={wo.wo_number}
@@ -240,8 +289,8 @@ export function WorkOrderDetailPage() {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
-      <h2 className="text-sm font-medium uppercase tracking-wide text-slate-400 mb-2">{title}</h2>
+    <section className="rounded-md border border-slate-800 bg-slate-900 p-4">
+      <h2 className="section-label-strong mb-2">{title}</h2>
       {children}
     </section>
   );
@@ -346,7 +395,7 @@ function TaskSection({
         </div>
       )}
 
-      <div className="mt-2 flex items-center gap-2 text-xs text-slate-500">
+      <div className="mt-2 flex items-center gap-2 text-xs text-slate-400">
         {save.isPending && <span>Saving…</span>}
         {!save.isPending && savedAt && <span>Saved {savedAt.toLocaleTimeString()}</span>}
       </div>
@@ -370,18 +419,31 @@ function StatusPill({ status }: { status: WoStatus }) {
 function TasksSection({ wo }: { wo: WorkOrderDetail }) {
   const queryClient = useQueryClient();
   const [newTitle, setNewTitle] = useState("");
+  const [taskError, setTaskError] = useState<string | null>(null);
   const add = useMutation({
     mutationFn: () => addTask(wo.wo_number, newTitle),
     onSuccess: () => {
       setNewTitle("");
+      setTaskError(null);
       queryClient.invalidateQueries({ queryKey: ["work-order", wo.wo_number] });
+    },
+    onError: (err: Error) => {
+      const msg = translateApiError(err);
+      setTaskError(msg);
+      showToast({ tone: "danger", message: msg });
     },
   });
   const toggle = useMutation({
     mutationFn: (t: { id: number; complete: boolean }) =>
       updateTask(wo.wo_number, t.id, { is_complete: t.complete }),
     onSuccess: () => {
+      setTaskError(null);
       queryClient.invalidateQueries({ queryKey: ["work-order", wo.wo_number] });
+    },
+    onError: (err: Error) => {
+      const msg = translateApiError(err);
+      setTaskError(msg);
+      showToast({ tone: "danger", message: msg });
     },
   });
 
@@ -389,13 +451,15 @@ function TasksSection({ wo }: { wo: WorkOrderDetail }) {
     <Section title="Sub-tasks">
       <ul className="space-y-1">
         {wo.tasks.map((t) => (
-          <li key={t.id} className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={t.is_complete}
-              onChange={(e) => toggle.mutate({ id: t.id, complete: e.target.checked })}
-            />
-            <span className={t.is_complete ? "line-through text-slate-400" : ""}>{t.title}</span>
+          <li key={t.id} className="text-sm">
+            <label className="inline-flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={t.is_complete}
+                onChange={(e) => toggle.mutate({ id: t.id, complete: e.target.checked })}
+              />
+              <span className={t.is_complete ? "line-through text-slate-400" : ""}>{t.title}</span>
+            </label>
           </li>
         ))}
       </ul>
@@ -407,6 +471,7 @@ function TasksSection({ wo }: { wo: WorkOrderDetail }) {
         className="mt-3 flex gap-2"
       >
         <input
+          aria-label="New sub-task"
           value={newTitle}
           onChange={(e) => setNewTitle(e.target.value)}
           placeholder="Add a task…"
@@ -416,6 +481,7 @@ function TasksSection({ wo }: { wo: WorkOrderDetail }) {
           Add
         </Button>
       </form>
+      {taskError && <Alert className="mt-2">{taskError}</Alert>}
     </Section>
   );
 }
@@ -439,13 +505,21 @@ function TimeSection({ wo }: { wo: WorkOrderDetail }) {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
 
+  const [timeError, setTimeError] = useState<string | null>(null);
+
   const log = useMutation({
     mutationFn: (range: { started_at: string; ended_at: string }) => logTime(wo.wo_number, range),
     onSuccess: () => {
       setStart("");
       setEnd("");
       setDurationMins(0);
+      setTimeError(null);
       queryClient.invalidateQueries({ queryKey: ["work-order", wo.wo_number] });
+    },
+    onError: (err: Error) => {
+      const msg = translateApiError(err);
+      setTimeError(msg);
+      showToast({ tone: "danger", message: msg });
     },
   });
 
@@ -493,12 +567,13 @@ function TimeSection({ wo }: { wo: WorkOrderDetail }) {
       {!manualMode ? (
         <div className="space-y-3">
           <div>
-            <p className="text-xs uppercase tracking-wider text-slate-500 mb-2">Day</p>
+            <p className="text-xs uppercase tracking-wider text-slate-400 mb-2">Day</p>
             <div className="flex gap-2">
               {(["today", "yesterday"] as const).map((d) => (
                 <button
                   key={d}
                   type="button"
+                  aria-pressed={day === d}
                   onClick={() => setDay(d)}
                   className={`min-h-11 rounded-full px-4 py-2 text-sm capitalize transition-colors ${
                     day === d
@@ -514,7 +589,7 @@ function TimeSection({ wo }: { wo: WorkOrderDetail }) {
 
           <div>
             <div className="flex items-baseline justify-between mb-2">
-              <p className="text-xs uppercase tracking-wider text-slate-500">Duration</p>
+              <p className="text-xs uppercase tracking-wider text-slate-400">Duration</p>
               <p className="text-sm tabular-nums text-cyan-100">{formatDuration(durationMins)}</p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -532,7 +607,7 @@ function TimeSection({ wo }: { wo: WorkOrderDetail }) {
                 <button
                   type="button"
                   onClick={() => setDurationMins(0)}
-                  className="min-h-11 rounded-full px-3 py-2 text-xs text-slate-400 hover:text-red-300"
+                  className="min-h-11 rounded-full px-3 py-2 text-xs text-slate-400 hover:text-rose-300"
                 >
                   Reset
                 </button>
@@ -631,6 +706,7 @@ function TimeSection({ wo }: { wo: WorkOrderDetail }) {
           </div>
         </form>
       )}
+      {timeError && <Alert className="mt-2">{timeError}</Alert>}
     </Section>
   );
 }
@@ -656,6 +732,7 @@ function toLocalInput(d: Date): string {
 function MaterialsSection({ wo }: { wo: WorkOrderDetail }) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState({ description: "", quantity: "", unit_cost: "" });
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const log = useMutation({
     mutationFn: () =>
       logMaterial(wo.wo_number, {
@@ -665,7 +742,13 @@ function MaterialsSection({ wo }: { wo: WorkOrderDetail }) {
       }),
     onSuccess: () => {
       setForm({ description: "", quantity: "", unit_cost: "" });
+      setErrorMessage(null);
       queryClient.invalidateQueries({ queryKey: ["work-order", wo.wo_number] });
+    },
+    onError: (err: Error) => {
+      const msg = translateApiError(err);
+      setErrorMessage(msg);
+      showToast({ tone: "danger", message: msg });
     },
   });
 
@@ -726,17 +809,25 @@ function MaterialsSection({ wo }: { wo: WorkOrderDetail }) {
           Add
         </Button>
       </form>
+      {errorMessage && <Alert className="mt-2">{errorMessage}</Alert>}
     </Section>
   );
 }
 
 function AttachmentsSection({ wo }: { wo: WorkOrderDetail }) {
   const queryClient = useQueryClient();
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const upload = useMutation({
     mutationFn: (f: File) =>
       uploadAttachment(wo.wo_number, f, f.type.startsWith("image/") ? "photo" : "doc"),
     onSuccess: () => {
+      setErrorMessage(null);
       queryClient.invalidateQueries({ queryKey: ["work-order", wo.wo_number] });
+    },
+    onError: (err: Error) => {
+      const msg = translateApiError(err);
+      setErrorMessage(msg);
+      showToast({ tone: "danger", message: msg });
     },
   });
   return (
@@ -754,15 +845,21 @@ function AttachmentsSection({ wo }: { wo: WorkOrderDetail }) {
           ))}
         </ul>
       )}
-      <input
-        type="file"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) upload.mutate(f);
-        }}
-        className="text-sm"
-      />
+      <label className="block">
+        <span className="sr-only">Upload attachment</span>
+        <input
+          type="file"
+          aria-label="Upload attachment"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) upload.mutate(f);
+            e.target.value = "";
+          }}
+          className="text-sm"
+        />
+      </label>
       {upload.isPending && <p className="mt-2 text-xs text-slate-400">Uploading…</p>}
+      {errorMessage && <Alert className="mt-2">{errorMessage}</Alert>}
     </Section>
   );
 }

@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
+import { Modal } from "../../components/Modal";
 import { translateApiError } from "../../lib/translateApiError";
 import { createInspection, type InspectionKind, type InspectionRead } from "./api";
 import { CatchBasinForm } from "./forms/CatchBasinForm";
@@ -70,48 +71,17 @@ export function CreateInspectionDialog({ onClose, defaults }: Props) {
     create.mutate();
   }
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !create.isPending) onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, create.isPending]);
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="new-inspection-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !create.isPending) onClose();
-      }}
+    <Modal
+      open
+      onClose={onClose}
+      title="New inspection"
+      eyebrow={slug ? `Tenant: ${slug}` : undefined}
+      maxWidthClass="max-w-2xl"
+      dismissible={!create.isPending}
     >
-      <form
-        onSubmit={onSubmit}
-        className="w-full max-w-2xl rounded-lg bg-slate-900 p-5 shadow-xl space-y-3 max-h-[90vh] overflow-y-auto"
-      >
-        <header className="flex items-start justify-between">
-          <div>
-            <h2 id="new-inspection-title" className="text-lg font-semibold text-slate-100">
-              New inspection
-            </h2>
-            <p className="text-xs text-slate-500">
-              Tenant: <span className="text-slate-300">{slug}</span>
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-200"
-            aria-label="Close"
-          >
-            ✕
-          </button>
-        </header>
-
-        <div className="grid grid-cols-2 gap-2">
+      <form onSubmit={onSubmit} className="space-y-3">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <label className="block">
             <span className="text-xs text-slate-300">Kind</span>
             <select
@@ -148,7 +118,7 @@ export function CreateInspectionDialog({ onClose, defaults }: Props) {
           {kind === "cctv" && <CctvForm onChange={setData} />}
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <label className="block">
             <span className="text-xs text-slate-300">Overall (1-5)</span>
             <input
@@ -204,6 +174,6 @@ export function CreateInspectionDialog({ onClose, defaults }: Props) {
           </Button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }

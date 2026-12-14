@@ -14,21 +14,28 @@ from typing import Any
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 
 from app.api import validate_request as _validate
-from app.errors import ConflictError, NotFoundError, ValidationError
+from app.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.extensions import db
 from app.models import EntityLink, Inspection, ServiceRequest, WorkOrder
 from app.schemas.links import LinkCreate, LinkListResponse, LinkRead
 from app.services.audit import emit_event
+from app.services.permissions import (
+    can_view_inspection,
+    can_view_work_order,
+    is_supervisor_or_admin,
+    require_roles,
+)
 
 links_bp = Blueprint("links", __name__, url_prefix="/api/v1/links")
 
 
 def _verify_entity(kind: str, entity_id: int) -> str:
     """Return the human-readable reference (wo_number / SR-... / INS-...) so
-    the link can render without a join. Raises if the row doesn't exist or
-    is in another tenant.
+    the link can render without a join. Raises NotFoundError if the row doesn't
+    exist, is in another tenant, or is not visible to `current_user`.
 
     NB: we use `select(...).where(id == ...)` rather than `db.session.get()`
     so the tenant-filter listener actually applies. `get` can short-circuit
@@ -37,12 +44,12 @@ def _verify_entity(kind: str, entity_id: int) -> str:
     """
     if kind == "work_order":
         wo = db.session.scalar(select(WorkOrder).where(WorkOrder.id == entity_id))
-        if not wo:
+        if not wo or not can_view_work_order(current_user, wo):
             raise NotFoundError(f"work_order {entity_id} not found", code="unknown_target")
         return wo.wo_number
     if kind == "inspection":
         ins = db.session.scalar(select(Inspection).where(Inspection.id == entity_id))
-        if not ins:
+        if not ins or not can_view_inspection(current_user, ins):
             raise NotFoundError(f"inspection {entity_id} not found", code="unknown_target")
         return ins.inspection_number
     if kind == "service_request":
@@ -53,16 +60,43 @@ def _verify_entity(kind: str, entity_id: int) -> str:
     raise ValidationError(f"unknown entity type {kind!r}", code="bad_type")
 
 
-def _ref_for(kind: str, entity_id: int) -> str | None:
-    """Like _verify_entity but None-tolerant — used during list serialization
-    so a deleted target doesn't 404 the whole call."""
-    try:
-        return _verify_entity(kind, entity_id)
-    except NotFoundError:
-        return None
+def _batch_refs(links: list[EntityLink]) -> dict[tuple[str, int], str]:
+    """Batch-resolve (entity_type, entity_id) -> human code for a list of links."""
+    by_type: dict[str, set[int]] = {}
+    for link in links:
+        by_type.setdefault(link.source_type, set()).add(link.source_id)
+        by_type.setdefault(link.target_type, set()).add(link.target_id)
+
+    refs: dict[tuple[str, int], str] = {}
+    if "work_order" in by_type:
+        for wo_id, num in db.session.execute(
+            select(WorkOrder.id, WorkOrder.wo_number).where(
+                WorkOrder.id.in_(by_type["work_order"])
+            )
+        ).all():
+            refs[("work_order", wo_id)] = num
+    if "inspection" in by_type:
+        for ins_id, num in db.session.execute(
+            select(Inspection.id, Inspection.inspection_number).where(
+                Inspection.id.in_(by_type["inspection"])
+            )
+        ).all():
+            refs[("inspection", ins_id)] = num
+    if "service_request" in by_type:
+        for sr_id, num in db.session.execute(
+            select(ServiceRequest.id, ServiceRequest.sr_number).where(
+                ServiceRequest.id.in_(by_type["service_request"])
+            )
+        ).all():
+            refs[("service_request", sr_id)] = num
+    return refs
 
 
-def _payload(link: EntityLink) -> dict[str, Any]:
+def _payload(
+    link: EntityLink, *, refs: dict[tuple[str, int], str] | None = None
+) -> dict[str, Any]:
+    if refs is None:
+        refs = _batch_refs([link])
     return {
         "id": link.id,
         "source_type": link.source_type,
@@ -73,8 +107,8 @@ def _payload(link: EntityLink) -> dict[str, Any]:
         "note": link.note,
         "created_by": link.created_by,
         "created_at": link.created_at.isoformat(),
-        "source_ref": _ref_for(link.source_type, link.source_id),
-        "target_ref": _ref_for(link.target_type, link.target_id),
+        "source_ref": refs.get((link.source_type, link.source_id)),
+        "target_ref": refs.get((link.target_type, link.target_id)),
     }
 
 
@@ -94,6 +128,8 @@ def list_links():
     except ValueError as e:
         raise ValidationError("entity_id must be an integer", code="bad_id") from e
 
+    _verify_entity(entity_type, entity_id)
+
     stmt = (
         select(EntityLink)
         .where(
@@ -104,19 +140,25 @@ def list_links():
         )
         .order_by(EntityLink.created_at.desc())
     )
-    rows = db.session.scalars(stmt).all()
-    return jsonify(LinkListResponse(items=[LinkRead.model_validate(_payload(r)) for r in rows]).model_dump(mode="json"))
+    rows = list(db.session.scalars(stmt).all())
+    refs = _batch_refs(rows)
+    return jsonify(
+        LinkListResponse(
+            items=[LinkRead.model_validate(_payload(r, refs=refs)) for r in rows]
+        ).model_dump(mode="json")
+    )
 
 
 @links_bp.post("")
 @login_required
+@require_roles("admin", "supervisor", "tech", "intake")
 def create_link():
     data = _validate(LinkCreate, request.get_json(silent=True) or {})
     if data.source_type == data.target_type and data.source_id == data.target_id:
         raise ValidationError("cannot link an entity to itself", code="self_link")
 
-    _verify_entity(data.source_type, data.source_id)
-    _verify_entity(data.target_type, data.target_id)
+    source_ref = _verify_entity(data.source_type, data.source_id)
+    target_ref = _verify_entity(data.target_type, data.target_id)
 
     # Reject duplicate live links (same source + target + kind).
     existing = db.session.scalar(
@@ -143,7 +185,11 @@ def create_link():
         created_by=current_user.id,
     )
     db.session.add(link)
-    db.session.flush()
+    try:
+        db.session.flush()
+    except IntegrityError as e:
+        db.session.rollback()
+        raise ConflictError("link already exists", code="duplicate_link") from e
 
     emit_event(
         action="link_create",
@@ -156,19 +202,30 @@ def create_link():
             "kind": data.kind,
         },
     )
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError as e:
+        db.session.rollback()
+        raise ConflictError("link already exists", code="duplicate_link") from e
     db.session.refresh(link)
-    return jsonify(_payload(link)), 201
+    refs = {
+        (link.source_type, link.source_id): source_ref,
+        (link.target_type, link.target_id): target_ref,
+    }
+    return jsonify(_payload(link, refs=refs)), 201
 
 
 @links_bp.delete("/<int:link_id>")
 @login_required
+@require_roles("admin", "supervisor", "tech", "intake")
 def delete_link(link_id: int):
     # select() routes through the tenant-filter listener; db.session.get()
     # would hit the identity map directly and bypass it.
     link = db.session.scalar(select(EntityLink).where(EntityLink.id == link_id))
     if not link:
         raise NotFoundError(f"link {link_id} not found")
+    if not (is_supervisor_or_admin(current_user) or link.created_by == current_user.id):
+        raise ForbiddenError("only the link creator or an admin/supervisor can delete this link")
     if link.deleted_at is not None:
         return "", 204
     link.deleted_at = datetime.now(UTC)

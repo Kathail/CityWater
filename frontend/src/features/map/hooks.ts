@@ -14,5 +14,6 @@ export function useMapOverlays() {
     queryKey: ["map-overlays"],
     queryFn: getMapOverlays,
     refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
   });
 }

@@ -3,7 +3,7 @@ import { dismissToast, useToasts, type Toast } from "../lib/toast";
 const TONE_CLASSES: Record<NonNullable<Toast["tone"]>, string> = {
   info: "border-slate-700 bg-slate-900 text-slate-100",
   success: "border-emerald-500/40 bg-emerald-950/80 text-emerald-100",
-  danger: "border-red-500/40 bg-red-950/80 text-red-100",
+  danger: "border-rose-500/40 bg-rose-950/80 text-rose-100",
 };
 
 export function ToastHost() {
@@ -18,7 +18,7 @@ export function ToastHost() {
       {items.map((t) => (
         <div
           key={t.id}
-          className={`pointer-events-auto flex items-center gap-3 rounded-md border px-3 py-2 text-sm shadow-lg ${TONE_CLASSES[t.tone ?? "info"]}`}
+          className={`pointer-events-auto flex items-center gap-3 rounded-md border px-3 py-2 text-sm ${TONE_CLASSES[t.tone ?? "info"]}`}
         >
           <span className="flex-1">{t.message}</span>
           {t.undo && (
@@ -37,9 +37,9 @@ export function ToastHost() {
             type="button"
             aria-label="Dismiss"
             onClick={() => dismissToast(t.id)}
-            className="text-slate-400 hover:text-slate-200"
+            className="inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded text-slate-400 transition-colors hover:bg-slate-800/60 hover:text-slate-100"
           >
-            ✕
+            <span aria-hidden="true">✕</span>
           </button>
         </div>
       ))}

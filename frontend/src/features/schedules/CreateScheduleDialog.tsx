@@ -1,4 +1,7 @@
 import { useState, type FormEvent } from "react";
+import { Alert } from "../../components/Alert";
+import { Button } from "../../components/Button";
+import { Modal } from "../../components/Modal";
 import { ApiError } from "../../lib/apiClient";
 import { type ScheduleKind } from "./api";
 import { useCreateSchedule } from "./hooks";
@@ -89,13 +92,14 @@ export function CreateScheduleDialog({ onClose, initial }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
-      <form
-        onSubmit={onSubmit}
-        className="w-full max-w-xl space-y-3 rounded-lg border border-slate-800 bg-slate-900 p-6 shadow-2xl shadow-signal/5"
-      >
-        <h2 className="text-lg font-semibold text-slate-100">New schedule</h2>
-
+    <Modal
+      open
+      onClose={onClose}
+      title="New schedule"
+      maxWidthClass="max-w-xl"
+      dismissible={!create.isPending}
+    >
+      <form onSubmit={onSubmit} className="space-y-3">
         <label className="block text-sm">
           <span className="text-slate-300">Name</span>
           <input
@@ -116,7 +120,7 @@ export function CreateScheduleDialog({ onClose, initial }: Props) {
           />
         </label>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="block text-sm">
             <span className="text-slate-300">Kind</span>
             <select
@@ -139,36 +143,44 @@ export function CreateScheduleDialog({ onClose, initial }: Props) {
           </label>
         </div>
 
-        <label className="block text-sm">
-          <span className="text-slate-300">Recurrence</span>
-          <select
-            className="input"
-            value={RRULE_PRESETS.find((p) => p.rrule === rrule)?.rrule ?? "custom"}
-            onChange={(e) => {
-              if (e.target.value !== "custom") setRrule(e.target.value);
-            }}
-          >
-            {RRULE_PRESETS.map((p) => (
-              <option key={p.rrule} value={p.rrule}>
-                {p.label} — {p.rrule}
-              </option>
-            ))}
-            <option value="custom">Custom RRULE…</option>
-          </select>
-          <input
-            className="input mt-2 font-mono"
-            value={rrule}
-            onChange={(e) => setRrule(e.target.value)}
-            placeholder="FREQ=MONTHLY;BYMONTHDAY=1"
-          />
-          <p className="mt-1 text-xs text-slate-500">
+        <fieldset className="space-y-2 rounded border border-slate-800 bg-slate-950/30 p-3">
+          <legend className="px-1 text-xs font-medium uppercase tracking-wider text-slate-300">
+            Recurrence
+          </legend>
+          <label className="block text-sm">
+            <span className="text-slate-300">Preset</span>
+            <select
+              className="input"
+              value={RRULE_PRESETS.find((p) => p.rrule === rrule)?.rrule ?? "custom"}
+              onChange={(e) => {
+                if (e.target.value !== "custom") setRrule(e.target.value);
+              }}
+            >
+              {RRULE_PRESETS.map((p) => (
+                <option key={p.rrule} value={p.rrule}>
+                  {p.label} — {p.rrule}
+                </option>
+              ))}
+              <option value="custom">Custom RRULE…</option>
+            </select>
+          </label>
+          <label className="block text-sm">
+            <span className="text-slate-300">RRULE expression</span>
+            <input
+              className="input font-mono"
+              value={rrule}
+              onChange={(e) => setRrule(e.target.value)}
+              placeholder="FREQ=MONTHLY;BYMONTHDAY=1"
+            />
+          </label>
+          <p className="text-xs text-slate-400">
             iCalendar RRULE (RFC 5545). The server validates before saving.
           </p>
-        </label>
+        </fieldset>
 
         {kind === "work_order" ? (
           <div className="surface space-y-2 p-3">
-            <p className="text-xs uppercase tracking-wider text-slate-500">Work order template</p>
+            <p className="section-label">Work order template</p>
             <label className="block text-sm">
               <span className="text-slate-300">Title (defaults to name)</span>
               <input
@@ -177,7 +189,7 @@ export function CreateScheduleDialog({ onClose, initial }: Props) {
                 onChange={(e) => setWoTitle(e.target.value)}
               />
             </label>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <label className="block text-sm">
                 <span className="text-slate-300">Category</span>
                 <select
@@ -210,7 +222,7 @@ export function CreateScheduleDialog({ onClose, initial }: Props) {
           </div>
         ) : (
           <div className="surface space-y-2 p-3">
-            <p className="text-xs uppercase tracking-wider text-slate-500">Inspection template</p>
+            <p className="section-label">Inspection template</p>
             <label className="block text-sm">
               <span className="text-slate-300">Inspection kind</span>
               <select
@@ -228,25 +240,17 @@ export function CreateScheduleDialog({ onClose, initial }: Props) {
           </div>
         )}
 
-        {errorMessage && (
-          <p className="rounded border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
-            {errorMessage}
-          </p>
-        )}
+        {errorMessage && <Alert>{errorMessage}</Alert>}
 
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="btn-ghost px-3 py-1.5 text-sm">
+          <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={create.isPending}
-            className="btn-primary px-3 py-1.5 text-sm"
-          >
+          </Button>
+          <Button type="submit" disabled={create.isPending}>
             {create.isPending ? "Creating…" : "Create"}
-          </button>
+          </Button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }

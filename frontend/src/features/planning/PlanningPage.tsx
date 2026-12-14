@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { PageHeader } from "../../components/PageHeader";
 import { ErrorState, LoadingState } from "../../components/States";
 import { DOMAIN_DOT, DOMAIN_LABEL_SHORT } from "../../lib/theme";
@@ -41,6 +42,12 @@ export function PlanningPage() {
 
   const [date, setDate] = useState(todayISO());
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<{
+    id: number;
+    operatorName: string;
+    areaName: string;
+  } | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
 
   const areasQuery = useQuery({ queryKey: ["service-areas"], queryFn: listServiceAreas });
   const usersQuery = useQuery({ queryKey: ["admin", "users"], queryFn: listUsers });
@@ -62,9 +69,15 @@ export function PlanningPage() {
     mutationFn: deleteDailyAssignment,
     onSuccess: () => {
       setErrorMessage(null);
+      setRemoveError(null);
+      setRemoveTarget(null);
       queryClient.invalidateQueries({ queryKey: ["daily-assignments", date] });
     },
-    onError: (e: Error) => setErrorMessage(translateApiError(e)),
+    onError: (e: Error) => {
+      const msg = translateApiError(e);
+      setRemoveError(msg);
+      setErrorMessage(msg);
+    },
   });
 
   // Index assignments by area_id for the column rendering. Multiple
@@ -104,7 +117,7 @@ export function PlanningPage() {
         caption="Who covers which territory today. SRs that fall inside a covered area auto-default to that day's primary operator on dispatch."
         trailing={
           <label className="flex items-baseline gap-2 text-sm">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-slate-500">date</span>
+            <span className="section-label">date</span>
             <input
               type="date"
               value={date}
@@ -127,9 +140,8 @@ export function PlanningPage() {
 
       {!loading && (areasQuery.data?.items.length ?? 0) === 0 && (
         <div className="rounded border border-dashed border-slate-700 bg-slate-900 p-6 text-sm text-slate-400">
-          No service areas configured yet. Add areas under{" "}
-          <span className="font-mono">/admin/asset-classes</span> (TODO: dedicated area admin) to
-          start building a roster.
+          No service areas configured yet. Contact an administrator to configure service areas
+          before building a roster.
         </div>
       )}
 
@@ -151,10 +163,32 @@ export function PlanningPage() {
                   priority,
                 })
               }
-              onRemove={(id) => remove.mutate(id)}
+              onRemove={(a) => {
+                setRemoveError(null);
+                setRemoveTarget({
+                  id: a.id,
+                  operatorName: a.user_full_name ?? `user ${a.user_id}`,
+                  areaName: area.name,
+                });
+              }}
             />
           ))}
         </div>
+      )}
+
+      {removeTarget && (
+        <ConfirmDialog
+          title={`Remove ${removeTarget.operatorName} from ${removeTarget.areaName}?`}
+          message={`This removes their roster assignment on ${date}. Existing work orders are not affected.`}
+          confirmLabel="Remove"
+          errorMessage={removeError}
+          busy={remove.isPending}
+          onConfirm={() => remove.mutate(removeTarget.id)}
+          onCancel={() => {
+            setRemoveTarget(null);
+            setRemoveError(null);
+          }}
+        />
       )}
     </div>
   );
@@ -167,7 +201,7 @@ interface AreaColumnProps {
   canEdit: boolean;
   busy: boolean;
   onAssign: (user_id: number, priority: number) => void;
-  onRemove: (id: number) => void;
+  onRemove: (assignment: DailyAssignmentRead) => void;
 }
 
 function AreaColumn({
@@ -181,6 +215,7 @@ function AreaColumn({
 }: AreaColumnProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pendingPriority, setPendingPriority] = useState(1);
+  const prioritySelectId = useId();
   // Hide operators already assigned at any priority — the unique
   // constraint would 409 anyway and the picker should reflect that.
   const assignedIds = new Set(assignments.map((a) => a.user_id));
@@ -190,24 +225,24 @@ function AreaColumn({
   const dot = DOMAIN_DOT[area.kind] ?? "bg-slate-500";
 
   return (
-    <section className="rounded-lg border border-slate-800 bg-slate-900/60 p-4">
+    <section className="rounded-md border border-slate-800 bg-slate-900/60 p-4">
       <header className="mb-3 flex items-baseline justify-between border-b border-dashed border-slate-800 pb-2">
         <div>
           <div className="flex items-baseline gap-2">
             <span aria-hidden className={`inline-block h-1.5 w-1.5 translate-y-[1px] rounded-full ${dot}`} />
             <h3 className="section-label-strong">{area.name}</h3>
           </div>
-          <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-slate-500">
+          <p className="mt-0.5 font-mono text-[11px] uppercase tracking-wider text-slate-400">
             {labelShort} · {area.code}
           </p>
         </div>
-        <span className="font-mono text-[10px] tabular-nums text-slate-500">
+        <span className="font-mono text-[11px] tabular-nums text-slate-400">
           {assignments.length}
         </span>
       </header>
 
       {assignments.length === 0 ? (
-        <p className="py-2 text-xs text-slate-500">No one rostered.</p>
+        <p className="py-2 text-xs text-slate-400">No one rostered.</p>
       ) : (
         <ul className="space-y-1.5">
           {assignments.map((a) => (
@@ -216,14 +251,14 @@ function AreaColumn({
               className="flex items-baseline justify-between gap-2 rounded border border-slate-800 bg-slate-950/40 px-3 py-1.5"
             >
               <div className="flex items-baseline gap-2">
-                <span className="font-mono text-[10px] tabular-nums text-slate-500">
+                <span className="font-mono text-[11px] tabular-nums text-slate-400">
                   P{a.priority}
                 </span>
                 <span className="text-sm text-slate-100">
                   {a.user_full_name ?? `user ${a.user_id}`}
                 </span>
                 {a.user_employee_number && (
-                  <span className="font-mono text-[11px] uppercase tracking-wider text-slate-500">
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
                     · {a.user_employee_number}
                   </span>
                 )}
@@ -231,9 +266,9 @@ function AreaColumn({
               {canEdit && (
                 <button
                   type="button"
-                  onClick={() => onRemove(a.id)}
+                  onClick={() => onRemove(a)}
                   disabled={busy}
-                  aria-label={`Remove ${a.user_full_name} from ${area.name}`}
+                  aria-label={`Remove ${a.user_full_name ?? `user ${a.user_id}`} from ${area.name}`}
                   className="rounded border border-slate-700 px-2 py-0.5 text-[11px] uppercase tracking-wider text-slate-400 hover:border-rose-500/50 hover:text-rose-200"
                 >
                   Remove
@@ -253,10 +288,14 @@ function AreaColumn({
           ) : (
             <div className="space-y-2">
               <div className="flex items-baseline gap-2">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
+                <label
+                  htmlFor={prioritySelectId}
+                  className="font-mono text-[11px] uppercase tracking-wider text-slate-400"
+                >
                   Priority
-                </span>
+                </label>
                 <select
+                  id={prioritySelectId}
                   value={pendingPriority}
                   onChange={(e) => setPendingPriority(Number(e.target.value))}
                   className="rounded border border-slate-700 bg-slate-950/40 px-2 py-0.5 text-xs"
@@ -267,7 +306,7 @@ function AreaColumn({
                 </select>
               </div>
               {available.length === 0 ? (
-                <p className="text-xs text-slate-500">All operators already covering this area.</p>
+                <p className="text-xs text-slate-400">All operators already covering this area.</p>
               ) : (
                 <ul className="flex flex-wrap gap-1.5">
                   {available.map((u) => (
@@ -283,7 +322,7 @@ function AreaColumn({
                       >
                         {u.full_name}
                         {u.employee_number && (
-                          <span className="ml-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-500">
+                          <span className="ml-1.5 font-mono text-[11px] uppercase tracking-wider text-slate-400">
                             · {u.employee_number}
                           </span>
                         )}
@@ -295,7 +334,7 @@ function AreaColumn({
               <button
                 type="button"
                 onClick={() => setPickerOpen(false)}
-                className="text-[11px] uppercase tracking-wider text-slate-500 hover:text-slate-300"
+                className="text-[11px] uppercase tracking-wider text-slate-400 hover:text-slate-200"
               >
                 Cancel
               </button>

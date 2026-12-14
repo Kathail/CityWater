@@ -39,11 +39,14 @@
 builder = "DOCKERFILE"
 
 [deploy]
-# Backend: run pending migrations, then serve via gunicorn on Railway's $PORT.
-# WEB_CONCURRENCY tunable in env (default 2 — Railway hobby plan has limited
-# CPU; bump for paid plans). --forwarded-allow-ips=* lets gunicorn trust the
-# X-Forwarded-* headers Railway's proxy sets; ProxyFix then reads them.
-startCommand = "flask --app app.wsgi db upgrade && gunicorn --bind 0.0.0.0:$PORT --workers ${WEB_CONCURRENCY:-2} --access-logfile - --forwarded-allow-ips=* app.wsgi:app"
+# Run pending database migrations once per release before starting new
+# replicas, avoiding concurrent Alembic races during rolling deploys.
+preDeployCommand = "flask --app app.wsgi db upgrade"
+# Serve via gunicorn on Railway's $PORT. `exec` replaces the shell so
+# SIGTERM reaches gunicorn directly for graceful shutdown.
+# --forwarded-allow-ips trusts loopback + RFC1918 + CGNAT + Railway's
+# private IPv6 mesh (fd12::/16), aligned with TRUSTED_PROXY_HOPS / ProxyFix.
+startCommand = "exec gunicorn --bind 0.0.0.0:$PORT --workers ${WEB_CONCURRENCY:-2} --threads ${GUNICORN_THREADS:-4} --timeout 120 --graceful-timeout 30 --worker-tmp-dir /dev/shm --access-logfile - --forwarded-allow-ips ${FORWARDED_ALLOW_IPS:-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fd12::/16} app.wsgi:app"
 healthcheckPath = "/healthz"
 healthcheckTimeout = 30
 restartPolicyType = "ON_FAILURE"

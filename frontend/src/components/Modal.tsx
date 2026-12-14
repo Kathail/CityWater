@@ -1,0 +1,174 @@
+import { type ReactNode, useEffect, useId, useRef } from "react";
+
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(",");
+
+interface ModalProps {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  /** Optional eyebrow label rendered above the title. */
+  eyebrow?: string;
+  /** Override max width class (default `max-w-lg`). */
+  maxWidthClass?: string;
+  /** Override backdrop z-index class (default `z-50`). */
+  zIndexClass?: string;
+  /** Set `drawer` for right-side sheet presentation (e.g. ConflictDrawer). */
+  variant?: "dialog" | "drawer";
+  /** Disable backdrop click or Escape close while a destructive request is in flight. */
+  dismissible?: boolean;
+  /** Optional role override (`alertdialog` for destructive confirmations). */
+  role?: "dialog" | "alertdialog";
+  children: ReactNode;
+}
+
+/**
+ * Accessible modal/drawer primitive enforcing WCAG 2.1 AA dialog semantics:
+ * `role="dialog"`, `aria-modal="true"`, `aria-labelledby`, Escape-to-close,
+ * focus trap on Tab/Shift+Tab, scroll lock, and trigger focus restoration.
+ */
+export function Modal({
+  open,
+  onClose,
+  title,
+  eyebrow,
+  maxWidthClass = "max-w-lg",
+  zIndexClass = "z-50",
+  variant = "dialog",
+  dismissible = true,
+  role = "dialog",
+  children,
+}: ModalProps) {
+  const titleId = useId();
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!open) return;
+
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    // Move focus inside dialog on mount (prefer [data-autofocus] or first focusable).
+    const container = containerRef.current;
+    if (container) {
+      const explicit = container.querySelector<HTMLElement>("[data-autofocus]");
+      const firstFocusable = container.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      (explicit ?? firstFocusable ?? container).focus();
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && dismissible) {
+        e.preventDefault();
+        e.stopPropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key !== "Tab" || !containerRef.current) return;
+
+      const focusables = Array.from(
+        containerRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+
+      if (focusables.length === 0) {
+        e.preventDefault();
+        containerRef.current.focus();
+        return;
+      }
+
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+
+      if (e.shiftKey) {
+        if (active === first || !containerRef.current.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !containerRef.current.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      document.body.style.overflow = prevOverflow;
+      const prev = previousFocusRef.current;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
+  }, [open, dismissible]);
+
+  if (!open) return null;
+
+  const isDrawer = variant === "drawer";
+
+  return (
+    <div
+      className={`fixed inset-0 ${zIndexClass} flex ${
+        isDrawer ? "justify-end" : "items-center justify-center p-4"
+      } bg-slate-950/75 backdrop-blur-sm`}
+      onMouseDown={(e) => {
+        if (dismissible && e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <div
+        ref={containerRef}
+        role={role}
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className={
+          isDrawer
+            ? `flex h-full w-full ${maxWidthClass} flex-col border-l border-slate-800 bg-slate-900 text-slate-100 outline-none`
+            : `max-h-[90vh] w-full ${maxWidthClass} overflow-y-auto rounded-md border border-slate-700 bg-slate-900 p-5 text-slate-100 outline-none`
+        }
+      >
+        <div
+          className={`flex items-start justify-between gap-3 ${
+            isDrawer
+              ? "border-b border-dashed border-slate-800 px-4 py-3"
+              : "mb-4 border-b border-dashed border-slate-800 pb-3"
+          }`}
+        >
+          <div className="min-w-0">
+            {eyebrow && <p className="section-label">{eyebrow}</p>}
+            <h2
+              id={titleId}
+              className="text-base font-semibold tracking-tight text-slate-100"
+            >
+              {title}
+            </h2>
+          </div>
+          {dismissible && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={`Close ${title}`}
+              className="flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded border border-slate-800 text-slate-400 transition-colors hover:border-slate-700 hover:bg-slate-800 hover:text-slate-100"
+            >
+              <span aria-hidden="true">✕</span>
+            </button>
+          )}
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}

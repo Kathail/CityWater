@@ -1,8 +1,10 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
+import { Modal } from "../../components/Modal";
 import { formatDateTime } from "../../lib/format";
+import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
 import type { DuplicateCandidate, SrCategory, SrDomain, SrPriority } from "./api";
 import { useCreateServiceRequest } from "./hooks";
@@ -81,36 +83,50 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
         description: form.description || undefined,
         location,
       });
-      setCreatedSrNumber(resp.service_request.sr_number);
-      setDuplicates(resp.duplicates);
-      if (resp.duplicates.length === 0) {
+      const srNumber = resp?.service_request?.sr_number;
+      if (!srNumber) {
+        showToast({
+          tone: "info",
+          message: "Saved offline — service request will sync when you're back online.",
+        });
+        onClose();
+        return;
+      }
+      const dupes = resp.duplicates ?? [];
+      setCreatedSrNumber(srNumber);
+      setDuplicates(dupes);
+      if (dupes.length === 0) {
         // No warnings — go straight to detail
-        navigate(`/${slug}/service-requests/${resp.service_request.sr_number}`);
+        navigate(`/${slug}/service-requests/${encodeURIComponent(srNumber)}`);
       }
     } catch (err) {
+      if (err instanceof Error && err.name === "OfflineQueuedError") {
+        showToast({
+          tone: "info",
+          message:
+            err.message || "Saved offline — service request will sync when you're back online.",
+        });
+        onClose();
+        return;
+      }
       setErrorMessage(translateApiError(err));
     }
   }
 
-  // Close on Escape (when not in the middle of a save).
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !create.isPending) onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, create.isPending]);
-
   if (createdSrNumber && duplicates.length > 0) {
     return (
-      <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
-        <div className="w-full max-w-xl rounded-lg border border-slate-800 bg-slate-900 p-6 shadow-2xl shadow-signal/10">
-          <h2 className="text-lg font-semibold text-slate-100">Created {createdSrNumber}</h2>
-          <p className="mt-2 rounded border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
+      <Modal
+        open
+        onClose={onClose}
+        title={`Created ${createdSrNumber}`}
+        maxWidthClass="max-w-xl"
+      >
+        <div className="space-y-3">
+          <Alert variant="warning">
             Found {duplicates.length} possible duplicate
             {duplicates.length === 1 ? "" : "s"} within 100 m / 7 days. Review before dispatching.
-          </p>
-          <ul className="mt-3 max-h-64 divide-y divide-slate-800 overflow-auto rounded border border-slate-800">
+          </Alert>
+          <ul className="max-h-64 divide-y divide-slate-800 overflow-auto rounded border border-slate-800">
             {duplicates.map((d) => (
               <li key={d.sr_number} className="p-3 text-sm">
                 <div className="flex items-center justify-between">
@@ -128,41 +144,34 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
               </li>
             ))}
           </ul>
-          <div className="mt-4 flex justify-end gap-2">
+          <div className="flex justify-end gap-2 pt-1">
             <Button variant="ghost" onClick={onClose}>
               Close
             </Button>
-            <Button onClick={() => navigate(`/${slug}/service-requests/${createdSrNumber}`)}>
+            <Button
+              onClick={() =>
+                navigate(`/${slug}/service-requests/${encodeURIComponent(createdSrNumber)}`)
+              }
+            >
               Open new SR
             </Button>
           </div>
         </div>
-      </div>
+      </Modal>
     );
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="intake-dialog-title"
-      className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !create.isPending) onClose();
-      }}
+    <Modal
+      open
+      onClose={onClose}
+      title="New service request"
+      eyebrow={slug ? `Tenant: ${slug}` : undefined}
+      maxWidthClass="max-w-xl"
+      dismissible={!create.isPending}
     >
-      <form
-        onSubmit={onSubmit}
-        className="w-full max-w-xl space-y-3 rounded-lg bg-slate-900 p-6 shadow-lg"
-      >
-        <h2 id="intake-dialog-title" className="text-lg font-semibold text-slate-100">
-          New service request
-        </h2>
-        <p className="text-xs text-slate-500">
-          Tenant: <span className="text-slate-300">{slug}</span>
-        </p>
-
-        <div className="grid grid-cols-3 gap-3">
+      <form onSubmit={onSubmit} className="space-y-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Field label="Category" required>
             <select
               className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm"
@@ -204,7 +213,7 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
           </Field>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Caller name">
             <input
               className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm"
@@ -238,7 +247,7 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
           />
         </Field>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Longitude">
             <input
               className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm"
@@ -277,7 +286,7 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
           </Button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }
 
@@ -295,7 +304,7 @@ function Field({
       <span className="text-slate-200">
         {label}
         {required && (
-          <span className="text-red-400" aria-hidden="true">
+          <span className="text-rose-400" aria-hidden="true">
             {" *"}
           </span>
         )}

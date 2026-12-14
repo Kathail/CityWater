@@ -16,7 +16,6 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from flask import g
 from geoalchemy2.shape import to_shape
 from shapely.geometry import Point as ShapelyPoint
 from sqlalchemy import select
@@ -25,6 +24,8 @@ from app.extensions import db
 from app.models import Asset, GeocodeQueue
 
 logger = logging.getLogger(__name__)
+
+MAX_ATTEMPTS = 5
 
 
 def reverse_geocode_stub(lat: float, lon: float) -> str:
@@ -43,16 +44,25 @@ def _asset_centroid(asset: Asset) -> tuple[float, float] | None:
 
 
 def tick(*, batch_size: int = 100) -> dict[str, Any]:
-    """Process up to `batch_size` rows. Cross-tenant — caller bypasses
-    the listener."""
-    g.skip_tenant_filter = True
-
-    rows = db.session.scalars(select(GeocodeQueue).order_by(GeocodeQueue.enqueued_at.asc()).limit(batch_size)).all()
+    """Process up to `batch_size` rows across all tenants (CLI cron worker)."""
+    rows = db.session.scalars(
+        select(GeocodeQueue)
+        .where(GeocodeQueue.attempts < MAX_ATTEMPTS)
+        .order_by(GeocodeQueue.enqueued_at.asc())
+        .limit(batch_size)
+        # justified: CLI geocode worker drains global geocode_queue across all tenants
+        .execution_options(skip_tenant_filter=True)
+    ).all()
 
     geocoded = 0
     failed = 0
     for row in rows:
-        asset = db.session.get(Asset, row.asset_id)
+        asset = db.session.scalar(
+            select(Asset)
+            .where(Asset.id == row.asset_id)
+            # justified: CLI geocode worker resolves each queued asset_id across tenants
+            .execution_options(skip_tenant_filter=True)
+        )
         if asset is None:
             # Asset was deleted between enqueue and tick — nothing to do.
             db.session.delete(row)

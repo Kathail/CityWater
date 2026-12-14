@@ -20,13 +20,20 @@ export interface QueuedMutation {
   enqueuedAt: number;
   attempts: number;
   status: MutationStatus;
+  /** Session owner that enqueued this mutation — prevents cross-tenant/cross-user replay. */
+  tenantSlug?: string;
+  userId?: number;
+  /** Timestamp when status transitioned to `in_flight` (used to recover tab crashes). */
+  inFlightSince?: number;
   // Last error message + status code, populated after a failed replay.
   errorMessage?: string;
   errorStatus?: number;
 }
 
 export interface AssetCacheEntry {
+  /** Namespaced key `${tenantSlug}::${url}`. */
   url: string;
+  tenantSlug?: string;
   cachedAt: number;
   payload: unknown;
 }

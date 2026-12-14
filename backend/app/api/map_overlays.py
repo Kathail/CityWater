@@ -11,12 +11,13 @@ from __future__ import annotations
 from typing import Any
 
 from flask import Blueprint, jsonify
-from flask_login import login_required
+from flask_login import current_user, login_required
 from sqlalchemy import case, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.extensions import db
 from app.models import Asset, ServiceArea, ServiceRequest, WorkOrder
+from app.services.permissions import user_roles
 
 map_overlays_bp = Blueprint("map_overlays", __name__, url_prefix="/api/v1/map")
 
@@ -78,7 +79,7 @@ def _wo_features() -> dict[str, Any]:
     # Use ST_AsGeoJSON on a coalesced point: WO.location > asset.location centroid.
     asset_pt = func.ST_AsGeoJSON(func.ST_PointOnSurface(Asset.geom))
     wo_pt = func.ST_AsGeoJSON(WorkOrder.location)
-    rows = db.session.execute(
+    stmt = (
         select(
             WorkOrder.wo_number,
             WorkOrder.title,
@@ -97,7 +98,10 @@ def _wo_features() -> dict[str, Any]:
             # show a pin. Anything else gets dropped (would render as 0,0).
             case((WorkOrder.location.is_not(None), True), else_=Asset.id.is_not(None))
         )
-    ).all()
+    )
+    if not (user_roles(current_user) & {"admin", "supervisor", "readonly"}):
+        stmt = stmt.where(WorkOrder.assigned_to == current_user.id)
+    rows = db.session.execute(stmt).all()
 
     features: list[dict[str, Any]] = []
     for r in rows:

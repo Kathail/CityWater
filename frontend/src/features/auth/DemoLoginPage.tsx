@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError } from "../../lib/apiClient";
+import { clearSessionCaches, setActiveSessionOwner } from "../../lib/offline";
 import { translateApiError } from "../../lib/translateApiError";
+import { Alert } from "../../components/Alert";
 import { Logo } from "../../components/Logo";
 import { login } from "./api";
 import { ME_QUERY_KEY } from "./useAuth";
@@ -10,19 +12,9 @@ import { ME_QUERY_KEY } from "./useAuth";
 /**
  * Auto-login landing page for the public "Try the demo" CTA.
  *
- * Marketing site links here directly (citywater.ca → app.citywater.ca/demo)
- * so visitors skip the regular sign-in form. We POST the canned demo
- * credentials, navigate into the seeded tenant on success, and surface
- * a clear error + retry path on failure.
- *
- * Diagnostics:
- *  - The current step is rendered to the user so a hang is visible
- *    ("Authenticating…" stuck means the POST is the bottleneck).
- *  - A watchdog after 8s offers a "Try again" + "Sign in instead"
- *    escape hatch so visitors aren't stranded if the SW or backend
- *    misbehaves.
- *  - The whole flow is also `console.log`-traced so a screenshot of
- *    the devtools console makes triage trivial.
+ * Posts the sandbox demo credentials with an AbortController timeout so
+ * React StrictMode double-mounts and manual retries cancel cleanly without
+ * stalling, then navigates into the demo tenant on success.
  */
 
 const DEMO_LOGIN = {
@@ -40,6 +32,7 @@ type Phase =
   | { kind: "done" };
 
 const STALL_MS = 8_000;
+const TIMEOUT_MS = 12_000;
 
 const STEP_LABEL: Record<Step, string> = {
   starting: "Initialising…",
@@ -53,7 +46,6 @@ export function DemoLoginPage() {
   const queryClient = useQueryClient();
   const [phase, setPhase] = useState<Phase>({ kind: "loading", step: "starting" });
   const [retryToken, setRetryToken] = useState(0);
-  const inFlightRef = useRef(false);
 
   // Watchdog: if loading hasn't progressed in STALL_MS, switch to a
   // "stalled" phase that exposes manual recovery.
@@ -66,49 +58,44 @@ export function DemoLoginPage() {
   }, [phase]);
 
   useEffect(() => {
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
-    let cancelled = false;
-    console.log("[demo] start", { token: retryToken });
+    const controller = new AbortController();
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, TIMEOUT_MS);
 
     (async () => {
       try {
         setPhase({ kind: "loading", step: "posting" });
-        console.log("[demo] POST /api/v1/auth/login");
+        const data = await login(DEMO_LOGIN, controller.signal);
+        if (controller.signal.aborted) return;
 
-        // Hard timeout so a hung fetch (intercepted, SW bug, CSP block,
-        // misbehaving network) surfaces as a clear failure instead of
-        // an indefinite spinner.
-        const data = await Promise.race([
-          login(DEMO_LOGIN),
-          new Promise<never>((_, reject) =>
-            window.setTimeout(
-              () => reject(new Error("Login request timed out after 12 seconds.")),
-              12_000,
-            ),
-          ),
-        ]);
-        if (cancelled) return;
-        console.log("[demo] login ok", { slug: data.tenant.slug });
         setPhase({ kind: "loading", step: "navigating" });
+        await clearSessionCaches();
+        if (controller.signal.aborted) return;
+
+        queryClient.clear();
+        setActiveSessionOwner({ tenantSlug: data.tenant.slug, userId: data.user.id });
         queryClient.setQueryData(ME_QUERY_KEY, data);
-        navigate(`/${data.tenant.slug}/`, { replace: true });
+        navigate(`/${encodeURIComponent(data.tenant.slug)}/`, { replace: true });
         setPhase({ kind: "done" });
       } catch (err) {
-        if (cancelled) return;
-        console.error("[demo] login failed", err);
-        const message =
-          err instanceof ApiError && err.code === "bad_credentials"
-            ? "Demo tenant isn't seeded yet. Reach out and we'll fix it."
-            : translateApiError(err as Error);
+        if (controller.signal.aborted && !timedOut) return;
+        const message = timedOut
+          ? "Login request timed out. Please try again."
+          : err instanceof ApiError && err.code === "bad_credentials"
+            ? "The demo workspace is temporarily unavailable. Please try again later."
+            : translateApiError(err);
         setPhase({ kind: "error", message });
       } finally {
-        inFlightRef.current = false;
+        window.clearTimeout(timeoutId);
       }
     })();
 
     return () => {
-      cancelled = true;
+      window.clearTimeout(timeoutId);
+      controller.abort();
     };
   }, [navigate, queryClient, retryToken]);
 
@@ -118,11 +105,10 @@ export function DemoLoginPage() {
   }
 
   // Force-reset the service worker + caches and reload — last-resort
-  // recovery for visitors stuck on a stale SW. Useful enough that we
-  // expose it from the stalled UI even before things have outright
-  // failed.
+  // recovery for visitors stuck on a stale SW.
   async function hardReset() {
     try {
+      await clearSessionCaches();
       if ("caches" in window) {
         const keys = await caches.keys();
         await Promise.all(keys.map((k) => caches.delete(k)));
@@ -131,8 +117,8 @@ export function DemoLoginPage() {
         const regs = await navigator.serviceWorker.getRegistrations();
         await Promise.all(regs.map((r) => r.unregister()));
       }
-    } catch (e) {
-      console.warn("[demo] hard-reset partial", e);
+    } catch {
+      // Best-effort cleanup before reload.
     } finally {
       window.location.replace("/try-demo");
     }
@@ -144,7 +130,7 @@ export function DemoLoginPage() {
   return (
     <main className="relative flex min-h-screen items-center justify-center bg-slate-950 px-4 py-12 text-slate-100">
       <div aria-hidden className="dot-grid-bg" />
-      <div className="relative z-10 w-full max-w-md console-panel space-y-6 p-6 text-center shadow-2xl shadow-signal/5 sm:p-8">
+      <div className="relative z-10 w-full max-w-md console-panel space-y-6 p-6 text-center sm:p-8">
         <div className="flex flex-col items-center gap-3 border-b border-dashed border-slate-800 pb-4">
           <Logo size={48} />
           <div>
@@ -166,7 +152,7 @@ export function DemoLoginPage() {
                 aria-label="Loading"
                 className="h-6 w-6 animate-spin rounded-full border-2 border-slate-700 border-t-emerald-400"
               />
-              <span className="text-xs uppercase tracking-wider text-slate-500">
+              <span className="text-xs uppercase tracking-wider text-slate-400">
                 {STEP_LABEL[phase.step]}
               </span>
             </div>
@@ -186,7 +172,7 @@ export function DemoLoginPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={hardReset}
+                    onClick={() => void hardReset()}
                     className="flex-1 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 font-medium text-amber-100 hover:bg-amber-500/20"
                   >
                     Reset cache & reload
@@ -199,9 +185,7 @@ export function DemoLoginPage() {
 
         {phase.kind === "error" && (
           <div className="space-y-3 text-left">
-            <p className="rounded border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-sm text-rose-200">
-              {phase.message}
-            </p>
+            <Alert>{phase.message}</Alert>
             <div className="flex flex-col gap-2 sm:flex-row">
               <button
                 type="button"
@@ -212,7 +196,7 @@ export function DemoLoginPage() {
               </button>
               <Link
                 to="/login"
-                className="flex-1 rounded-md border border-slate-700 bg-slate-800/40 px-4 py-2 text-sm font-medium text-slate-200 transition-colors hover:border-slate-600 hover:bg-slate-800"
+                className="flex-1 rounded-md border border-slate-700 bg-slate-800/40 px-4 py-2 text-center text-sm font-medium text-slate-200 transition-colors hover:border-slate-600 hover:bg-slate-800"
               >
                 Sign in instead
               </Link>
@@ -220,7 +204,7 @@ export function DemoLoginPage() {
           </div>
         )}
 
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-slate-400">
           Questions?{" "}
           <a
             href="mailto:contact@citywater.ca"

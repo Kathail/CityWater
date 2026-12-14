@@ -39,6 +39,8 @@ export function useCreateServiceRequest() {
     mutationFn: createServiceRequest,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: [SR_LIST_KEY] });
+      qc.invalidateQueries({ queryKey: ["map-overlays"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 }
@@ -50,6 +52,8 @@ export function useUpdateServiceRequest(sr_number: string) {
     onSuccess: (sr) => {
       qc.setQueryData([SR_DETAIL_KEY, sr_number], sr);
       qc.invalidateQueries({ queryKey: [SR_LIST_KEY] });
+      qc.invalidateQueries({ queryKey: ["map-overlays"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 }
@@ -62,6 +66,8 @@ export function useDispatchServiceRequest(sr_number: string) {
       qc.setQueryData([SR_DETAIL_KEY, sr_number], sr);
       qc.invalidateQueries({ queryKey: [SR_LIST_KEY] });
       qc.invalidateQueries({ queryKey: ["work-orders"] });
+      qc.invalidateQueries({ queryKey: ["map-overlays"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 }

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { DetailHeader } from "../../components/DetailHeader";
+import { Modal } from "../../components/Modal";
 import { ErrorState, LoadingState } from "../../components/States";
 import { UnsavedChangesGuard } from "../../components/UnsavedChangesGuard";
 import { formatDateTime } from "../../lib/format";
@@ -30,6 +31,7 @@ const CLOSURE_REASONS: SrClosureReason[] = [
 export function ServiceRequestDetailPage() {
   const { slug, sr } = useParams<{ slug: string; sr: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const query = useServiceRequest(sr);
   const update = useUpdateServiceRequest(sr ?? "");
   const [dispatchOpen, setDispatchOpen] = useState(false);
@@ -39,6 +41,18 @@ export function ServiceRequestDetailPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const { user } = useAuth();
   const isAdmin = !!user?.roles.some((r) => r.code === "admin");
+
+  // Honor `#dispatch` deep-link from the SR list's RowActions menu.
+  useEffect(() => {
+    if (
+      location.hash === "#dispatch" &&
+      query.data &&
+      !["closed", "duplicate", "dispatched"].includes(query.data.status)
+    ) {
+      setDispatchOpen(true);
+      navigate(`${location.pathname}${location.search}`, { replace: true });
+    }
+  }, [location.hash, location.pathname, location.search, navigate, query.data]);
 
   const taskCode = query.data?.task_definition_code ?? null;
   const taskQuery = useQuery<TaskDefinitionRead, Error>({
@@ -178,7 +192,7 @@ export function ServiceRequestDetailPage() {
 
       {errorMessage && <Alert>{errorMessage}</Alert>}
 
-      <section className="grid grid-cols-2 gap-6">
+      <section className="grid grid-cols-1 gap-6 sm:grid-cols-2">
         <div className="space-y-3">
           <h2 className="text-sm font-semibold uppercase text-slate-400">Caller</h2>
           <Field label="Name" value={data.caller_name} />
@@ -245,8 +259,8 @@ export function ServiceRequestDetailPage() {
       )}
 
       {taskQuery.data && (
-        <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
-          <h2 className="text-sm font-medium uppercase tracking-wide text-slate-400 mb-2">Task</h2>
+        <section className="rounded-md border border-slate-800 bg-slate-900 p-4">
+          <h2 className="section-label-strong mb-2">Task</h2>
           <div className="flex items-baseline justify-between gap-3">
             <div>
               <p className="text-base text-slate-100">{taskQuery.data.title}</p>
@@ -281,7 +295,7 @@ export function ServiceRequestDetailPage() {
             </div>
           )}
 
-          <div className="mt-2 text-xs text-slate-500">
+          <div className="mt-2 text-xs text-slate-400">
             {update.isPending && <span>Saving…</span>}
             {!update.isPending && savedAt && <span>Saved {savedAt.toLocaleTimeString()}</span>}
           </div>
@@ -312,9 +326,14 @@ export function ServiceRequestDetailPage() {
       )}
 
       {closeOpen && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md space-y-3 rounded-lg bg-slate-900 p-6 shadow-lg">
-            <h3 className="text-lg font-semibold">Close service request</h3>
+        <Modal
+          open
+          onClose={() => setCloseOpen(false)}
+          title="Close service request"
+          maxWidthClass="max-w-md"
+          dismissible={!update.isPending}
+        >
+          <div className="space-y-3">
             <label className="block text-sm">
               <span className="text-slate-200">Reason</span>
               <select
@@ -338,7 +357,7 @@ export function ServiceRequestDetailPage() {
                 className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm"
               />
             </label>
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-2 pt-1">
               <Button variant="ghost" onClick={() => setCloseOpen(false)}>
                 Cancel
               </Button>
@@ -347,7 +366,7 @@ export function ServiceRequestDetailPage() {
               </Button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

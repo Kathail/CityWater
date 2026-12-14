@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
+import { Modal } from "../../components/Modal";
 import { translateApiError } from "../../lib/translateApiError";
 import type { DispatchInput, SrPriority } from "./api";
 import { useDispatchServiceRequest } from "./hooks";
@@ -107,34 +108,16 @@ export function DispatchDialog({
     }
   }
 
-  // Close on Escape, matching ConfirmDialog's keyboard contract.
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !dispatch.isPending) onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, dispatch.isPending]);
-
   const inputClass = "mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm";
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="dispatch-dialog-title"
-      className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !dispatch.isPending) onClose();
-      }}
+    <Modal
+      open
+      onClose={onClose}
+      title="Dispatch as work order"
+      dismissible={!dispatch.isPending}
     >
-      <form
-        onSubmit={onSubmit}
-        className="w-full max-w-lg space-y-3 rounded-lg bg-slate-900 p-6 shadow-lg"
-      >
-        <h2 id="dispatch-dialog-title" className="text-lg font-semibold text-slate-100">
-          Dispatch as work order
-        </h2>
+      <form onSubmit={onSubmit} className="space-y-3">
         <p className="text-xs text-slate-400">
           Creates a new WO linked to {srNumber} and moves the SR to{" "}
           <span className="font-medium">dispatched</span>.
@@ -143,7 +126,7 @@ export function DispatchDialog({
         <label className="block text-sm">
           <span className="text-slate-200">
             Title{" "}
-            <span className="text-red-400" aria-hidden="true">
+            <span className="text-rose-400" aria-hidden="true">
               *
             </span>
           </span>
@@ -152,12 +135,12 @@ export function DispatchDialog({
             onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
             required
             aria-required="true"
-            autoFocus
+            data-autofocus
             className={inputClass}
           />
         </label>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="block text-sm">
             <span className="text-slate-200">Category</span>
             <select
@@ -203,7 +186,7 @@ export function DispatchDialog({
           />
         </label>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="block text-sm">
             <span className="text-slate-200">Scheduled for (optional)</span>
             <input
@@ -245,6 +228,6 @@ export function DispatchDialog({
           </Button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }

@@ -32,16 +32,16 @@ export function TaskCatalog() {
       )}
 
       {query.data && (
-        <div className="surface overflow-hidden">
+        <div className="surface overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="bg-slate-950/40 text-left text-xs uppercase text-slate-500">
+            <thead className="bg-slate-950/40 text-left text-xs uppercase text-slate-400">
               <tr>
-                <th className="px-3 py-2">Code</th>
-                <th className="px-3 py-2">Title</th>
-                <th className="px-3 py-2">Produces</th>
-                <th className="px-3 py-2">Domain</th>
-                <th className="px-3 py-2">Version</th>
-                <th className="px-3 py-2">Status</th>
+                <th scope="col" className="px-3 py-2">Code</th>
+                <th scope="col" className="px-3 py-2">Title</th>
+                <th scope="col" className="px-3 py-2">Produces</th>
+                <th scope="col" className="px-3 py-2">Domain</th>
+                <th scope="col" className="px-3 py-2">Version</th>
+                <th scope="col" className="px-3 py-2">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">
@@ -49,7 +49,7 @@ export function TaskCatalog() {
                 <tr key={td.id}>
                   <td className="px-3 py-2 font-mono text-xs text-slate-300">
                     <Link
-                      to={`/${slug}/admin/task-definitions/${td.code}`}
+                      to={`/${slug}/admin/task-definitions/${encodeURIComponent(td.code)}`}
                       className="hover:text-cyan-100 hover:underline"
                     >
                       {td.code}
@@ -66,7 +66,7 @@ export function TaskCatalog() {
               ))}
               {query.data.items.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="p-6 text-center text-sm text-slate-500">
+                  <td colSpan={6} className="p-6 text-center text-sm text-slate-400">
                     No task definitions yet.
                   </td>
                 </tr>

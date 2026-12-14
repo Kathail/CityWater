@@ -1,0 +1,18 @@
+# Per-service Railway config for the CityWater backend API.
+# Railway auto-discovers this file because the backend service's root
+# directory is `/backend`.
+
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+# Run pending Alembic migrations once per release before starting replicas,
+# avoiding concurrent migration races during rolling deploys.
+preDeployCommand = "flask --app app.wsgi db upgrade"
+# Gunicorn command is defined in backend/Dockerfile (`exec gunicorn ...`) so
+# runtime flags stay in one place.
+healthcheckPath = "/healthz"
+healthcheckTimeout = 30
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3

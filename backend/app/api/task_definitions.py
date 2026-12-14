@@ -102,13 +102,16 @@ def get_task_definition(code: str):
 def create_task_definition():
     data = _validate(TaskDefinitionCreate, request.get_json(silent=True) or {})
 
-    # Next version for this code, scoped to the tenant.
+    # Next version for this code, scoped to the tenant (include soft-deleted rows
+    # so version numbers never collide with previously deleted versions).
     max_version = (
         db.session.scalar(
-            select(func.coalesce(func.max(TaskDefinition.version), 0)).where(
+            select(func.coalesce(func.max(TaskDefinition.version), 0))
+            .where(
                 TaskDefinition.tenant_id == current_user.tenant_id,
                 TaskDefinition.code == data.code,
             )
+            .execution_options(include_deleted=True)
         )
         or 0
     )
@@ -212,10 +215,12 @@ def fork_new_version(code: str):
 
     max_version = (
         db.session.scalar(
-            select(func.coalesce(func.max(TaskDefinition.version), 0)).where(
+            select(func.coalesce(func.max(TaskDefinition.version), 0))
+            .where(
                 TaskDefinition.tenant_id == current_user.tenant_id,
                 TaskDefinition.code == code,
             )
+            .execution_options(include_deleted=True)
         )
         or 0
     )
@@ -268,6 +273,7 @@ def activate_task_definition(td_id: int):
     )
     if prior and prior.id != td.id:
         prior.status = "archived"
+        db.session.flush()
 
     td.status = "active"
     emit_event(
@@ -357,7 +363,7 @@ def _per_field_errors(td: TaskDefinition, task_data: dict) -> dict[str, str]:
         if value is None:
             continue
         ftype = field.get("type")
-        if ftype == "number" and not isinstance(value, int | float):
+        if ftype == "number" and (isinstance(value, bool) or not isinstance(value, int | float)):
             errors[fid] = "must be a number"
             continue
         if ftype == "number":

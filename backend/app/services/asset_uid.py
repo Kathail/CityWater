@@ -41,6 +41,7 @@ def next_asset_uid(*, tenant_id: int, class_code: str) -> str:
             Asset.tenant_id == tenant_id,
             Asset.asset_uid.like(pattern),
         )
+        # justified: explicitly scoped by Asset.tenant_id == tenant_id; allows CLI/worker calls
         .execution_options(skip_tenant_filter=True, include_deleted=True)
     ).all()
 

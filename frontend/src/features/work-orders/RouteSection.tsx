@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { Modal } from "../../components/Modal";
 import { interpolate, safeEvaluate } from "../../lib/expr";
 import { translateApiError } from "../../lib/translateApiError";
 import { useAssets } from "../assets/hooks";
@@ -118,9 +119,9 @@ export function RouteSection({
   });
 
   return (
-    <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
+    <section className="rounded-md border border-slate-800 bg-slate-900 p-4">
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-sm font-medium uppercase tracking-wide text-slate-400">
+        <h2 className="section-label-strong">
           Assets ({completed}/{total})
         </h2>
         <div className="flex items-center gap-2">
@@ -141,7 +142,7 @@ export function RouteSection({
       </div>
 
       {wo.assets.length === 0 ? (
-        <p className="mt-3 text-sm text-slate-500">
+        <p className="mt-3 text-sm text-slate-400">
           No assets attached. Tap <em>Add assets</em> to build the route.
         </p>
       ) : visibleAssets.length === 0 ? (
@@ -234,17 +235,22 @@ function RouteRow({
         <button
           type="button"
           onClick={() => onToggle(!checked)}
-          aria-label={checked ? "Mark not done" : "Mark done"}
-          className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded ${
-            checked ? "bg-emerald-500 text-white" : "border border-slate-600 hover:border-slate-400"
+          aria-pressed={checked}
+          aria-label={
+            checked ? `Mark ${asset.asset_uid} not done` : `Mark ${asset.asset_uid} done`
+          }
+          className={`inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded border transition-colors ${
+            checked
+              ? "border-emerald-500 bg-emerald-500 text-slate-950 font-semibold"
+              : "border-slate-600 bg-slate-900 text-slate-300 hover:border-slate-400"
           }`}
         >
-          {checked ? "✓" : ""}
+          <span aria-hidden="true">{checked ? "✓" : ""}</span>
         </button>
         <div className="flex-1 min-w-0">
           <div className="flex items-baseline justify-between gap-2">
             <p className="text-sm">
-              <span className="text-slate-500 mr-2">{asset.sequence ?? "—"}.</span>
+              <span className="text-slate-400 mr-2">{asset.sequence ?? "—"}.</span>
               <Link
                 to={`/${slug}/assets/${asset.asset_uid}`}
                 className="font-mono text-slate-100 hover:text-cyan-100 hover:underline"
@@ -275,14 +281,14 @@ function RouteRow({
               <button
                 type="button"
                 onClick={onRemove}
-                className="text-slate-500 hover:text-red-300"
+                className="text-slate-400 hover:text-rose-300"
               >
                 Remove
               </button>
             </div>
           </div>
           {asset.address_cached && (
-            <p className="mt-0.5 text-xs text-slate-500">{asset.address_cached}</p>
+            <p className="mt-0.5 text-xs text-slate-400">{asset.address_cached}</p>
           )}
           {/* Rendered narrative for this stop — what the operator's
               observations would look like as a comment. Auto-collapses
@@ -348,10 +354,17 @@ function ObservationsPanel({
   // expand of the panel.
   const isFirst = useRef(true);
   const timer = useRef<number | null>(null);
+  const fadeTimer = useRef<number | null>(null);
   // Stable JSON snapshot for shallow equality check across renders. We
   // serialize anyway when sending to the API, so the cost is identical.
   const draftKey = JSON.stringify(draft);
   const initialKey = JSON.stringify(initial);
+
+  useEffect(() => {
+    return () => {
+      if (fadeTimer.current !== null) window.clearTimeout(fadeTimer.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (isFirst.current) {
@@ -366,7 +379,8 @@ function ObservationsPanel({
       setStatus("saved");
       // Fade the "Saved" pill back to idle after a beat so it doesn't
       // stick around forever — feedback, not chrome.
-      window.setTimeout(() => setStatus("idle"), 1500);
+      if (fadeTimer.current !== null) window.clearTimeout(fadeTimer.current);
+      fadeTimer.current = window.setTimeout(() => setStatus("idle"), 1500);
     }, 800);
     return () => {
       if (timer.current !== null) window.clearTimeout(timer.current);
@@ -384,13 +398,9 @@ function ObservationsPanel({
         <span className="flex items-center gap-2">
           {status === "pending" && <span className="text-slate-400">Saving…</span>}
           {status === "saved" && <span className="text-emerald-300">Saved</span>}
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded border border-slate-700 px-3 py-1 text-slate-300 hover:border-slate-600"
-          >
+          <Button variant="ghost" size="sm" onClick={onClose}>
             Done
-          </button>
+          </Button>
         </span>
       </div>
       <TaskFormRenderer task={task} value={draft} onChange={setDraft} />
@@ -411,25 +421,18 @@ function FreeTextNote({
   return (
     <div className="mt-2 flex gap-2">
       <input
+        aria-label="Per-stop note"
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder="Per-stop note"
         className="flex-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-sm text-slate-100"
       />
-      <button
-        type="button"
-        onClick={onCancel}
-        className="rounded border border-slate-700 px-3 py-1 text-xs text-slate-300 hover:border-slate-600"
-      >
+      <Button variant="ghost" size="sm" onClick={onCancel}>
         Cancel
-      </button>
-      <button
-        type="button"
-        onClick={() => onSave(text)}
-        className="rounded bg-signal/20 px-3 py-1 text-xs text-white hover:bg-signal/30"
-      >
+      </Button>
+      <Button size="sm" onClick={() => onSave(text)}>
         Save
-      </button>
+      </Button>
     </div>
   );
 }
@@ -467,53 +470,47 @@ function AssetPicker({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/70 p-4 sm:items-center"
-      onClick={onClose}
+    <Modal
+      open
+      onClose={onClose}
+      title="Add assets to this WO"
+      maxWidthClass="max-w-2xl"
+      dismissible={!isPending}
     >
-      <div
-        className="flex max-h-[80vh] w-full max-w-2xl flex-col rounded-lg border border-slate-700 bg-slate-900 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="border-b border-slate-800 px-4 py-3">
-          <div className="flex items-center justify-between gap-3">
-            <h3 className="text-sm font-medium text-slate-100">Add assets to this WO</h3>
-            <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-200">
-              ✕
-            </button>
-          </div>
-          <div className="mt-2 flex gap-2">
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Search by UID, material…"
-              className="flex-1 rounded border border-slate-700 bg-slate-950/60 px-3 py-1.5 text-sm text-slate-100"
-              autoFocus
-            />
-            <select
-              value={classCode}
-              onChange={(e) => setClassCode(e.target.value)}
-              className="rounded border border-slate-700 bg-slate-950/60 px-2 py-1.5 text-sm text-slate-100"
-            >
-              <option value="">Any class</option>
-              <option value="WAT_HYD">WAT_HYD</option>
-              <option value="WAT_VLV">WAT_VLV</option>
-              <option value="WAT_MAIN">WAT_MAIN</option>
-              <option value="WAT_SVC">WAT_SVC</option>
-              <option value="SAN_MAIN">SAN_MAIN</option>
-              <option value="SAN_MH">SAN_MH</option>
-              <option value="SAN_LFT">SAN_LFT</option>
-              <option value="STM_CB">STM_CB</option>
-              <option value="STM_MH">STM_MH</option>
-              <option value="STM_DTCH">STM_DTCH</option>
-            </select>
-          </div>
+      <div className="flex max-h-[65vh] flex-col gap-3">
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input
+            aria-label="Search assets by UID or material"
+            data-autofocus
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search by UID, material…"
+            className="flex-1 rounded border border-slate-700 bg-slate-950/60 px-3 py-1.5 text-sm text-slate-100"
+          />
+          <select
+            aria-label="Filter by asset class"
+            value={classCode}
+            onChange={(e) => setClassCode(e.target.value)}
+            className="rounded border border-slate-700 bg-slate-950/60 px-2 py-1.5 text-sm text-slate-100"
+          >
+            <option value="">Any class</option>
+            <option value="WAT_HYD">WAT_HYD</option>
+            <option value="WAT_VLV">WAT_VLV</option>
+            <option value="WAT_MAIN">WAT_MAIN</option>
+            <option value="WAT_SVC">WAT_SVC</option>
+            <option value="SAN_MAIN">SAN_MAIN</option>
+            <option value="SAN_MH">SAN_MH</option>
+            <option value="SAN_LFT">SAN_LFT</option>
+            <option value="STM_CB">STM_CB</option>
+            <option value="STM_MH">STM_MH</option>
+            <option value="STM_DTCH">STM_DTCH</option>
+          </select>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-4 py-2">
-          {assetsQuery.isLoading && <p className="text-sm text-slate-500">Loading…</p>}
+        <div className="flex-1 overflow-y-auto py-1">
+          {assetsQuery.isLoading && <p className="text-sm text-slate-400">Loading…</p>}
           {assetsQuery.data?.items.length === 0 && (
-            <p className="text-sm text-slate-500">No matches.</p>
+            <p className="text-sm text-slate-400">No matches.</p>
           )}
           <ul className="space-y-1">
             {(assetsQuery.data?.items ?? []).map((a) => {
@@ -523,11 +520,12 @@ function AssetPicker({
                 <li key={a.asset_uid}>
                   <button
                     type="button"
+                    aria-pressed={isPicked}
                     onClick={() => !already && togglePick(a.asset_uid)}
                     disabled={already}
                     className={`flex w-full items-baseline justify-between gap-3 rounded-md border px-3 py-2 text-left ${
                       already
-                        ? "border-slate-800 bg-slate-900/40 text-slate-500"
+                        ? "border-slate-800 bg-slate-900/40 text-slate-400"
                         : isPicked
                           ? "border-signal/40 bg-signal/15 text-slate-100"
                           : "border-slate-800 bg-slate-950/60 text-slate-200 hover:border-slate-700"
@@ -548,27 +546,21 @@ function AssetPicker({
           </ul>
         </div>
 
-        <div className="border-t border-slate-800 px-4 py-3 flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-3 border-t border-dashed border-slate-800 pt-3">
           <p className="text-xs text-slate-400">{picked.size} selected</p>
           <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded border border-slate-700 px-3 py-1.5 text-sm text-slate-200 hover:border-slate-600"
-            >
+            <Button variant="ghost" onClick={onClose}>
               Cancel
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               disabled={picked.size === 0 || isPending}
               onClick={() => onAdd(Array.from(picked))}
-              className="rounded bg-signal/20 px-3 py-1.5 text-sm text-white hover:bg-signal/30 disabled:opacity-50"
             >
               {isPending ? "Adding…" : `Add ${picked.size}`}
-            </button>
+            </Button>
           </div>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

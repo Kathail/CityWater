@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from geoalchemy2 import WKBElement
-from sqlalchemy import func, select
+from geoalchemy2 import Geography, WKBElement
+from sqlalchemy import cast, func, select
 
 from app.extensions import db
 from app.models import ServiceRequest
@@ -37,9 +37,10 @@ def find_duplicates(
     since = reported_at - timedelta(days=window_days)
     until = reported_at + timedelta(days=window_days)
 
-    # Cast both points to geography so ST_Distance / ST_DWithin work in metres.
-    geog_self = func.ST_GeogFromWKB(func.ST_AsBinary(ServiceRequest.location))
-    geog_other = func.ST_GeogFromWKB(func.ST_AsBinary(location))
+    # Cast both points to Geography so ST_Distance / ST_DWithin work in metres
+    # while allowing PostGIS to use the GIST spatial index on location.
+    geog_self = cast(ServiceRequest.location, Geography)
+    geog_other = cast(location, Geography)
     distance = func.ST_Distance(geog_self, geog_other)
 
     stmt = (

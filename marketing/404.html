@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en-CA">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Page not found — CityWater</title>
+    <meta
+      name="description"
+      content="The page you requested could not be found on citywater.ca."
+    />
+    <meta name="robots" content="noindex" />
+
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT,WONK@0,9..144,400..700,0..100,0..1;1,9..144,400..700,0..100,0..1&family=Public+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./dist/output.css" />
+  </head>
+
+  <body class="flex min-h-screen flex-col">
+    <a href="#main" class="skip-link">Skip to content</a>
+
+    <header class="border-b border-[var(--color-rule)]">
+      <div class="mx-auto flex max-w-6xl items-center justify-between px-6 py-5 md:px-10">
+        <a href="/" class="flex items-center gap-2">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 64 64"
+            width="28"
+            height="28"
+            aria-hidden="true"
+          >
+            <rect width="64" height="64" rx="12" fill="#0f172a" />
+            <path
+              d="M32 14c-7 9-12 15-12 22a12 12 0 0 0 24 0c0-7-5-13-12-22z"
+              fill="#38bdf8"
+            />
+          </svg>
+          <span class="font-display text-2xl font-semibold tracking-tight">CityWater</span>
+          <span class="section-num">CA</span>
+        </a>
+        <nav aria-label="Primary" class="flex items-center gap-4 md:gap-7">
+          <a
+            href="/#what"
+            class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
+            >What's in the box</a
+          >
+          <a
+            href="/#setup"
+            class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
+            >Setup</a
+          >
+          <a
+            href="/#who"
+            class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
+            >Who it's for</a
+          >
+          <a
+            href="https://app.citywater.ca/login"
+            class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
+            >Sign in</a
+          >
+          <a href="https://app.citywater.ca/try-demo" class="btn-primary text-sm"
+            >Try the demo
+            <span class="arrow" aria-hidden="true">→</span></a
+          >
+          <details class="mobile-menu relative md:hidden">
+            <summary
+              aria-label="Open navigation menu"
+              class="cursor-pointer rounded-sm border border-[var(--color-rule-strong)] px-3 py-2 font-mono text-xs uppercase tracking-wider text-[var(--color-ink)]"
+            >
+              Menu
+            </summary>
+            <div
+              class="absolute right-0 top-full z-20 mt-2 w-52 border border-[var(--color-rule-strong)] bg-[var(--color-paper)] py-2"
+            >
+              <a
+                href="/#what"
+                class="block px-4 py-2 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                >What's in the box</a
+              >
+              <a
+                href="/#setup"
+                class="block px-4 py-2 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                >Setup</a
+              >
+              <a
+                href="/#who"
+                class="block px-4 py-2 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                >Who it's for</a
+              >
+              <hr class="rule-dotted my-1" />
+              <a
+                href="https://app.citywater.ca/login"
+                class="block px-4 py-2 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-2)]"
+                >Sign in</a
+              >
+            </div>
+          </details>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main" class="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-6 py-24 md:px-10">
+      <p class="section-num">§ 404 / Not found</p>
+      <h1
+        class="font-display mt-3 text-4xl font-medium leading-tight tracking-tight md:text-6xl"
+      >
+        That page isn't on the map.
+      </h1>
+      <p class="mt-6 max-w-xl text-lg leading-relaxed text-[var(--color-ink-soft)]">
+        The address you followed doesn't match a page on citywater.ca. If you were looking for
+        the operations application, sign in at
+        <a
+          href="https://app.citywater.ca/login"
+          class="underline decoration-[var(--color-ochre)] decoration-2 underline-offset-2"
+          >app.citywater.ca</a
+        >.
+      </p>
+      <div class="mt-10 flex flex-wrap items-center gap-x-6 gap-y-3">
+        <a href="/" class="btn-primary">Back to citywater.ca <span class="arrow" aria-hidden="true">→</span></a>
+        <a href="https://app.citywater.ca/try-demo" class="btn-secondary text-sm">Try the demo</a>
+      </div>
+    </main>
+
+    <footer class="border-t border-[var(--color-rule)]">
+      <div class="mx-auto max-w-6xl px-6 py-8 text-sm text-[var(--color-ink-faint)] md:px-10">
+        <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div class="flex items-center gap-4">
+            <a
+              href="/"
+              class="font-display text-base font-semibold text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]"
+              >CityWater</a
+            >
+            <span class="section-num">beta</span>
+          </div>
+          <nav aria-label="Footer" class="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <a href="/privacy" class="hover:text-[var(--color-ink)]">Privacy</a>
+            <a href="/terms" class="hover:text-[var(--color-ink)]">Terms</a>
+            <a href="https://app.citywater.ca/try-demo" class="hover:text-[var(--color-ink)]"
+              >Try the demo</a
+            >
+            <a href="https://app.citywater.ca/login" class="hover:text-[var(--color-ink)]"
+              >Sign in</a
+            >
+            <a href="mailto:contact@citywater.ca" class="hover:text-[var(--color-ink)]"
+              >contact@citywater.ca</a
+            >
+          </nav>
+        </div>
+        <p class="mt-6 border-t border-[var(--color-rule)] pt-4 text-xs">
+          © 2026 CityWater
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

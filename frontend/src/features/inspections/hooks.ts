@@ -30,6 +30,8 @@ export function useUpdateInspection(n: string) {
     mutationFn: (patch: Parameters<typeof updateInspection>[1]) => updateInspection(n, patch),
     onSuccess: (next) => {
       queryClient.setQueryData(["inspection", n], next);
+      queryClient.invalidateQueries({ queryKey: ["inspections"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 }

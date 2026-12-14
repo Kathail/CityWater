@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Settings.secret_key falls back to this in dev/test, but is rejected at
@@ -70,28 +70,41 @@ class Settings(BaseSettings):
     email_from: str = Field(default="CityWater <noreply@citywater.local>")
     public_base_url: str = Field(default="")
 
-    # Object storage for attachments. CLAUDE.md: "Config via pydantic-settings
+    # Object storage for attachments. AGENTS.md: "Config via pydantic-settings
     # reading from env. No hardcoded values." Plumb the values that
     # services/storage.py used to read straight from os.environ here.
     s3_endpoint: str = Field(default="")
     s3_region: str = Field(default="us-east-1")
     s3_bucket: str = Field(default="citywater-attachments")
-    s3_access_key: str = Field(default="")
-    s3_secret_key: str = Field(default="")
+    s3_access_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("s3_access_key", "s3_access_key_id"),
+    )
+    s3_secret_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("s3_secret_key", "s3_secret_access_key"),
+    )
     s3_force_path_style: bool = Field(default=True)
     s3_presign_expiry_seconds: int = Field(default=600)
 
+    # Reverse-proxy trust boundary and geocoder endpoint.
+    trusted_proxy_hops: int = Field(default=1, ge=0, le=5)
+    nominatim_url: str = Field(default="")
+
     @model_validator(mode="after")
     def _reject_dev_secret_in_prod(self) -> Settings:
-        """Hard-fail when the dev SECRET_KEY ships outside development.
+        """Hard-fail when SECRET_KEY is missing, weak, or the dev default
+        outside development/test.
 
         Without this, an operator who forgets to set SECRET_KEY in Railway
-        would silently boot with a known-public secret and every session
-        cookie in production would be forgeable.
+        would silently boot with a known-public or weak secret and session
+        cookies would be forgeable.
         """
-        if self.environment not in {"development", "test"} and self.secret_key == DEV_SECRET_KEY:
+        if self.environment not in {"development", "test"} and (
+            self.secret_key == DEV_SECRET_KEY or len(self.secret_key) < 32
+        ):
             raise ValueError(
-                f"SECRET_KEY must be set in environment={self.environment!r} "
-                "(currently using the public dev default — sessions would be forgeable)"
+                f"SECRET_KEY must be at least 32 characters and not the dev default "
+                f"in environment={self.environment!r}"
             )
         return self

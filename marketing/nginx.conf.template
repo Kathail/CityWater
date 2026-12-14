@@ -4,6 +4,7 @@ server {
     # subdomain plus the citywater.ca custom domain).
     listen ${PORT};
     server_name _;
+    server_tokens off;
     root /usr/share/nginx/html;
     index index.html;
 
@@ -11,22 +12,26 @@ server {
     access_log /dev/stdout;
     error_log /dev/stderr warn;
 
-    # Security headers for the brochure. Marketing renders only one
-    # tiny inline script per page (footer-year auto-update); a CSP that
-    # allows 'unsafe-inline' for scripts is fine for a no-fetch brochure.
-    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-    add_header X-Frame-Options "DENY" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-    add_header Permissions-Policy "geolocation=(), camera=(), microphone=(), payment=(), usb=(), interest-cohort=()" always;
+    # Branded 404 page instead of stock nginx error HTML.
+    error_page 404 /404.html;
 
-    # Tailwind output is content-stable across deploys; cache hard.
-    # Bust by changing the filename when you ever switch to hashed
-    # assets (e.g. output.[hash].css).
+    # Security headers are included per location from
+    # /etc/nginx/snippets/security-headers.conf (baked in Dockerfile)
+    # so `add_header Cache-Control ...` in any location never silently
+    # drops inherited security headers.
+
+    # Unhashed Tailwind stylesheet — short TTL + revalidation so deploys
+    # propagate promptly instead of pinning stale CSS for 1 year.
     location = /output.css {
         try_files $uri =404;
-        expires 1y;
-        add_header Cache-Control "public, immutable";
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "public, max-age=300, must-revalidate" always;
+    }
+
+    location = /404.html {
+        internal;
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
     }
 
     # Brochure pages are real files; unknown paths get a proper 404
@@ -36,6 +41,7 @@ server {
     # resolve; the <link rel="canonical"> in each page tells search
     # engines which to index.
     location / {
+        include /etc/nginx/snippets/security-headers.conf;
         try_files $uri $uri.html $uri/ =404;
     }
 }

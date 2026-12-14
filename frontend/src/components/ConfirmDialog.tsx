@@ -1,8 +1,8 @@
-import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { ReactNode } from "react";
 import { Alert } from "./Alert";
 import { Button, type ButtonVariant } from "./Button";
+import { Modal } from "./Modal";
 
 /**
  * Modal confirmation dialog. Replaces the native `window.confirm()`,
@@ -13,9 +13,9 @@ import { Button, type ButtonVariant } from "./Button";
  * triggered from anywhere in the tree (including inside a `<tr>`)
  * without producing invalid HTML or breaking stacking contexts.
  *
- * Open the dialog conditionally from the parent (`{open && <ConfirmDialog…/>}`)
- * — the component handles backdrop click + Escape to cancel and
- * autofocuses the cancel button by default (safer of the two actions).
+ * Wraps `<Modal role="alertdialog">` for focus trap, Escape handling,
+ * focus restoration, and consistent dark console styling. Autofocuses
+ * the cancel button by default (safer of the two actions).
  */
 
 interface Props {
@@ -44,35 +44,20 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: Props) {
-  const cancelRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    cancelRef.current?.focus();
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !busy) onCancel();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onCancel, busy]);
-
   const dialog = (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="confirm-dialog-title"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !busy) onCancel();
-      }}
+    <Modal
+      open
+      onClose={onCancel}
+      title={title}
+      role="alertdialog"
+      maxWidthClass="max-w-md"
+      dismissible={!busy}
     >
-      <div className="w-full max-w-md space-y-4 rounded-lg border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-        <h3 id="confirm-dialog-title" className="text-lg font-semibold text-slate-100">
-          {title}
-        </h3>
+      <div className="space-y-4">
         <div className="text-sm text-slate-300">{message}</div>
         {errorMessage && <Alert>{errorMessage}</Alert>}
         <div className="flex justify-end gap-2 pt-2">
-          <Button ref={cancelRef} variant="ghost" onClick={onCancel} disabled={busy}>
+          <Button data-autofocus variant="ghost" onClick={onCancel} disabled={busy}>
             {cancelLabel}
           </Button>
           <Button variant={confirmVariant} onClick={onConfirm} disabled={busy}>
@@ -80,7 +65,7 @@ export function ConfirmDialog({
           </Button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 
   return createPortal(dialog, document.body);

@@ -10,7 +10,9 @@ dockerfilePath = "Dockerfile"
 [deploy]
 # nginx already binds to ${PORT} via the entrypoint envsubst, so no
 # explicit start command is needed — Docker CMD handles it.
-healthcheckPath = "/healthz"
+# Probe /_health (static nginx liveness) rather than /healthz (proxied to
+# backend) so a backend outage does not take the offline-capable PWA offline.
+healthcheckPath = "/_health"
 healthcheckTimeout = 10
 restartPolicyType = "ON_FAILURE"
 restartPolicyMaxRetries = 5

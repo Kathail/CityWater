@@ -1,4 +1,4 @@
-import { ApiError } from "./apiClient";
+import { ApiError, OfflineQueuedError } from "./apiClient";
 
 /**
  * Convert a backend error to user-facing copy. The API surfaces
@@ -25,6 +25,9 @@ const MESSAGES: Record<string, string> = {
 const GENERIC = "Something went wrong. Try again — if it keeps happening, contact support.";
 
 export function translateApiError(err: unknown): string {
+  if (err instanceof OfflineQueuedError) {
+    return err.message;
+  }
   if (err instanceof ApiError) {
     if (err.code && MESSAGES[err.code]) return MESSAGES[err.code];
     // Surface the API's prose message when present and non-empty —

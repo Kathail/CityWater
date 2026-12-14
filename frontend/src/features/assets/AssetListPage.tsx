@@ -6,10 +6,11 @@ import { PageHeader } from "../../components/PageHeader";
 import { ConditionBadge } from "../../components/ConditionBadge";
 import { Dash } from "../../components/Dash";
 import { RowActions } from "../../components/RowActions";
-import { EmptyState } from "../../components/States";
+import { EmptyState, ErrorState } from "../../components/States";
 import { StatusPill, type PillTone } from "../../components/StatusPill";
 import { SummaryBar } from "../../components/SummaryBar";
 import { formatDate } from "../../lib/format";
+import { translateApiError } from "../../lib/translateApiError";
 import { ExportButton } from "./ExportButton";
 import { ImportDialog } from "./ImportDialog";
 import { useAssetClasses, useAssets } from "./hooks";
@@ -198,7 +199,14 @@ export function AssetListPage() {
         </label>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900">
+      {assetsQuery.isError && (
+        <ErrorState
+          message={translateApiError(assetsQuery.error)}
+          retry={() => assetsQuery.refetch()}
+        />
+      )}
+
+      <div className="overflow-x-auto rounded-md border border-slate-800 bg-slate-900">
         <table className="w-full text-sm">
           <thead className="bg-slate-800/50 text-slate-300">
             <tr>
@@ -224,7 +232,9 @@ export function AssetListPage() {
                   </SortHeader>
                 </>
               )}
-              <th className="px-3 py-2 text-right">{/* actions */}</th>
+              <th scope="col" className="px-3 py-2 text-right">
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -278,7 +288,7 @@ export function AssetListPage() {
                     <p className="text-slate-100">
                       {classNameByCode.get(a.class_code) ?? a.class_code}
                     </p>
-                    <p className="font-mono text-[10px] text-slate-500">{a.class_code}</p>
+                    <p className="font-mono text-[11px] text-slate-400">{a.class_code}</p>
                   </div>
                 </td>
                 <td className="px-3 py-2">
@@ -373,17 +383,20 @@ function SortHeader({
 }) {
   const active = sort.key === k;
   return (
-    <th className="px-3 py-2 text-left">
+    <th
+      scope="col"
+      aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
+      className="px-3 py-2 text-left"
+    >
       <button
         type="button"
         onClick={() => onToggle(k)}
         className={`inline-flex items-center gap-1 transition-colors ${
           active ? "text-slate-100" : "text-slate-300 hover:text-slate-100"
         }`}
-        aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
       >
         {children}
-        <span className="text-[10px] text-slate-500" aria-hidden="true">
+        <span className="text-[10px] text-slate-400" aria-hidden="true">
           {active ? (sort.dir === "asc" ? "▲" : "▼") : "▾"}
         </span>
       </button>

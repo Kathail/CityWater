@@ -1,5 +1,14 @@
 # pg_tileserv config — https://github.com/CrunchyData/pg_tileserv
-# S0: server runs but no layers exist yet. Layer publication arrives in S3 (asset map).
+#
+# WARNING — LOCAL DEVELOPMENT ONLY:
+# pg_tileserv does NOT enforce application authentication or tenant isolation.
+# Never deploy pg_tileserv in staging or production; production serves vector
+# tiles exclusively via authenticated, tenant-scoped `/api/v1/tiles/...` routes
+# in the Flask backend.
+#
+# HttpHost is "0.0.0.0" strictly inside the Docker container so Docker's
+# loopback-only port mapping (`127.0.0.1:7800:7800` in infra/docker-compose.yml)
+# can forward local traffic from the host. Never bind port 7800 publicly.
 
 HttpHost = "0.0.0.0"
 HttpPort = 7800
@@ -7,4 +16,8 @@ DefaultMinZoom = 0
 DefaultMaxZoom = 22
 DefaultBuffer = 256
 DefaultResolution = 4096
-CORSOrigins = ["*"]
+CORSOrigins = ["http://localhost:5173"]
+
+# Do not expose raw PostGIS tables — publish only the MVT tile function.
+TableIncludes = []
+FunctionIncludes = ["public.assets_mvt"]

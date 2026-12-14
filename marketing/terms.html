@@ -11,13 +11,37 @@
     <link rel="canonical" href="https://citywater.ca/terms" />
     <meta name="robots" content="index,follow" />
 
-    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <link rel="apple-touch-icon" href="./favicon.svg" />
+    <!-- Open Graph / social -->
+    <meta property="og:title" content="Terms of service — CityWater" />
+    <meta
+      property="og:description"
+      content="The terms that govern your use of CityWater."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://citywater.ca/terms" />
+    <meta property="og:site_name" content="CityWater" />
+    <meta property="og:locale" content="en_CA" />
+    <meta property="og:image" content="https://citywater.ca/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="CityWater — public-works software for small water utilities" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Terms of service — CityWater" />
+    <meta
+      name="twitter:description"
+      content="The terms that govern your use of CityWater."
+    />
+    <meta name="twitter:image" content="https://citywater.ca/og-image.png" />
+
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT,WONK@9..144,400;9..144,500;9..144,600;9..144,700&family=Public+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT,WONK@0,9..144,400..700,0..100,0..1;1,9..144,400..700,0..100,0..1&family=Public+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="./dist/output.css" />
@@ -45,7 +69,7 @@
           <span class="font-display text-2xl font-semibold tracking-tight">CityWater</span>
           <span class="section-num">CA</span>
         </a>
-        <nav aria-label="Primary" class="flex items-center gap-6 md:gap-8">
+        <nav aria-label="Primary" class="flex items-center gap-4 md:gap-7">
           <a
             href="/#what"
             class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
@@ -61,10 +85,48 @@
             class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
             >Who it's for</a
           >
+          <a
+            href="https://app.citywater.ca/login"
+            class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
+            >Sign in</a
+          >
           <a href="https://app.citywater.ca/try-demo" class="btn-primary text-sm"
             >Try the demo
             <span class="arrow" aria-hidden="true">→</span></a
           >
+          <details class="mobile-menu relative md:hidden">
+            <summary
+              aria-label="Open navigation menu"
+              class="cursor-pointer rounded-sm border border-[var(--color-rule-strong)] px-3 py-2 font-mono text-xs uppercase tracking-wider text-[var(--color-ink)]"
+            >
+              Menu
+            </summary>
+            <div
+              class="absolute right-0 top-full z-20 mt-2 w-52 border border-[var(--color-rule-strong)] bg-[var(--color-paper)] py-2"
+            >
+              <a
+                href="/#what"
+                class="block px-4 py-2 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                >What's in the box</a
+              >
+              <a
+                href="/#setup"
+                class="block px-4 py-2 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                >Setup</a
+              >
+              <a
+                href="/#who"
+                class="block px-4 py-2 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                >Who it's for</a
+              >
+              <hr class="rule-dotted my-1" />
+              <a
+                href="https://app.citywater.ca/login"
+                class="block px-4 py-2 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-2)]"
+                >Sign in</a
+              >
+            </div>
+          </details>
         </nav>
       </div>
     </header>
@@ -368,12 +430,9 @@
           </nav>
         </div>
         <p class="mt-6 border-t border-[var(--color-rule)] pt-4 text-xs">
-          © <span id="footer-year">2026</span> CityWater
+          © 2026 CityWater
         </p>
       </div>
     </footer>
-    <script>
-      document.getElementById("footer-year").textContent = new Date().getFullYear();
-    </script>
   </body>
 </html>

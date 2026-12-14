@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from app.api import validate_request as _validate
 from app.errors import ConflictError, NotFoundError, ValidationError
 from app.extensions import db
-from app.models import Asset, Schedule
+from app.models import Asset, Crew, Schedule, User, WoTemplate
 from app.schemas.schedule import (
     ScheduleCreate,
     ScheduleListResponse,
@@ -35,11 +35,44 @@ def _resolve_asset(uid: str | None) -> int | None:
     return asset.id
 
 
-def _payload(s: Schedule) -> dict[str, Any]:
+def _validate_spec_refs(spec: dict[str, Any]) -> None:
+    """Ensure any foreign-key IDs embedded in `spec` belong to the caller's tenant."""
+    if not spec:
+        return
+    checks: list[tuple[str, type[Any], str]] = [
+        ("template_id", WoTemplate, "unknown_template"),
+        ("assigned_to", User, "unknown_user"),
+        ("crew_id", Crew, "unknown_crew"),
+        ("performed_by", User, "unknown_user"),
+    ]
+    for key, model, code in checks:
+        raw = spec.get(key)
+        if raw is None:
+            continue
+        if isinstance(raw, bool):
+            raise ValidationError(f"{key} must be an integer id", code=code)
+        try:
+            row_id = int(raw)
+        except (TypeError, ValueError) as e:
+            raise ValidationError(f"{key} must be an integer id", code=code) from e
+        exists = db.session.scalar(
+            select(model.id).where(
+                model.id == row_id,
+                model.tenant_id == current_user.tenant_id,
+            )
+        )
+        if exists is None:
+            raise ValidationError(f"{key} {row_id} not found", code=code)
+
+
+def _payload(s: Schedule, *, asset_uid_map: dict[int, str] | None = None) -> dict[str, Any]:
     asset_uid = None
     if s.asset_id:
-        a = db.session.get(Asset, s.asset_id)
-        asset_uid = a.asset_uid if a else None
+        if asset_uid_map is not None:
+            asset_uid = asset_uid_map.get(s.asset_id)
+        else:
+            a = db.session.get(Asset, s.asset_id)
+            asset_uid = a.asset_uid if a else None
     return {
         "id": s.id,
         "name": s.name,
@@ -61,9 +94,23 @@ def _payload(s: Schedule) -> dict[str, Any]:
 @schedules_bp.get("")
 @login_required
 def list_schedules():
-    rows = db.session.scalars(select(Schedule).order_by(Schedule.next_run_at.asc().nulls_last(), Schedule.name)).all()
+    rows = db.session.scalars(
+        select(Schedule).order_by(Schedule.next_run_at.asc().nulls_last(), Schedule.name)
+    ).all()
+    asset_ids = {r.asset_id for r in rows if r.asset_id is not None}
+    asset_uid_map: dict[int, str] = {}
+    if asset_ids:
+        for aid, auid in db.session.execute(
+            select(Asset.id, Asset.asset_uid).where(Asset.id.in_(asset_ids))
+        ).all():
+            asset_uid_map[aid] = auid
     return jsonify(
-        ScheduleListResponse(items=[ScheduleRead.model_validate(_payload(r)) for r in rows]).model_dump(mode="json")
+        ScheduleListResponse(
+            items=[
+                ScheduleRead.model_validate(_payload(r, asset_uid_map=asset_uid_map))
+                for r in rows
+            ]
+        ).model_dump(mode="json")
     )
 
 
@@ -73,6 +120,7 @@ def list_schedules():
 def create_schedule():
     data = _validate(ScheduleCreate, request.get_json(silent=True) or {})
     parse_rrule(data.rrule)  # validates
+    _validate_spec_refs(data.spec)
 
     asset_id = _resolve_asset(data.asset_uid)
 
@@ -152,6 +200,7 @@ def update_schedule(schedule_id: int):
             _validate_inspection_spec_kind(s.kind, data.spec)
         except ValueError as e:
             raise ValidationError(str(e), code="bad_spec_kind") from e
+        _validate_spec_refs(data.spec)
         s.spec = data.spec
     if data.next_run_at is not None:
         s.next_run_at = data.next_run_at
@@ -160,7 +209,14 @@ def update_schedule(schedule_id: int):
     if data.asset_uid is not None:
         s.asset_id = _resolve_asset(data.asset_uid)
 
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError as e:
+        db.session.rollback()
+        raise ConflictError(
+            "a schedule with that name already exists",
+            code="name_taken",
+        ) from e
     db.session.refresh(s)
     return jsonify(_payload(s))
 
@@ -189,9 +245,9 @@ def delete_schedule(schedule_id: int):
 @login_required
 @require_roles("admin", "supervisor")
 def tick_endpoint():
-    """Manual fire of the cron tick — useful for testing schedules without
-    waiting for the systemd timer."""
-    summary = tick(datetime.now(UTC))
+    """Manual fire of the cron tick for the caller's tenant — useful for
+    testing schedules without waiting for the systemd timer."""
+    summary = tick(datetime.now(UTC), tenant_id=current_user.tenant_id)
     emit_event(
         action="schedule_tick",
         entity_type="Schedule",

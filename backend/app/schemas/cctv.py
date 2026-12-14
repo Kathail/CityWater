@@ -3,7 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class CctvObservation(BaseModel):
@@ -40,6 +40,15 @@ class CctvData(BaseModel):
     ratings: CctvRatings | None = None
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("media_url")
+    @classmethod
+    def _validate_media_url(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return value
+        if not (value.startswith("http://") or value.startswith("https://")):
+            raise ValueError("media_url must start with http:// or https://")
+        return value
 
 
 class PacpCodeRead(BaseModel):

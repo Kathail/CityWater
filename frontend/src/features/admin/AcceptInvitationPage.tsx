@@ -1,7 +1,9 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ApiError } from "../../lib/apiClient";
+import { Alert } from "../../components/Alert";
+import { Button } from "../../components/Button";
+import { translateApiError } from "../../lib/translateApiError";
 import { acceptInvitation } from "./api";
 
 export function AcceptInvitationPage() {
@@ -25,41 +27,45 @@ export function AcceptInvitationPage() {
     onSuccess: (resp) => {
       setAccepted({ tenant_slug: resp.tenant_slug, email: resp.email });
     },
-    onError: (e) => setErrorMessage(e instanceof ApiError ? e.message : String(e)),
+    onError: (e) => setErrorMessage(translateApiError(e)),
   });
 
   if (!token) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-slate-300">
-        <div className="surface max-w-md p-6 text-center">
+      <main className="min-h-screen flex items-center justify-center bg-slate-950 p-4 text-slate-300">
+        <div className="surface max-w-md w-full p-6 text-center">
           <p>Missing invitation token.</p>
           <Link to="/login" className="mt-2 inline-block text-sm text-signal hover:underline">
             ← Back to login
           </Link>
         </div>
-      </div>
+      </main>
     );
   }
 
   if (accepted) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950">
-        <div className="rounded-lg border border-signal/30 bg-signal/5 p-6 text-center max-w-md w-full">
+      <main className="min-h-screen flex items-center justify-center bg-slate-950 p-4">
+        <div className="rounded-md border border-signal/30 bg-signal/5 p-6 text-center max-w-md w-full">
           <h1 className="text-xl font-semibold text-slate-100">You're in.</h1>
           <p className="mt-2 text-sm text-slate-300">
             Your CityWater account ({accepted.email}) is ready.
           </p>
-          <button
+          <Button
+            type="button"
             onClick={() => {
-              if (accepted.tenant_slug) navigate(`/login?slug=${accepted.tenant_slug}`);
-              else navigate("/login");
+              if (accepted.tenant_slug) {
+                navigate(`/login?slug=${encodeURIComponent(accepted.tenant_slug)}`);
+              } else {
+                navigate("/login");
+              }
             }}
-            className="btn-primary mt-4"
+            className="mt-4"
           >
             Continue to login
-          </button>
+          </Button>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -70,8 +76,8 @@ export function AcceptInvitationPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-950 text-slate-100">
-      <div className="surface max-w-md w-full p-6 shadow-2xl shadow-signal/5">
+    <main className="min-h-screen flex items-center justify-center bg-slate-950 p-4 text-slate-100">
+      <div className="surface max-w-md w-full p-6">
         <h1 className="text-xl font-semibold text-slate-100">Accept your invitation</h1>
         <p className="mt-1 text-sm text-slate-400">
           Set your name and a password to finish creating your account.
@@ -99,16 +105,12 @@ export function AcceptInvitationPage() {
             />
             <span className="mt-1 block text-xs text-slate-400">At least 12 characters.</span>
           </label>
-          {errorMessage && (
-            <p className="rounded border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
-              {errorMessage}
-            </p>
-          )}
-          <button type="submit" disabled={mutate.isPending} className="btn-primary w-full">
+          {errorMessage && <Alert>{errorMessage}</Alert>}
+          <Button type="submit" disabled={mutate.isPending} className="w-full">
             {mutate.isPending ? "Creating account…" : "Accept invitation"}
-          </button>
+          </Button>
         </form>
       </div>
-    </div>
+    </main>
   );
 }

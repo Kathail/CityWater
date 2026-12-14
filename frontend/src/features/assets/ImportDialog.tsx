@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
+import { Modal } from "../../components/Modal";
 import { translateApiError } from "../../lib/translateApiError";
 import { importAssets, type ImportResult } from "./api";
 
@@ -34,47 +35,17 @@ export function ImportDialog({ onClose }: Props) {
     upload.mutate();
   }
 
-  // Esc to close (when not in the middle of an upload).
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !upload.isPending) onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, upload.isPending]);
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="import-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !upload.isPending) onClose();
-      }}
+    <Modal
+      open
+      onClose={onClose}
+      title="Import assets"
+      dismissible={!upload.isPending}
     >
-      <form
-        onSubmit={onSubmit}
-        className="w-full max-w-lg rounded-lg bg-slate-900 p-5 shadow-xl space-y-3"
-      >
-        <header className="flex items-start justify-between">
-          <div>
-            <h2 id="import-title" className="text-lg font-semibold text-slate-100">
-              Import assets
-            </h2>
-            <p className="text-xs text-slate-400 mt-1">
-              CSV (Point-only) or GeoJSON FeatureCollection. Max 10 MB.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-200"
-            aria-label="Close"
-          >
-            ✕
-          </button>
-        </header>
+      <form onSubmit={onSubmit} className="space-y-3">
+        <p className="text-xs text-slate-400">
+          CSV (Point-only) or GeoJSON FeatureCollection. Max 10 MB.
+        </p>
 
         <label className="block">
           <span className="text-xs text-slate-300">File</span>
@@ -86,7 +57,7 @@ export function ImportDialog({ onClose }: Props) {
           />
         </label>
 
-        <div className="flex gap-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:gap-4">
           <label className="block flex-1">
             <span className="text-xs text-slate-300">If asset_uid already exists</span>
             <select
@@ -147,6 +118,6 @@ export function ImportDialog({ onClose }: Props) {
           )}
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }

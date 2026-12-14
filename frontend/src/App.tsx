@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserRouter,
@@ -7,36 +7,107 @@ import {
   Route,
   RouterProvider,
 } from "react-router-dom";
+import { Button } from "./components/Button";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { TenantShell } from "./components/TenantShell";
-import { AcceptInvitationPage } from "./features/admin/AcceptInvitationPage";
-import { AdminAssetClassesPage } from "./features/admin/AdminAssetClassesPage";
-import { AdminInvitationsPage } from "./features/admin/AdminInvitationsPage";
-import { AdminLayout } from "./features/admin/AdminLayout";
-import { AdminTenantPage } from "./features/admin/AdminTenantPage";
-import { AdminUsersPage } from "./features/admin/AdminUsersPage";
-import { AssetDetailPage } from "./features/assets/AssetDetailPage";
-import { AssetListPage } from "./features/assets/AssetListPage";
 import { DemoLoginPage } from "./features/auth/DemoLoginPage";
 import { LoginPage } from "./features/auth/LoginPage";
 import { RegisterTenantPage } from "./features/auth/RegisterTenantPage";
 import { RequireAuth } from "./features/auth/RequireAuth";
-import { TenantHomePage } from "./features/auth/TenantHomePage";
-import { InspectionDetailPage } from "./features/inspections/InspectionDetailPage";
-import { InspectionListPage } from "./features/inspections/InspectionListPage";
-import { ReportDetailPage } from "./features/reports/ReportDetailPage";
-import { ReportsPage } from "./features/reports/ReportsPage";
-import { OperatorsPage } from "./features/operators/OperatorsPage";
-import { PlanningPage } from "./features/planning/PlanningPage";
-import { ProfilePage } from "./features/profile/ProfilePage";
-import { SchedulesPage } from "./features/schedules/SchedulesPage";
-import { TaskCatalog } from "./features/tasks/TaskCatalog";
-import { ServiceRequestDetailPage } from "./features/service-requests/ServiceRequestDetailPage";
-import { ServiceRequestListPage } from "./features/service-requests/ServiceRequestListPage";
-import { WorkOrderDetailPage } from "./features/work-orders/WorkOrderDetailPage";
-import { WorkOrderListPage } from "./features/work-orders/WorkOrderListPage";
+import { clearSessionCaches } from "./lib/offline";
 
-// MapLibre is heavy — lazy-load it so the auth pages stay light.
+// Lazy-load feature routes so /login stays light and MapLibre stays isolated
+// in its own chunk.
+const AcceptInvitationPage = lazy(() =>
+  import("./features/admin/AcceptInvitationPage").then((m) => ({
+    default: m.AcceptInvitationPage,
+  })),
+);
+const AdminAssetClassesPage = lazy(() =>
+  import("./features/admin/AdminAssetClassesPage").then((m) => ({
+    default: m.AdminAssetClassesPage,
+  })),
+);
+const AdminInvitationsPage = lazy(() =>
+  import("./features/admin/AdminInvitationsPage").then((m) => ({
+    default: m.AdminInvitationsPage,
+  })),
+);
+const AdminLayout = lazy(() =>
+  import("./features/admin/AdminLayout").then((m) => ({ default: m.AdminLayout })),
+);
+const AdminTaskDefinitionDetailPage = lazy(() =>
+  import("./features/admin/AdminTaskDefinitionDetailPage").then((m) => ({
+    default: m.AdminTaskDefinitionDetailPage,
+  })),
+);
+const AdminTenantPage = lazy(() =>
+  import("./features/admin/AdminTenantPage").then((m) => ({ default: m.AdminTenantPage })),
+);
+const AdminUsersPage = lazy(() =>
+  import("./features/admin/AdminUsersPage").then((m) => ({ default: m.AdminUsersPage })),
+);
+const AssetDetailPage = lazy(() =>
+  import("./features/assets/AssetDetailPage").then((m) => ({ default: m.AssetDetailPage })),
+);
+const AssetListPage = lazy(() =>
+  import("./features/assets/AssetListPage").then((m) => ({ default: m.AssetListPage })),
+);
+const TenantHomePage = lazy(() =>
+  import("./features/auth/TenantHomePage").then((m) => ({ default: m.TenantHomePage })),
+);
+const InspectionDetailPage = lazy(() =>
+  import("./features/inspections/InspectionDetailPage").then((m) => ({
+    default: m.InspectionDetailPage,
+  })),
+);
+const InspectionListPage = lazy(() =>
+  import("./features/inspections/InspectionListPage").then((m) => ({
+    default: m.InspectionListPage,
+  })),
+);
 const MapPage = lazy(() => import("./features/map").then((m) => ({ default: m.MapPage })));
+const OperatorsPage = lazy(() =>
+  import("./features/operators/OperatorsPage").then((m) => ({ default: m.OperatorsPage })),
+);
+const PlanningPage = lazy(() =>
+  import("./features/planning/PlanningPage").then((m) => ({ default: m.PlanningPage })),
+);
+const ProfilePage = lazy(() =>
+  import("./features/profile/ProfilePage").then((m) => ({ default: m.ProfilePage })),
+);
+const ReportDetailPage = lazy(() =>
+  import("./features/reports/ReportDetailPage").then((m) => ({ default: m.ReportDetailPage })),
+);
+const ReportsPage = lazy(() =>
+  import("./features/reports/ReportsPage").then((m) => ({ default: m.ReportsPage })),
+);
+const SchedulesPage = lazy(() =>
+  import("./features/schedules/SchedulesPage").then((m) => ({ default: m.SchedulesPage })),
+);
+const ServiceRequestDetailPage = lazy(() =>
+  import("./features/service-requests/ServiceRequestDetailPage").then((m) => ({
+    default: m.ServiceRequestDetailPage,
+  })),
+);
+const ServiceRequestListPage = lazy(() =>
+  import("./features/service-requests/ServiceRequestListPage").then((m) => ({
+    default: m.ServiceRequestListPage,
+  })),
+);
+const TaskCatalog = lazy(() =>
+  import("./features/tasks/TaskCatalog").then((m) => ({ default: m.TaskCatalog })),
+);
+const WorkOrderDetailPage = lazy(() =>
+  import("./features/work-orders/WorkOrderDetailPage").then((m) => ({
+    default: m.WorkOrderDetailPage,
+  })),
+);
+const WorkOrderListPage = lazy(() =>
+  import("./features/work-orders/WorkOrderListPage").then((m) => ({
+    default: m.WorkOrderListPage,
+  })),
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -44,12 +115,51 @@ const queryClient = new QueryClient({
   },
 });
 
+function RouteFallback({ label = "Loading…" }: { label?: string }) {
+  return (
+    <div className="flex min-h-[12rem] items-center justify-center text-sm text-slate-400">
+      {label}
+    </div>
+  );
+}
+
 function MapFallback() {
   return (
-    <div className="absolute inset-0 flex items-center justify-center text-slate-500">
+    <div className="absolute inset-0 flex items-center justify-center text-slate-400">
       Loading map…
     </div>
   );
+}
+
+function lazyElement(node: ReactNode, fallback?: ReactNode) {
+  return <Suspense fallback={fallback ?? <RouteFallback />}>{node}</Suspense>;
+}
+
+const PUBLIC_AUTH_PREFIXES = ["/login", "/try-demo", "/register", "/accept-invitation"];
+
+function titleForPath(pathname: string): string {
+  if (pathname === "/login") return "Sign in · CityWater";
+  if (pathname === "/try-demo") return "Demo · CityWater";
+  if (pathname === "/register") return "Register tenant · CityWater";
+  if (pathname.startsWith("/accept-invitation")) return "Accept invitation · CityWater";
+
+  const segments = pathname.split("/").filter(Boolean);
+  const section = segments[1];
+  const titles: Record<string, string> = {
+    map: "Map",
+    assets: "Assets",
+    "work-orders": "Work orders",
+    inspections: "Inspections",
+    "service-requests": "Service requests",
+    reports: "Reports",
+    schedules: "Schedules",
+    planning: "Day roster",
+    operators: "Operators",
+    profile: "Profile",
+    admin: "Admin",
+  };
+  if (!section) return "Dashboard · CityWater";
+  return `${titles[section] ?? "Console"} · CityWater`;
 }
 
 // Data router (v6.4+). Required for `useBlocker` (used by
@@ -67,7 +177,7 @@ const router = createBrowserRouter(
           equal any tenant slug. */}
       <Route path="/try-demo" element={<DemoLoginPage />} />
       <Route path="/register" element={<RegisterTenantPage />} />
-      <Route path="/accept-invitation/:token" element={<AcceptInvitationPage />} />
+      <Route path="/accept-invitation/:token" element={lazyElement(<AcceptInvitationPage />)} />
       <Route
         path="/:slug"
         element={
@@ -76,37 +186,34 @@ const router = createBrowserRouter(
           </RequireAuth>
         }
       >
-        <Route index element={<TenantHomePage />} />
-        <Route path="assets" element={<AssetListPage />} />
-        <Route path="assets/:uid" element={<AssetDetailPage />} />
-        <Route path="work-orders" element={<WorkOrderListPage />} />
-        <Route path="work-orders/:wo" element={<WorkOrderDetailPage />} />
-        <Route path="inspections" element={<InspectionListPage />} />
-        <Route path="inspections/:n" element={<InspectionDetailPage />} />
-        <Route path="service-requests" element={<ServiceRequestListPage />} />
-        <Route path="service-requests/:sr" element={<ServiceRequestDetailPage />} />
-        <Route path="reports" element={<ReportsPage />} />
-        <Route path="reports/:reportSlug" element={<ReportDetailPage />} />
-        <Route path="schedules" element={<SchedulesPage />} />
-        <Route path="planning" element={<PlanningPage />} />
-        <Route path="operators" element={<OperatorsPage />} />
-        <Route path="profile" element={<ProfilePage />} />
-        <Route path="admin" element={<AdminLayout />}>
-          <Route index element={<AdminUsersPage />} />
-          <Route path="users" element={<AdminUsersPage />} />
-          <Route path="invitations" element={<AdminInvitationsPage />} />
-          <Route path="tenant" element={<AdminTenantPage />} />
-          <Route path="asset-classes" element={<AdminAssetClassesPage />} />
-          <Route path="task-definitions" element={<TaskCatalog />} />
+        <Route index element={lazyElement(<TenantHomePage />)} />
+        <Route path="assets" element={lazyElement(<AssetListPage />)} />
+        <Route path="assets/:uid" element={lazyElement(<AssetDetailPage />)} />
+        <Route path="work-orders" element={lazyElement(<WorkOrderListPage />)} />
+        <Route path="work-orders/:wo" element={lazyElement(<WorkOrderDetailPage />)} />
+        <Route path="inspections" element={lazyElement(<InspectionListPage />)} />
+        <Route path="inspections/:n" element={lazyElement(<InspectionDetailPage />)} />
+        <Route path="service-requests" element={lazyElement(<ServiceRequestListPage />)} />
+        <Route path="service-requests/:sr" element={lazyElement(<ServiceRequestDetailPage />)} />
+        <Route path="reports" element={lazyElement(<ReportsPage />)} />
+        <Route path="reports/:reportSlug" element={lazyElement(<ReportDetailPage />)} />
+        <Route path="schedules" element={lazyElement(<SchedulesPage />)} />
+        <Route path="planning" element={lazyElement(<PlanningPage />)} />
+        <Route path="operators" element={lazyElement(<OperatorsPage />)} />
+        <Route path="profile" element={lazyElement(<ProfilePage />)} />
+        <Route path="admin" element={lazyElement(<AdminLayout />)}>
+          <Route index element={lazyElement(<AdminUsersPage />)} />
+          <Route path="users" element={lazyElement(<AdminUsersPage />)} />
+          <Route path="invitations" element={lazyElement(<AdminInvitationsPage />)} />
+          <Route path="tenant" element={lazyElement(<AdminTenantPage />)} />
+          <Route path="asset-classes" element={lazyElement(<AdminAssetClassesPage />)} />
+          <Route path="task-definitions" element={lazyElement(<TaskCatalog />)} />
+          <Route
+            path="task-definitions/:code"
+            element={lazyElement(<AdminTaskDefinitionDetailPage />)}
+          />
         </Route>
-        <Route
-          path="map"
-          element={
-            <Suspense fallback={<MapFallback />}>
-              <MapPage />
-            </Suspense>
-          }
-        />
+        <Route path="map" element={lazyElement(<MapPage />, <MapFallback />)} />
       </Route>
       <Route path="/" element={<Navigate to="/login" replace />} />
       <Route path="*" element={<Navigate to="/login" replace />} />
@@ -119,10 +226,75 @@ const router = createBrowserRouter(
   },
 );
 
+function useDocumentTitleSync() {
+  useEffect(() => {
+    document.title = titleForPath(router.state.location.pathname);
+    return router.subscribe((state) => {
+      document.title = titleForPath(state.location.pathname);
+    });
+  }, []);
+}
+
 export function App() {
+  useDocumentTitleSync();
+  const [applySwUpdate, setApplySwUpdate] = useState<(() => void) | null>(null);
+
+  useEffect(() => {
+    let handlingUnauthorized = false;
+
+    function onUnauthorized() {
+      if (handlingUnauthorized) return;
+      const pathname = router.state.location.pathname;
+      if (PUBLIC_AUTH_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
+        return;
+      }
+      handlingUnauthorized = true;
+      void clearSessionCaches().finally(() => {
+        queryClient.clear();
+        void router.navigate("/login", { replace: true });
+        handlingUnauthorized = false;
+      });
+    }
+
+    function onQueueReplayed() {
+      void queryClient.invalidateQueries();
+    }
+
+    function onSwUpdate(e: Event) {
+      const detail = (e as CustomEvent<{ apply: () => void }>).detail;
+      if (detail?.apply) setApplySwUpdate(() => detail.apply);
+    }
+
+    window.addEventListener("citywater:unauthorized", onUnauthorized);
+    window.addEventListener("citywater:queue-replayed", onQueueReplayed);
+    window.addEventListener("citywater:sw-update", onSwUpdate);
+    return () => {
+      window.removeEventListener("citywater:unauthorized", onUnauthorized);
+      window.removeEventListener("citywater:queue-replayed", onQueueReplayed);
+      window.removeEventListener("citywater:sw-update", onSwUpdate);
+    };
+  }, []);
+
   return (
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} future={{ v7_startTransition: true }} />
-    </QueryClientProvider>
+    <ErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+        {applySwUpdate && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-4 left-4 z-50 flex items-center gap-3 rounded-md border border-signal/40 bg-slate-900 px-3 py-2 text-sm text-slate-100 sm:bottom-6 sm:left-6"
+          >
+            <span>A new version of CityWater is ready.</span>
+            <Button size="sm" onClick={() => applySwUpdate()}>
+              Reload
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setApplySwUpdate(null)}>
+              Later
+            </Button>
+          </div>
+        )}
+      </QueryClientProvider>
+    </ErrorBoundary>
   );
 }

@@ -15,7 +15,7 @@ Two design choices:
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
@@ -31,7 +31,7 @@ operators_bp = Blueprint("operators", __name__, url_prefix="/api/v1/operators")
 def _today_iso() -> str:
     """UTC date — picking a single timezone keeps roster lookups
     consistent regardless of where the server runs."""
-    return datetime.now(timezone.utc).date().isoformat()
+    return datetime.now(UTC).date().isoformat()
 
 
 @operators_bp.get("/load")
@@ -50,15 +50,15 @@ def operator_load():
     try:
         on_date = date.fromisoformat(on_date_s)
     except ValueError:
-        on_date = datetime.now(timezone.utc).date()
+        on_date = datetime.now(UTC).date()
 
     tenant_id = current_user.tenant_id
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     # All time math runs in UTC — using `date.today()` (server local TZ)
     # for `today_end` while `now` is UTC means a non-UTC server pegs
     # "due today" against the wrong day boundary. Pin both to UTC.
     today_utc = now.date()
-    today_end = datetime.combine(today_utc, datetime.max.time(), tzinfo=timezone.utc)
+    today_end = datetime.combine(today_utc, datetime.max.time(), tzinfo=UTC)
 
     # 1. Eligible operators: active, tech or supervisor role.
     operator_stmt = (

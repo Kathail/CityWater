@@ -143,16 +143,23 @@ export function lookupUserByEmployeeNumber(
 }
 
 export function updateUserRoles(user_uid: string, role_codes: string[]): Promise<UserRead> {
-  return apiJson<UserRead>(`/api/v1/users/${user_uid}/roles`, {
+  return apiJson<UserRead>(`/api/v1/users/${encodeURIComponent(user_uid)}/roles`, {
     method: "POST",
     body: JSON.stringify({ role_codes }),
   });
 }
 
 export function deactivateUser(user_uid: string): Promise<UserRead> {
-  return apiJson<UserRead>(`/api/v1/users/${user_uid}`, {
+  return apiJson<UserRead>(`/api/v1/users/${encodeURIComponent(user_uid)}`, {
     method: "PATCH",
     body: JSON.stringify({ is_active: false }),
+  });
+}
+
+export function reactivateUser(user_uid: string): Promise<UserRead> {
+  return apiJson<UserRead>(`/api/v1/users/${encodeURIComponent(user_uid)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ is_active: true }),
   });
 }
 
@@ -189,7 +196,7 @@ export function updateAssetClass(
     is_active: boolean;
   }>,
 ): Promise<AssetClassRead> {
-  return apiJson<AssetClassRead>(`/api/v1/asset-classes/${code}`, {
+  return apiJson<AssetClassRead>(`/api/v1/asset-classes/${encodeURIComponent(code)}`, {
     method: "PATCH",
     body: JSON.stringify(patch),
   });

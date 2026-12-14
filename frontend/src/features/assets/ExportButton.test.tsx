@@ -13,12 +13,13 @@ function renderButton(initialUrl: string = "/acme/assets") {
 }
 
 describe("ExportButton", () => {
-  it("opens the menu and links to the right URLs with current filters", async () => {
+  it("opens the export popover and links to the right URLs with current filters", async () => {
     renderButton("/acme/assets?class=WAT_HYD&status=active");
 
     await userEvent.click(screen.getByRole("button", { name: /export/i }));
-    const csv = screen.getByRole("menuitem", { name: /csv/i }) as HTMLAnchorElement;
-    const geo = screen.getByRole("menuitem", { name: /geojson/i }) as HTMLAnchorElement;
+    expect(screen.getByRole("region", { name: /export options/i })).toBeInTheDocument();
+    const csv = screen.getByRole("link", { name: /csv/i }) as HTMLAnchorElement;
+    const geo = screen.getByRole("link", { name: /geojson/i }) as HTMLAnchorElement;
 
     expect(csv.getAttribute("href")).toContain("format=csv");
     expect(csv.getAttribute("href")).toContain("class=WAT_HYD");
@@ -31,7 +32,7 @@ describe("ExportButton", () => {
     await userEvent.click(screen.getByRole("button", { name: /export/i }));
 
     await userEvent.click(screen.getByLabelText(/apply current filters/i));
-    const csv = screen.getByRole("menuitem", { name: /csv/i }) as HTMLAnchorElement;
+    const csv = screen.getByRole("link", { name: /csv/i }) as HTMLAnchorElement;
     expect(csv.getAttribute("href")).toContain("format=csv");
     expect(csv.getAttribute("href")).not.toContain("class=");
   });

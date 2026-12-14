@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
+import { clearSessionCaches, setActiveSessionOwner } from "../../lib/offline";
 import { translateApiError } from "../../lib/translateApiError";
 import { registerTenant, type AuthEnvelope } from "./api";
 import { ME_QUERY_KEY } from "./useAuth";
@@ -22,8 +23,12 @@ export function RegisterTenantPage() {
   const mutation = useMutation<AuthEnvelope, Error>({
     mutationFn: () => registerTenant(form),
     onSuccess: (data) => {
-      queryClient.setQueryData(ME_QUERY_KEY, data);
-      navigate(`/${data.tenant.slug}/`, { replace: true });
+      void clearSessionCaches().finally(() => {
+        queryClient.clear();
+        setActiveSessionOwner({ tenantSlug: data.tenant.slug, userId: data.user.id });
+        queryClient.setQueryData(ME_QUERY_KEY, data);
+        navigate(`/${encodeURIComponent(data.tenant.slug)}/`, { replace: true });
+      });
     },
     onError: (err) => setErrorMessage(translateApiError(err)),
   });
@@ -47,7 +52,7 @@ export function RegisterTenantPage() {
       <div aria-hidden className="dot-grid-bg" />
       <form
         onSubmit={onSubmit}
-        className="relative z-10 w-full max-w-md console-panel space-y-4 p-6 shadow-2xl shadow-signal/5"
+        className="relative z-10 w-full max-w-md console-panel space-y-4 p-6"
       >
         <div className="border-b border-dashed border-slate-800 pb-4">
           <p className="section-label-signal">CityWater</p>

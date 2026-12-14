@@ -135,22 +135,22 @@ class WorkOrder(Base, TenantScopedMixin, TimestampMixin, SoftDeleteMixin, Audita
         "WorkOrderTask",
         cascade="all, delete-orphan",
         order_by="WorkOrderTask.sequence, WorkOrderTask.id",
-        lazy="selectin",
+        lazy="select",
     )
     time_logs: Mapped[list[WorkOrderTimeLog]] = relationship(
         "WorkOrderTimeLog",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="select",
     )
     materials: Mapped[list[WorkOrderMaterial]] = relationship(
         "WorkOrderMaterial",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="select",
     )
     attachments: Mapped[list[WorkOrderAttachment]] = relationship(
         "WorkOrderAttachment",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="select",
     )
 
 

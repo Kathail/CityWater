@@ -9,9 +9,9 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api import validate_request as _validate
-from app.errors import ConflictError, NotFoundError, ValidationError
+from app.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.extensions import db
-from app.models import Asset, ServiceRequest, WorkOrder
+from app.models import Asset, Crew, ServiceRequest, WorkOrder, WorkOrderAsset
 from app.schemas.service_request import (
     BulkDispatchResultRow,
     DuplicateCandidate,
@@ -28,7 +28,7 @@ from app.schemas.service_request import (
 from app.services.audit import emit_event
 from app.services.geocode import reverse_geocode
 from app.services.geometry import geojson_to_wkb, wkb_to_geojson
-from app.services.permissions import require_roles
+from app.services.permissions import require_roles, user_roles
 from app.services.sr_duplicates import find_duplicates
 from app.services.sr_number import next_sr_number
 from app.services.tasks.match import find_matching_task
@@ -38,7 +38,18 @@ service_requests_bp = Blueprint("service_requests", __name__, url_prefix="/api/v
 
 
 def _user_roles() -> set[str]:
-    return {r.code for r in current_user._get_current_object().roles}
+    return user_roles(current_user)
+
+
+def _require_crew_in_tenant(crew_id: int) -> None:
+    found = db.session.scalar(
+        select(Crew.id).where(
+            Crew.id == crew_id,
+            Crew.tenant_id == current_user.tenant_id,
+        )
+    )
+    if not found:
+        raise ValidationError(f"crew {crew_id} not found", code="unknown_crew")
 
 
 def _can_dispatch() -> bool:
@@ -152,8 +163,11 @@ def _wo_numbers_for(srs: list[ServiceRequest]) -> dict[int, str]:
     return {row[0]: row[1] for row in rows}
 
 
-def _get_sr(sr_number: str) -> ServiceRequest:
-    sr = db.session.scalar(select(ServiceRequest).where(ServiceRequest.sr_number == sr_number))
+def _get_sr(sr_number: str, *, for_update: bool = False) -> ServiceRequest:
+    stmt = select(ServiceRequest).where(ServiceRequest.sr_number == sr_number)
+    if for_update:
+        stmt = stmt.with_for_update(of=ServiceRequest)
+    sr = db.session.scalar(stmt)
     if not sr:
         raise NotFoundError(f"service request {sr_number} not found")
     return sr
@@ -388,6 +402,8 @@ def update_service_request(sr_number: str):
                 "caller_email",
                 "reported_address",
                 "address_override",
+                "asset_uid",
+                "location",
                 "description",
                 "closure_notes",
                 "closure_reason",
@@ -413,6 +429,10 @@ def update_service_request(sr_number: str):
                 f"only admin/supervisor can edit: {', '.join(offending)}",
                 code="forbidden_fields",
             )
+        if sr.intake_user_id != current_user.id:
+            raise ForbiddenError(
+                "only the intake user or a supervisor/admin can edit this service request"
+            )
 
     prev_status = sr.status
     prev_priority = sr.priority
@@ -433,6 +453,11 @@ def update_service_request(sr_number: str):
                 code="invalid_transition",
             )
         sr.status = data.status
+        if prev_status in {"closed", "duplicate"} and data.status in {"new", "triaged"}:
+            sr.closed_at = None
+            sr.closure_reason = None
+            sr.closure_notes = None
+            sr.duplicate_of_id = None
         if data.status == "closed" and sr.closed_at is None:
             sr.closed_at = datetime.now(UTC)
         if data.status == "duplicate" and data.duplicate_of_sr_number:
@@ -445,6 +470,15 @@ def update_service_request(sr_number: str):
                     code="unknown_parent",
                 )
             sr.duplicate_of_id = parent.id
+
+    if data.asset_uid is not None:
+        if data.asset_uid == "":
+            sr.asset_id = None
+        else:
+            asset = db.session.scalar(select(Asset).where(Asset.asset_uid == data.asset_uid))
+            if not asset:
+                raise ValidationError(f"asset {data.asset_uid} not found", code="unknown_asset")
+            sr.asset_id = asset.id
 
     for field in (
         "category",
@@ -501,7 +535,7 @@ def dispatch_service_request(sr_number: str):
         raise ValidationError("only admin/supervisor can dispatch", code="forbidden_role")
 
     data = _validate(ServiceRequestDispatch, request.get_json(silent=True) or {})
-    sr = _get_sr(sr_number)
+    sr = _get_sr(sr_number, for_update=True)
 
     if sr.status in {"closed", "duplicate"}:
         raise ConflictError(
@@ -520,12 +554,15 @@ def dispatch_service_request(sr_number: str):
 
     wo_payload = data.work_order
 
-    asset_id = None
+    asset_id = sr.asset_id
     if wo_payload.asset_uid:
         asset = db.session.scalar(select(Asset).where(Asset.asset_uid == wo_payload.asset_uid))
         if not asset:
             raise ValidationError(f"asset {wo_payload.asset_uid} not found", code="unknown_asset")
         asset_id = asset.id
+
+    if wo_payload.crew_id is not None:
+        _require_crew_in_tenant(wo_payload.crew_id)
 
     priority = wo_payload.priority or sr.priority
 
@@ -563,30 +600,42 @@ def dispatch_service_request(sr_number: str):
     last_error: IntegrityError | None = None
     wo: WorkOrder | None = None
     for _attempt in range(3):
-        wo = WorkOrder(
-            tenant_id=current_user.tenant_id,
-            wo_number=wo_number,
-            type="reactive",
-            category=wo_payload.category,
-            priority=priority,
-            status="open",
-            title=wo_payload.title,
-            description=wo_payload.description,
-            asset_id=asset_id,
-            location=sr.location,
-            scheduled_for=wo_payload.scheduled_for,
-            due_by=wo_payload.due_by,
-            reported_by=current_user.id,
-            assigned_to=assigned_to,
-            crew_id=wo_payload.crew_id,
-            service_request_id=sr.id,
-        )
-        db.session.add(wo)
         try:
-            db.session.flush()
+            with db.session.begin_nested():
+                wo = WorkOrder(
+                    tenant_id=current_user.tenant_id,
+                    wo_number=wo_number,
+                    type="reactive",
+                    category=wo_payload.category,
+                    priority=priority,
+                    status="open",
+                    title=wo_payload.title,
+                    description=wo_payload.description,
+                    asset_id=asset_id,
+                    location=sr.location,
+                    scheduled_for=wo_payload.scheduled_for,
+                    due_by=wo_payload.due_by,
+                    reported_by=current_user.id,
+                    assigned_to=assigned_to,
+                    crew_id=wo_payload.crew_id,
+                    service_request_id=sr.id,
+                )
+                db.session.add(wo)
+                db.session.flush()
+                if asset_id is not None:
+                    db.session.add(
+                        WorkOrderAsset(
+                            work_order_id=wo.id,
+                            asset_id=asset_id,
+                            tenant_id=wo.tenant_id,
+                            role="primary",
+                            sequence=1,
+                            created_at=datetime.now(UTC),
+                        )
+                    )
+                    db.session.flush()
             break
         except IntegrityError as e:
-            db.session.rollback()
             last_error = e
             wo_number = next_wo_number(current_user.tenant_id)
             wo = None
@@ -659,7 +708,7 @@ def bulk_dispatch_service_requests():
     data = _validate(ServiceRequestBulkDispatch, request.get_json(silent=True) or {})
     defaults = data.defaults
 
-    # Tenant-scope the explicit assignee once up front rather than per SR.
+    # Tenant-scope the explicit assignee and crew once up front rather than per SR.
     if defaults.assigned_to is not None:
         from app.models import User as _User
 
@@ -673,12 +722,16 @@ def bulk_dispatch_service_requests():
             raise ValidationError(
                 f"user {defaults.assigned_to} not found", code="unknown_assignee"
             )
+    if defaults.crew_id is not None:
+        _require_crew_in_tenant(defaults.crew_id)
 
-    # Load all SRs in one query so we 404 the missing ones up front.
+    # Load all SRs in one query with row locks so concurrent dispatches cannot race.
     srs_by_number = {
         sr.sr_number: sr
         for sr in db.session.scalars(
-            select(ServiceRequest).where(ServiceRequest.sr_number.in_(data.sr_numbers))
+            select(ServiceRequest)
+            .where(ServiceRequest.sr_number.in_(data.sr_numbers))
+            .with_for_update(of=ServiceRequest)
         ).all()
     }
 
@@ -719,37 +772,48 @@ def bulk_dispatch_service_requests():
             assigned_to = primary_operator_for(
                 tenant_id=current_user.tenant_id,
                 location=sr.location,
-                asset_id=None,  # SR-level routing uses location only
+                asset_id=sr.asset_id,
             )
 
         wo_number = next_wo_number(current_user.tenant_id)
         wo: WorkOrder | None = None
-        last_error: IntegrityError | None = None
         for _attempt in range(3):
-            wo = WorkOrder(
-                tenant_id=current_user.tenant_id,
-                wo_number=wo_number,
-                type="reactive",
-                category=defaults.category,
-                priority=priority,
-                status="open",
-                title=_autogen_wo_title(sr),
-                description=sr.description,
-                location=sr.location,
-                scheduled_for=defaults.scheduled_for,
-                due_by=defaults.due_by,
-                reported_by=current_user.id,
-                assigned_to=assigned_to,
-                crew_id=defaults.crew_id,
-                service_request_id=sr.id,
-            )
-            db.session.add(wo)
             try:
-                db.session.flush()
+                with db.session.begin_nested():
+                    wo = WorkOrder(
+                        tenant_id=current_user.tenant_id,
+                        wo_number=wo_number,
+                        type="reactive",
+                        category=defaults.category,
+                        priority=priority,
+                        status="open",
+                        title=_autogen_wo_title(sr),
+                        description=sr.description,
+                        asset_id=sr.asset_id,
+                        location=sr.location,
+                        scheduled_for=defaults.scheduled_for,
+                        due_by=defaults.due_by,
+                        reported_by=current_user.id,
+                        assigned_to=assigned_to,
+                        crew_id=defaults.crew_id,
+                        service_request_id=sr.id,
+                    )
+                    db.session.add(wo)
+                    db.session.flush()
+                    if sr.asset_id is not None:
+                        db.session.add(
+                            WorkOrderAsset(
+                                work_order_id=wo.id,
+                                asset_id=sr.asset_id,
+                                tenant_id=wo.tenant_id,
+                                role="primary",
+                                sequence=1,
+                                created_at=datetime.now(UTC),
+                            )
+                        )
+                        db.session.flush()
                 break
-            except IntegrityError as e:
-                db.session.rollback()
-                last_error = e
+            except IntegrityError:
                 wo_number = next_wo_number(current_user.tenant_id)
                 wo = None
                 continue

@@ -4,6 +4,7 @@ import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { PageHeader } from "../../components/PageHeader";
 import { ErrorState, LoadingState } from "../../components/States";
+import { UnsavedChangesGuard } from "../../components/UnsavedChangesGuard";
 import { translateApiError } from "../../lib/translateApiError";
 import { getMe, updateMe, type UserSelfUpdateInput } from "../admin/api";
 import { listServiceAreas } from "../planning/api";
@@ -72,6 +73,13 @@ export function ProfilePage() {
   const me = meQuery.data;
   const areas = areasQuery.data?.items ?? [];
 
+  const isDirty =
+    (draft.full_name ?? me.full_name) !== me.full_name ||
+    (draft.phone ?? me.phone ?? "") !== (me.phone ?? "") ||
+    (draft.title ?? me.title ?? "") !== (me.title ?? "") ||
+    (draft.default_area_id ?? null) !== (me.default_area_id ?? null) ||
+    (draft.notify_on_assignment ?? me.notify_on_assignment) !== me.notify_on_assignment;
+
   function set<K extends keyof UserSelfUpdateInput>(key: K, value: UserSelfUpdateInput[K]) {
     setDraft((d) => ({ ...d, [key]: value }));
     setSavedAt(null);
@@ -79,6 +87,7 @@ export function ProfilePage() {
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!isDirty) return;
     save.mutate({
       full_name: draft.full_name?.trim() || undefined,
       phone: (draft.phone ?? "").trim() || null,
@@ -90,6 +99,7 @@ export function ProfilePage() {
 
   return (
     <div className="p-4 sm:p-8 space-y-4">
+      <UnsavedChangesGuard dirty={isDirty} />
       <PageHeader
         eyebrow="You"
         title="Your profile"
@@ -100,7 +110,7 @@ export function ProfilePage() {
 
       <form onSubmit={onSubmit} className="space-y-6">
         {/* ----- Identity (read-only) ----- */}
-        <section className="rounded-lg border border-slate-800 bg-slate-900/60 p-4">
+        <section className="rounded-md border border-slate-800 bg-slate-900/60 p-4">
           <h3 className="section-label-strong mb-3">Identity</h3>
           <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <ReadOnlyRow label="Email" value={me.email} hint="Contact your admin to change." />
@@ -125,7 +135,7 @@ export function ProfilePage() {
         </section>
 
         {/* ----- Editable contact ----- */}
-        <section className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+        <section className="rounded-md border border-slate-800 bg-slate-900/60 p-4 space-y-3">
           <h3 className="section-label-strong">Contact</h3>
           <Field label="Full name">
             <input
@@ -157,8 +167,8 @@ export function ProfilePage() {
         </section>
 
         {/* ----- Preferences ----- */}
-        <section className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-          <h3 className="section-label-strong">Notifications & territory</h3>
+        <section className="rounded-md border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+          <h3 className="section-label-strong">Notifications &amp; territory</h3>
           <label className="flex cursor-pointer items-start gap-3 rounded border border-slate-800 bg-slate-950/40 p-3">
             <input
               type="checkbox"
@@ -168,7 +178,7 @@ export function ProfilePage() {
             />
             <div>
               <div className="text-sm text-slate-100">Email me when a work order is assigned to me</div>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <p className="mt-0.5 text-xs text-slate-400">
                 Sent to <span className="font-mono">{me.email}</span>. The email includes the WO
                 number, title, priority, and a deep link.
               </p>
@@ -194,11 +204,13 @@ export function ProfilePage() {
         </section>
 
         <div className="flex items-center gap-3">
-          <Button type="submit" disabled={save.isPending}>
+          <Button type="submit" disabled={!isDirty || save.isPending}>
             {save.isPending ? "Saving…" : "Save changes"}
           </Button>
           {savedAt && !save.isPending && (
-            <span className="text-xs text-emerald-400">Saved.</span>
+            <span role="status" aria-live="polite" className="text-xs text-emerald-300">
+              Saved.
+            </span>
           )}
         </div>
       </form>
@@ -217,9 +229,9 @@ function ReadOnlyRow({
 }) {
   return (
     <div className="flex flex-col">
-      <dt className="font-mono text-[10px] uppercase tracking-wider text-slate-500">{label}</dt>
+      <dt className="section-label">{label}</dt>
       <dd className="text-sm text-slate-200">{value}</dd>
-      {hint && <p className="mt-0.5 text-[11px] text-slate-500">{hint}</p>}
+      {hint && <p className="mt-0.5 text-[11px] text-slate-400">{hint}</p>}
     </div>
   );
 }
@@ -235,11 +247,9 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
-        {label}
-      </span>
+      <span className="section-label">{label}</span>
       <div className="mt-1">{children}</div>
-      {hint && <p className="mt-1 text-[11px] text-slate-500">{hint}</p>}
+      {hint && <p className="mt-1 text-[11px] text-slate-400">{hint}</p>}
     </label>
   );
 }

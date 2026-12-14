@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { ApiError } from "../../lib/apiClient";
 import { translateApiError } from "../../lib/translateApiError";
@@ -87,14 +88,14 @@ export function AssignByEmployeeNumber({
   if (!canAssign && assignedTo === null) return null;
 
   return (
-    <section className="rounded-lg border border-slate-800 bg-slate-900/60 p-4">
+    <section className="rounded-md border border-slate-800 bg-slate-900/60 p-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="section-label-strong">Assignee</h2>
         {assignedTo !== null ? (
           <div className="flex items-baseline gap-2 text-sm">
             <span className="text-slate-100">{assigneeFullName ?? "(unknown)"}</span>
             {assigneeEmployeeNumber && (
-              <span className="font-mono text-[11px] uppercase tracking-wider text-slate-500">
+              <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
                 · {assigneeEmployeeNumber}
               </span>
             )}
@@ -110,7 +111,7 @@ export function AssignByEmployeeNumber({
             )}
           </div>
         ) : (
-          <span className="text-sm text-slate-500">Unassigned</span>
+          <span className="text-sm text-slate-400">Unassigned</span>
         )}
         {canAssign && (
           <form onSubmit={onSubmit} className="ml-auto flex items-center gap-2">
@@ -135,11 +136,7 @@ export function AssignByEmployeeNumber({
           </form>
         )}
       </div>
-      {errorMessage && (
-        <p className="mt-2 rounded border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-200">
-          {errorMessage}
-        </p>
-      )}
+      {errorMessage && <Alert className="mt-2">{errorMessage}</Alert>}
     </section>
   );
 }

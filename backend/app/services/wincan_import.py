@@ -21,6 +21,7 @@ from typing import Any, BinaryIO
 # defusedxml hardens against billion-laughs / external-entity attacks in
 # tenant-uploaded WinCAN XML. Public API matches stdlib xml.etree.
 from defusedxml import ElementTree as ET  # noqa: N817 — `ET` is the canonical alias
+from defusedxml.common import DefusedXmlException
 
 from app.errors import ValidationError
 
@@ -55,8 +56,8 @@ def _parse_json(text: str) -> dict[str, Any]:
 
 def _parse_xml(text: str) -> dict[str, Any]:
     try:
-        root = ET.fromstring(text)
-    except ET.ParseError as e:
+        root = ET.fromstring(text, forbid_dtd=True)
+    except (ET.ParseError, DefusedXmlException) as e:
         raise ValidationError(f"invalid XML: {e}", code="bad_xml") from e
 
     # Find a survey-ish element. WinCan VX uses <Section> or <Inspection>;

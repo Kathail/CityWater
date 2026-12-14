@@ -11,6 +11,7 @@ from app.extensions import db
 from app.models import Asset
 from app.services.asset_import import EDITABLE_FIELDS
 from app.services.geometry import wkb_to_geojson
+from app.services.report_renderers import sanitize_csv_cell
 
 CSV_HEADERS: list[str] = ["class_code", "asset_uid", "lon", "lat", *EDITABLE_FIELDS]
 
@@ -23,7 +24,7 @@ def _csv_value(asset: Asset, field: str) -> str:
         return ""
     if field in {"install_date", "decommission_date", "warranty_until"}:
         return raw.isoformat()
-    return str(raw)
+    return str(sanitize_csv_cell(str(raw)))
 
 
 def stream_csv(query: Select) -> Generator[str, None, None]:
@@ -43,8 +44,8 @@ def stream_csv(query: Select) -> Generator[str, None, None]:
         if geom and geom.get("type") == "Point":
             lon, lat = geom["coordinates"][0], geom["coordinates"][1]
         row = {
-            "class_code": asset.class_code,
-            "asset_uid": asset.asset_uid,
+            "class_code": sanitize_csv_cell(asset.class_code),
+            "asset_uid": sanitize_csv_cell(asset.asset_uid),
             "lon": lon,
             "lat": lat,
             **{f: _csv_value(asset, f) for f in EDITABLE_FIELDS},

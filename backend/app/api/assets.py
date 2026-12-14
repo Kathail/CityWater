@@ -278,10 +278,12 @@ def get_asset_history(asset_uid: str):
         select(AuditLog, User.user_uid, User.full_name)
         .outerjoin(User, AuditLog.user_id == User.id)
         .where(
+            AuditLog.tenant_id == current_user.tenant_id,
             AuditLog.entity_type == "Asset",
             AuditLog.entity_id == str(asset.id),
         )
         .order_by(AuditLog.occurred_at.desc())
+        .execution_options(include_deleted=True)
     )
     total = db.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = db.session.execute(stmt.offset((page - 1) * page_size).limit(page_size)).all()

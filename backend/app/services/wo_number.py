@@ -21,6 +21,7 @@ def next_wo_number(tenant_id: int) -> str:
             WorkOrder.tenant_id == tenant_id,
             WorkOrder.wo_number.like(f"{prefix}%"),
         )
+        # justified: explicitly scoped by WorkOrder.tenant_id == tenant_id; allows CLI/worker calls
         .execution_options(skip_tenant_filter=True, include_deleted=True)
     ).all()
     max_num = 0

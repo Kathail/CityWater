@@ -197,6 +197,30 @@ def get_user(user_uid: str):
     return jsonify(_user_payload(user))
 
 
+def _ensure_other_active_admin_exists(user: User, *, action: str) -> None:
+    """Prevent tenant lockout by ensuring at least one other active admin remains."""
+    if not any(r.code == "admin" for r in user.roles):
+        return
+    other_admins = db.session.scalar(
+        select(func.count())
+        .select_from(User)
+        .join(UserRole, UserRole.user_id == User.id)
+        .join(Role, Role.id == UserRole.role_id)
+        .where(
+            User.tenant_id == current_user.tenant_id,
+            User.id != user.id,
+            User.is_active.is_(True),
+            User.deleted_at.is_(None),
+            Role.code == "admin",
+        )
+    )
+    if not other_admins:
+        raise ConflictError(
+            f"cannot {action} the only remaining admin — promote another user first",
+            code="last_admin",
+        )
+
+
 @users_bp.patch("/<string:user_uid>")
 @login_required
 @require_roles("admin")
@@ -225,6 +249,8 @@ def update_user(user_uid: str):
     if "notify_on_assignment" in fields_set and data.notify_on_assignment is not None:
         user.notify_on_assignment = data.notify_on_assignment
     if "is_active" in fields_set and data.is_active is not None:
+        if data.is_active is False:
+            _ensure_other_active_admin_exists(user, action="deactivate")
         user.is_active = data.is_active
 
     try:
@@ -253,25 +279,7 @@ def soft_delete_user(user_uid: str):
 
     # Don't let the tenant lock itself out by deleting its only remaining
     # admin. Count *other* active admins; refuse if there are none.
-    if any(r.code == "admin" for r in user.roles):
-        other_admins = db.session.scalar(
-            select(func.count())
-            .select_from(User)
-            .join(UserRole, UserRole.user_id == User.id)
-            .join(Role, Role.id == UserRole.role_id)
-            .where(
-                User.tenant_id == current_user.tenant_id,
-                User.id != user.id,
-                User.is_active.is_(True),
-                User.deleted_at.is_(None),
-                Role.code == "admin",
-            )
-        )
-        if not other_admins:
-            raise ConflictError(
-                "cannot delete the only remaining admin — promote another user first",
-                code="last_admin",
-            )
+    _ensure_other_active_admin_exists(user, action="delete")
 
     user.deleted_at = datetime.now(UTC)
     db.session.commit()
@@ -284,6 +292,9 @@ def soft_delete_user(user_uid: str):
 def update_user_roles(user_uid: str):
     data = _validate(UserRolesUpdate, request.get_json(silent=True) or {})
     user = _get_user_by_uid(user_uid)
+
+    if "admin" not in (data.role_codes or []):
+        _ensure_other_active_admin_exists(user, action="remove admin role from")
 
     db.session.execute(UserRole.__table__.delete().where(UserRole.user_id == user.id))
 

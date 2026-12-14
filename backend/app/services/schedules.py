@@ -18,16 +18,44 @@ from datetime import UTC, datetime
 from typing import Any
 
 from dateutil.rrule import rrulestr
-from flask import g
 from sqlalchemy import select
 
 from app.errors import ValidationError
 from app.extensions import db
-from app.models import Inspection, Schedule, WorkOrder, WorkOrderTask, WoTemplate
+from app.models import Crew, Inspection, Schedule, User, WorkOrder, WorkOrderTask, WoTemplate
 from app.services.inspection_number import next_inspection_number
 from app.services.wo_number import next_wo_number
 
 logger = logging.getLogger(__name__)
+
+
+def _verify_tenant_ref(
+    model: type[Any],
+    row_id: Any,
+    tenant_id: int,
+    *,
+    cross_tenant: bool = False,
+) -> int | None:
+    """Return `int(row_id)` only if a row with that id exists in `tenant_id`."""
+    if row_id is None or isinstance(row_id, bool):
+        return None
+    try:
+        int_id = int(row_id)
+    except (TypeError, ValueError):
+        return None
+    stmt = select(model.id).where(model.id == int_id, model.tenant_id == tenant_id)
+    if cross_tenant:
+        # justified: CLI cron runs cross-tenant; query explicitly scopes by schedule.tenant_id
+        stmt = stmt.execution_options(skip_tenant_filter=True)
+    found = db.session.scalar(stmt)
+    if found is None:
+        logger.warning(
+            "ignoring out-of-tenant or missing %s id=%s for tenant %s",
+            model.__name__,
+            int_id,
+            tenant_id,
+        )
+    return found
 
 
 def parse_rrule(rule: str, *, dtstart: datetime | None = None):
@@ -47,7 +75,9 @@ def next_occurrence_after(rule: str, after: datetime) -> datetime | None:
     return nxt
 
 
-def _instantiate_work_order(schedule: Schedule, now: datetime) -> WorkOrder:
+def _instantiate_work_order(
+    schedule: Schedule, now: datetime, *, cross_tenant: bool = False
+) -> WorkOrder:
     spec = schedule.spec or {}
 
     # If the schedule references a WO template, pull category/priority
@@ -56,8 +86,27 @@ def _instantiate_work_order(schedule: Schedule, now: datetime) -> WorkOrder:
     # though the template had a five-step checklist. WO-P1-3.
     template = None
     template_id = spec.get("template_id")
-    if template_id is not None:
-        template = db.session.scalar(select(WoTemplate).where(WoTemplate.id == template_id))
+    if template_id is not None and not isinstance(template_id, bool):
+        try:
+            tid = int(template_id)
+        except (TypeError, ValueError):
+            tid = None
+        if tid is not None:
+            tpl_stmt = select(WoTemplate).where(
+                WoTemplate.id == tid,
+                WoTemplate.tenant_id == schedule.tenant_id,
+            )
+            if cross_tenant:
+                # justified: CLI cron runs cross-tenant; query explicitly scopes WoTemplate by schedule.tenant_id
+                tpl_stmt = tpl_stmt.execution_options(skip_tenant_filter=True)
+            template = db.session.scalar(tpl_stmt)
+
+    assigned_to = _verify_tenant_ref(
+        User, spec.get("assigned_to"), schedule.tenant_id, cross_tenant=cross_tenant
+    )
+    crew_id = _verify_tenant_ref(
+        Crew, spec.get("crew_id"), schedule.tenant_id, cross_tenant=cross_tenant
+    )
 
     wo_number = next_wo_number(tenant_id=schedule.tenant_id)
     wo = WorkOrder(
@@ -72,8 +121,8 @@ def _instantiate_work_order(schedule: Schedule, now: datetime) -> WorkOrder:
         asset_id=schedule.asset_id,
         scheduled_for=now,
         due_by=spec.get("due_by"),
-        assigned_to=spec.get("assigned_to"),
-        crew_id=spec.get("crew_id"),
+        assigned_to=assigned_to,
+        crew_id=crew_id,
         attrs=spec.get("attrs", {}),
         template_id=template.id if template else None,
         schedule_id=schedule.id,
@@ -99,7 +148,9 @@ def _instantiate_work_order(schedule: Schedule, now: datetime) -> WorkOrder:
     return wo
 
 
-def _instantiate_inspection(schedule: Schedule, now: datetime) -> Inspection:
+def _instantiate_inspection(
+    schedule: Schedule, now: datetime, *, cross_tenant: bool = False
+) -> Inspection:
     spec = schedule.spec or {}
     kind = spec.get("kind") or "manhole"
     # Validate the per-kind data shape with the same logic the API uses.
@@ -112,12 +163,16 @@ def _instantiate_inspection(schedule: Schedule, now: datetime) -> Inspection:
         validated_data = _normalize_data(kind, raw_data) if raw_data else {}
     except Exception as exc:
         # Fail loud: the schedule's spec is broken and every tick will
-        # re-fail. Caller catches and rolls back this schedule so other
-        # tenants' schedules continue.
+        # re-fail. Caller catches and rolls back this schedule's savepoint so
+        # other schedules continue.
         raise ValidationError(
             f"schedule {schedule.id} spec.data fails validation for kind={kind!r}: {exc}",
             code="bad_schedule_spec",
         ) from exc
+
+    performed_by = _verify_tenant_ref(
+        User, spec.get("performed_by"), schedule.tenant_id, cross_tenant=cross_tenant
+    )
 
     n = next_inspection_number(tenant_id=schedule.tenant_id)
     ins = Inspection(
@@ -126,7 +181,7 @@ def _instantiate_inspection(schedule: Schedule, now: datetime) -> Inspection:
         kind=kind,
         asset_id=schedule.asset_id,
         performed_at=now,
-        performed_by=spec.get("performed_by"),
+        performed_by=performed_by,
         data=validated_data,
         notes=spec.get("notes"),
         schedule_id=schedule.id,
@@ -136,52 +191,67 @@ def _instantiate_inspection(schedule: Schedule, now: datetime) -> Inspection:
     return ins
 
 
-def tick(now: datetime | None = None) -> dict[str, Any]:
-    """Process every due schedule in the current tenant context.
+def tick(
+    now: datetime | None = None,
+    *,
+    tenant_id: int | None = None,
+) -> dict[str, Any]:
+    """Process due schedules.
 
-    Caller must set `g.tenant_id` (or `g.skip_tenant_filter = True` for the
-    cron entry-point that scans every tenant). Returns a summary suitable
-    for the API + CLI to log.
+    - HTTP callers MUST pass `tenant_id=current_user.tenant_id` so only that
+      tenant's schedules are queried and instantiated.
+    - The CLI cron entry-point passes `tenant_id=None` to process due
+      schedules across all tenants while scoping every child query by
+      `schedule.tenant_id`.
     """
     when = now or datetime.now(UTC)
-    g.skip_tenant_filter = True  # CLI may run cross-tenant
+    cross_tenant = tenant_id is None
 
-    rows = db.session.scalars(
-        select(Schedule).where(
-            Schedule.active.is_(True),
-            Schedule.deleted_at.is_(None),
-            Schedule.next_run_at.is_not(None),
-            Schedule.next_run_at <= when,
-        )
-    ).all()
+    stmt = select(Schedule).where(
+        Schedule.active.is_(True),
+        Schedule.deleted_at.is_(None),
+        Schedule.next_run_at.is_not(None),
+        Schedule.next_run_at <= when,
+    )
+    if tenant_id is not None:
+        stmt = stmt.where(Schedule.tenant_id == tenant_id)
+    else:
+        # justified: CLI cron processes due schedules across all tenants, scoping child queries by schedule.tenant_id
+        stmt = stmt.execution_options(skip_tenant_filter=True)
+
+    rows = db.session.scalars(stmt).all()
 
     instances: list[str] = []
     fired = 0
     for s in rows:
         try:
-            if s.kind == "work_order":
-                wo = _instantiate_work_order(s, when)
-                instances.append(wo.wo_number)
-            elif s.kind == "inspection":
-                ins = _instantiate_inspection(s, when)
-                instances.append(ins.inspection_number)
-            else:
-                logger.warning("schedule %s has unknown kind=%r — skipping", s.id, s.kind)
-                continue
+            with db.session.begin_nested():
+                if s.kind == "work_order":
+                    wo = _instantiate_work_order(s, when, cross_tenant=cross_tenant)
+                    instance_num = wo.wo_number
+                elif s.kind == "inspection":
+                    ins = _instantiate_inspection(s, when, cross_tenant=cross_tenant)
+                    instance_num = ins.inspection_number
+                else:
+                    logger.warning(
+                        "schedule %s has unknown kind=%r — skipping", s.id, s.kind
+                    )
+                    continue
 
-            s.last_run_at = when
-            try:
-                s.next_run_at = next_occurrence_after(s.rrule, when)
-            except ValidationError:
-                # An rrule that no longer parses shouldn't kill the tick
-                # for other schedules — disable this one and surface in the log.
-                logger.exception("schedule %s rrule failed to parse; deactivating", s.id)
-                s.active = False
-                s.next_run_at = None
+                s.last_run_at = when
+                try:
+                    s.next_run_at = next_occurrence_after(s.rrule, when)
+                except ValidationError:
+                    # An rrule that no longer parses shouldn't kill the tick
+                    # for other schedules — disable this one and surface in the log.
+                    logger.exception("schedule %s rrule failed to parse; deactivating", s.id)
+                    s.active = False
+                    s.next_run_at = None
+                db.session.flush()
+            instances.append(instance_num)
             fired += 1
         except Exception:
             logger.exception("schedule %s tick failed", s.id)
-            db.session.rollback()
             continue
 
     db.session.commit()

@@ -16,9 +16,10 @@ from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 from sqlalchemy import or_, select
 
-from app.errors import ValidationError
+from app.errors import NotFoundError, ValidationError
 from app.extensions import db
-from app.models import AuditLog, User
+from app.models import AuditLog, Inspection, User, WorkOrder
+from app.services.permissions import can_view_inspection, can_view_work_order, user_roles
 
 history_bp = Blueprint("history", __name__, url_prefix="/api/v1/history")
 
@@ -29,6 +30,20 @@ ENTITY_MAP = {
     "service_request": ["ServiceRequest"],
     "schedule": ["Schedule"],
 }
+
+
+def _check_entity_visibility(entity_type: str, entity_id: int) -> None:
+    """Enforce per-user visibility for WorkOrder and Inspection audit trails."""
+    if user_roles(current_user) & {"admin", "supervisor", "readonly"}:
+        return
+    if entity_type == "work_order":
+        wo = db.session.scalar(select(WorkOrder).where(WorkOrder.id == entity_id))
+        if not wo or not can_view_work_order(current_user, wo):
+            raise NotFoundError(f"work_order {entity_id} not found")
+    elif entity_type == "inspection":
+        ins = db.session.scalar(select(Inspection).where(Inspection.id == entity_id))
+        if not ins or not can_view_inspection(current_user, ins):
+            raise NotFoundError(f"inspection {entity_id} not found")
 
 
 @history_bp.get("")
@@ -47,6 +62,8 @@ def list_history() -> Any:
         entity_id = int(entity_id_raw)
     except ValueError as e:
         raise ValidationError("entity_id must be an integer", code="bad_id") from e
+
+    _check_entity_visibility(entity_type, entity_id)
 
     audit_types = ENTITY_MAP[entity_type]
 
@@ -67,12 +84,13 @@ def list_history() -> Any:
                 (AuditLog.entity_type.in_(audit_types)) & (AuditLog.entity_id == str(entity_id)),
                 (AuditLog.entity_type == "EntityLink")
                 & (
-                    (AuditLog.before["source"].astext == related_target)
-                    | (AuditLog.before["target"].astext == related_target)
-                    | (AuditLog.after["source"].astext == related_target)
-                    | (AuditLog.after["target"].astext == related_target)
+                    AuditLog.before.contains({"source": related_target})
+                    | AuditLog.before.contains({"target": related_target})
+                    | AuditLog.after.contains({"source": related_target})
+                    | AuditLog.after.contains({"target": related_target})
                 ),
-                (AuditLog.entity_type == "Comment") & (AuditLog.after["target"].astext == related_target),
+                (AuditLog.entity_type == "Comment")
+                & AuditLog.after.contains({"target": related_target}),
             ),
         )
         .order_by(AuditLog.occurred_at.desc())
@@ -83,7 +101,11 @@ def list_history() -> Any:
     user_ids = {r.user_id for r in rows if r.user_id is not None}
     user_names: dict[int, str] = {}
     if user_ids:
-        users = db.session.scalars(select(User).where(User.id.in_(user_ids))).all()
+        users = db.session.scalars(
+            select(User)
+            .where(User.id.in_(user_ids))
+            .execution_options(include_deleted=True)
+        ).all()
         user_names = {u.id: u.full_name for u in users}
 
     items = [

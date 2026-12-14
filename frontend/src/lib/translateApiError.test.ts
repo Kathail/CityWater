@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ApiError } from "./apiClient";
+import { ApiError, OfflineQueuedError } from "./apiClient";
 import { translateApiError } from "./translateApiError";
 
 describe("translateApiError", () => {
@@ -29,5 +29,11 @@ describe("translateApiError", () => {
     expect(translateApiError("oops" as unknown)).toMatch(/something went wrong/i);
     expect(translateApiError(null)).toMatch(/something went wrong/i);
     expect(translateApiError(undefined)).toMatch(/something went wrong/i);
+  });
+
+  it("returns friendly offline copy for OfflineQueuedError", () => {
+    expect(translateApiError(new OfflineQueuedError())).toBe(
+      "Saved offline — will sync when you reconnect.",
+    );
   });
 });

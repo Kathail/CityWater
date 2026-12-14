@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Alert } from "../../components/Alert";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { translateApiError } from "../../lib/translateApiError";
 import { useAuth } from "../auth/useAuth";
@@ -57,7 +58,7 @@ export function ActivityTimeline({
 
   return (
     <section className="surface p-4">
-      <h2 className="text-xs font-medium uppercase tracking-wider text-slate-500">Activity</h2>
+      <h2 className="section-label">Activity</h2>
 
       <div className="mt-4 rounded border border-slate-800 bg-slate-950/40 p-4">
         <CommentComposer
@@ -76,7 +77,7 @@ export function ActivityTimeline({
 
       <ol className="mt-4 space-y-3">
         {rows.length === 0 && !comments.isLoading && !history.isLoading && (
-          <li className="text-sm text-slate-500">No activity yet. Be the first to comment.</li>
+          <li className="text-sm text-slate-400">No activity yet. Be the first to comment.</li>
         )}
         {rows.map((row) =>
           row.kind === "comment" ? (
@@ -129,12 +130,12 @@ function CommentRow({
   }
 
   return (
-    <li className="rounded-lg border border-slate-800 bg-slate-900/60 p-3">
+    <li className="rounded-md border border-slate-800 bg-slate-900/60 p-3">
       <div className="flex items-baseline justify-between gap-3">
         <div className="text-xs text-slate-400">
           <span className="text-slate-200 font-medium">{comment.author_name ?? "Unknown"}</span>
           <span className="ml-2">{relativeTime(comment.created_at)}</span>
-          {comment.edited_at && <span className="ml-2 italic text-slate-500">(edited)</span>}
+          {comment.edited_at && <span className="ml-2 italic text-slate-400">(edited)</span>}
         </div>
         {canEdit && !editing && (
           <div className="flex gap-2 text-xs">
@@ -151,7 +152,7 @@ function CommentRow({
                 setDeleteError(null);
                 setDeleteOpen(true);
               }}
-              className="text-red-400 hover:text-red-300"
+              className="text-rose-300 hover:text-rose-200"
             >
               Delete
             </button>
@@ -178,14 +179,16 @@ function CommentRow({
       {editing ? (
         <div className="mt-2 space-y-2">
           <textarea
+            aria-label="Edit comment"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             rows={3}
             className="block w-full rounded border border-slate-700 bg-slate-950/60 px-3 py-2 text-sm text-slate-100"
           />
-          {errorMessage && <p className="text-xs text-red-400">{errorMessage}</p>}
+          {errorMessage && <Alert>{errorMessage}</Alert>}
           <div className="flex justify-end gap-2">
             <button
+              type="button"
               onClick={() => {
                 setDraft(comment.body);
                 setEditing(false);
@@ -195,6 +198,7 @@ function CommentRow({
               Cancel
             </button>
             <button
+              type="button"
               onClick={save}
               disabled={update.isPending}
               className="btn-primary px-3 py-1.5 text-xs"
@@ -217,9 +221,9 @@ function EventRow({ event }: { event: HistoryEvent }) {
       <div className="flex-1 min-w-0 text-sm">
         <p className="text-slate-300">
           {formatEvent(event)}
-          {event.actor && <span className="text-slate-500"> — {event.actor}</span>}
+          {event.actor && <span className="text-slate-400"> — {event.actor}</span>}
         </p>
-        <p className="text-xs text-slate-500">{relativeTime(event.occurred_at)}</p>
+        <p className="text-xs text-slate-400">{relativeTime(event.occurred_at)}</p>
       </div>
     </li>
   );

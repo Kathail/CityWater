@@ -37,18 +37,18 @@ export function AppFooter({ user, tenant }: Props) {
       role="contentinfo"
       className="border-t border-dashed border-slate-800 bg-slate-950/60 px-4 py-2"
     >
-      <div className="mx-auto flex max-w-[1600px] flex-wrap items-baseline justify-between gap-x-6 gap-y-1 font-mono text-[10px] uppercase tracking-[0.18em]">
+      <div className="mx-auto flex max-w-[1600px] flex-wrap items-baseline justify-between gap-x-6 gap-y-1 font-mono text-[11px] uppercase tracking-[0.18em]">
         {/* Left — operator context. */}
-        <div className="flex items-baseline gap-2 text-slate-500">
-          <span className="text-slate-300">{user.full_name}</span>
-          <span className="text-slate-700">·</span>
+        <div className="flex items-baseline gap-2 text-slate-400">
+          <span className="text-slate-200">{user.full_name}</span>
+          <span aria-hidden="true" className="text-slate-600">·</span>
           <span>/{tenant.slug}</span>
-          <span className="text-slate-700">·</span>
+          <span aria-hidden="true" className="text-slate-600">·</span>
           <span>{role}</span>
         </div>
 
         {/* Center — legal. Marketing site footer mirrors this. */}
-        <div className="flex items-baseline gap-3 text-slate-500">
+        <div className="flex items-baseline gap-3 text-slate-400">
           <a
             href="https://citywater.ca/privacy"
             className="hover:text-signal"
@@ -57,7 +57,7 @@ export function AppFooter({ user, tenant }: Props) {
           >
             Privacy
           </a>
-          <span className="text-slate-700">·</span>
+          <span aria-hidden="true" className="text-slate-600">·</span>
           <a
             href="https://citywater.ca/terms"
             className="hover:text-signal"
@@ -66,18 +66,18 @@ export function AppFooter({ user, tenant }: Props) {
           >
             Terms
           </a>
-          <span className="text-slate-700">·</span>
+          <span aria-hidden="true" className="text-slate-600">·</span>
           <span>© {year} CityWater</span>
         </div>
 
         {/* Right — build metadata + health pulse. */}
-        <div className="flex items-baseline gap-2 text-slate-500">
+        <div className="flex items-baseline gap-2 text-slate-400">
           {health && (
             <>
               <span>{health.environment}</span>
-              <span className="text-slate-700">·</span>
-              <span className="text-slate-400">{health.version}</span>
-              <span className="text-slate-700">·</span>
+              <span aria-hidden="true" className="text-slate-600">·</span>
+              <span className="text-slate-300">{health.version}</span>
+              <span aria-hidden="true" className="text-slate-600">·</span>
             </>
           )}
           <HealthPulse status={health?.db ?? "loading"} />
@@ -93,7 +93,7 @@ function HealthPulse({ status }: { status: "ok" | "error" | "loading" }) {
       ? "bg-signal text-signal"
       : status === "error"
         ? "bg-rose-500 text-rose-300"
-        : "bg-slate-600 text-slate-500";
+        : "bg-slate-400 text-slate-400";
   const label = status === "ok" ? "Healthy" : status === "error" ? "Down" : "Probing";
   return (
     <span className="flex items-baseline gap-1.5">

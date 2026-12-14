@@ -8,12 +8,14 @@ from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import selectinload
 
 from app.api import validate_request as _validate
 from app.errors import ConflictError, NotFoundError, ValidationError
 from app.extensions import db
 from app.models import (
     Asset,
+    Crew,
     User,
     WorkOrder,
     WorkOrderAsset,
@@ -43,7 +45,12 @@ from app.schemas.work_order import (
 from app.services.audit import emit_event
 from app.services.exif import extract_metadata, strip_non_gps_exif
 from app.services.geometry import wkb_to_geojson
-from app.services.permissions import require_roles
+from app.services.permissions import (
+    can_view_work_order,
+    is_supervisor_or_admin,
+    require_roles,
+    user_roles,
+)
 from app.services.storage import upload_attachment
 from app.services.wo_number import next_wo_number
 from app.services.wo_state import is_reopen, validate_transition
@@ -51,6 +58,8 @@ from app.services.wo_state import is_reopen, validate_transition
 work_orders_bp = Blueprint("work_orders", __name__, url_prefix="/api/v1/work-orders")
 
 _ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024  # per-file
+
+_TERMINAL_WO_STATUSES = frozenset({"completed", "cancelled"})
 
 # MIME allowlists per attachment kind. Anything outside these is rejected.
 # `kind=photo` is intentionally narrower than the wider image/* family —
@@ -65,6 +74,13 @@ _PHOTO_MIME_ALLOW = frozenset(
         "image/webp",
     }
 )
+_OOXML_MIME_ALLOW = frozenset(
+    {
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }
+)
+_TEXT_MIME_ALLOW = frozenset({"text/plain", "text/csv"})
 _DOC_MIME_ALLOW = frozenset(
     {
         "application/pdf",
@@ -73,17 +89,14 @@ _DOC_MIME_ALLOW = frozenset(
         "image/jpeg",
         "image/png",
         "image/webp",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "text/plain",
-        "text/csv",
+        *_OOXML_MIME_ALLOW,
+        *_TEXT_MIME_ALLOW,
     }
 )
 _SKETCH_MIME_ALLOW = frozenset(
     {
         "image/jpeg",
         "image/png",
-        "image/svg+xml",  # operator-drawn sketches (rendered as download, not inline)
     }
 )
 
@@ -93,16 +106,15 @@ _MIME_ALLOWLISTS: dict[str, frozenset[str]] = {
     "sketch": _SKETCH_MIME_ALLOW,
 }
 
-# Magic-byte sniff for the most-confused MIME types. Maps the first few
-# bytes of a file to its actual MIME, so a `harmless.txt` that's really
-# an .exe is caught even though the client labelled it text/plain.
+# Magic-byte sniff for binary MIME types. Maps the first few bytes of a file
+# to its actual MIME so a mislabelled upload is caught regardless of client
+# Content-Type.
 _MAGIC_BYTES: tuple[tuple[bytes, str], ...] = (
     (b"\xff\xd8\xff", "image/jpeg"),
     (b"\x89PNG\r\n\x1a\n", "image/png"),
     (b"%PDF-", "application/pdf"),
     (b"GIF87a", "image/gif"),
     (b"GIF89a", "image/gif"),
-    (b"RIFF", "image/webp"),  # broad — webp wraps in RIFF; ok for our use
     (b"\x00\x00\x00\x18ftypheic", "image/heic"),
     (b"\x00\x00\x00\x18ftypheix", "image/heic"),
     (b"\x00\x00\x00\x18ftypmif1", "image/heif"),
@@ -112,10 +124,12 @@ _MAGIC_BYTES: tuple[tuple[bytes, str], ...] = (
 
 
 def _sniff_mime(blob: bytes) -> str | None:
-    """Best-effort magic-byte detection. Returns None for short blobs
-    or formats we don't have a signature for (caller should reject)."""
+    """Magic-byte detection. Returns None for short blobs or formats without a
+    known binary signature (callers must fail closed for non-text MIME types)."""
     if len(blob) < 8:
         return None
+    if blob.startswith(b"RIFF") and len(blob) >= 12 and blob[8:12] == b"WEBP":
+        return "image/webp"
     for prefix, mime in _MAGIC_BYTES:
         if blob.startswith(prefix):
             return mime
@@ -123,11 +137,11 @@ def _sniff_mime(blob: bytes) -> str | None:
 
 
 def _user_roles() -> set[str]:
-    return {r.code for r in current_user._get_current_object().roles}
+    return user_roles(current_user)
 
 
 def _is_supervisor_or_admin() -> bool:
-    return bool(_user_roles() & {"admin", "supervisor"})
+    return is_supervisor_or_admin(current_user)
 
 
 def _require_user_in_tenant(user_id: int) -> None:
@@ -147,11 +161,29 @@ def _require_user_in_tenant(user_id: int) -> None:
         )
 
 
+def _require_crew_in_tenant(crew_id: int) -> None:
+    """Reject a client-supplied crew_id that doesn't belong to the caller's tenant."""
+    found = db.session.scalar(
+        select(Crew.id).where(
+            Crew.id == crew_id,
+            Crew.tenant_id == current_user.tenant_id,
+        )
+    )
+    if not found:
+        raise ValidationError(f"crew {crew_id} not found", code="unknown_crew")
+
+
+def _require_mutable_wo(wo: WorkOrder) -> None:
+    """Lock terminal WOs (completed/cancelled) against edits until an admin reopens."""
+    if wo.status in _TERMINAL_WO_STATUSES:
+        raise ConflictError(
+            f"work order {wo.wo_number} is {wo.status} and cannot be modified until reopened by an admin",
+            code="wo_closed",
+        )
+
+
 def _can_view_wo(wo: WorkOrder) -> bool:
-    if _is_supervisor_or_admin() or "readonly" in _user_roles():
-        return True
-    # Tech: only their own assigned WOs
-    return wo.assigned_to == current_user.id
+    return can_view_work_order(current_user, wo)
 
 
 def _serialize_task(t: WorkOrderTask) -> dict[str, Any]:
@@ -299,7 +331,16 @@ def _list_item(wo: WorkOrder) -> dict[str, Any]:
 
 
 def _get_wo(wo_number: str) -> WorkOrder:
-    wo = db.session.scalar(select(WorkOrder).where(WorkOrder.wo_number == wo_number))
+    wo = db.session.scalar(
+        select(WorkOrder)
+        .options(
+            selectinload(WorkOrder.tasks),
+            selectinload(WorkOrder.time_logs),
+            selectinload(WorkOrder.materials),
+            selectinload(WorkOrder.attachments),
+        )
+        .where(WorkOrder.wo_number == wo_number)
+    )
     if not wo:
         raise NotFoundError(f"work order {wo_number} not found")
     if not _can_view_wo(wo):
@@ -366,7 +407,14 @@ def list_work_orders():
     if assigned_to == "me":
         stmt = stmt.where(WorkOrder.assigned_to == current_user.id)
     elif assigned_to:
-        stmt = stmt.where(WorkOrder.assigned_to == int(assigned_to))
+        try:
+            assigned_to_id = int(assigned_to)
+        except ValueError as e:
+            raise ValidationError(
+                "assigned_to must be 'me' or an integer user id",
+                code="bad_assigned_to",
+            ) from e
+        stmt = stmt.where(WorkOrder.assigned_to == assigned_to_id)
 
     crew_id = request.args.get("crew_id", type=int)
     if crew_id:
@@ -419,6 +467,15 @@ def list_work_orders():
 def create_work_order():
     data = _validate(WorkOrderCreate, request.get_json(silent=True) or {})
 
+    if not _is_supervisor_or_admin():
+        forbidden = {"assigned_to", "crew_id", "priority", "due_by"}
+        offending = sorted(forbidden & data.model_fields_set)
+        if offending:
+            raise ValidationError(
+                f"only admin/supervisor can set on create: {', '.join(offending)}",
+                code="forbidden_fields",
+            )
+
     asset_id = None
     location = None
     if data.asset_uid:
@@ -429,7 +486,9 @@ def create_work_order():
 
     template = None
     if data.from_template_id:
-        template = db.session.get(WoTemplate, data.from_template_id)
+        template = db.session.scalar(
+            select(WoTemplate).where(WoTemplate.id == data.from_template_id)
+        )
         if not template:
             raise ValidationError(f"template {data.from_template_id} not found", code="unknown_template")
 
@@ -450,6 +509,8 @@ def create_work_order():
     assigned_to = data.assigned_to
     if assigned_to is not None:
         _require_user_in_tenant(assigned_to)
+    if data.crew_id is not None:
+        _require_crew_in_tenant(data.crew_id)
     if assigned_to is None:
         from app.services.territory import primary_operator_for
 
@@ -546,6 +607,7 @@ def get_work_order(wo_number: str):
 def update_work_order(wo_number: str):
     data = _validate(WorkOrderUpdate, request.get_json(silent=True) or {})
     wo = _get_wo(wo_number)
+    _require_mutable_wo(wo)
 
     is_supervisor = _is_supervisor_or_admin()
     if not is_supervisor:
@@ -564,10 +626,11 @@ def update_work_order(wo_number: str):
     # frontend does on any "save" click) must not re-trigger the email.
     prev_assigned_to = wo.assigned_to
 
-    # Reject a cross-tenant assigned_to before mutating; same reason as
-    # in create_work_order — the notification path would email them.
+    # Reject a cross-tenant assigned_to / crew_id before mutating.
     if data.assigned_to is not None:
         _require_user_in_tenant(data.assigned_to)
+    if data.crew_id is not None:
+        _require_crew_in_tenant(data.crew_id)
 
     for field in (
         "category",
@@ -657,6 +720,7 @@ def add_wo_assets(wo_number: str):
     the WO. Idempotent — assets already attached are skipped silently."""
     data = _validate(WoAssetBulkAdd, request.get_json(silent=True) or {})
     wo = _get_wo(wo_number)
+    _require_mutable_wo(wo)
 
     # Resolve UIDs → assets in one query.
     assets = db.session.execute(select(Asset).where(Asset.asset_uid.in_(data.asset_uids))).scalars().all()
@@ -716,6 +780,7 @@ def add_wo_assets(wo_number: str):
 @require_roles("admin", "supervisor", "tech")
 def remove_wo_asset(wo_number: str, asset_uid: str):
     wo = _get_wo(wo_number)
+    _require_mutable_wo(wo)
     asset = db.session.scalar(select(Asset).where(Asset.asset_uid == asset_uid))
     if asset is None:
         raise NotFoundError(f"asset {asset_uid} not found")
@@ -766,6 +831,7 @@ def update_wo_asset(wo_number: str, asset_uid: str):
     completed_at = now, False → clear completed_at."""
     data = _validate(WoAssetUpdate, request.get_json(silent=True) or {})
     wo = _get_wo(wo_number)
+    _require_mutable_wo(wo)
     asset = db.session.scalar(select(Asset).where(Asset.asset_uid == asset_uid))
     if asset is None:
         raise NotFoundError(f"asset {asset_uid} not found")
@@ -779,7 +845,22 @@ def update_wo_asset(wo_number: str, asset_uid: str):
         raise NotFoundError(f"asset {asset_uid} not on {wo_number}")
 
     if data.role is not None:
-        row.role = data.role
+        if data.role == "primary" and row.role != "primary":
+            prior_primaries = db.session.scalars(
+                select(WorkOrderAsset).where(
+                    WorkOrderAsset.work_order_id == wo.id,
+                    WorkOrderAsset.role == "primary",
+                    WorkOrderAsset.asset_id != row.asset_id,
+                )
+            ).all()
+            for prior in prior_primaries:
+                prior.role = "affected"
+            if prior_primaries:
+                db.session.flush()
+            row.role = "primary"
+            wo.asset_id = row.asset_id
+        else:
+            row.role = data.role
     if data.sequence is not None:
         row.sequence = data.sequence
     if data.completed_at is not None:
@@ -807,6 +888,7 @@ def update_wo_asset(wo_number: str, asset_uid: str):
 def add_task(wo_number: str):
     data = _validate(TaskCreate, request.get_json(silent=True) or {})
     wo = _get_wo(wo_number)
+    _require_mutable_wo(wo)
     next_seq = max((t.sequence for t in wo.tasks), default=-1) + 1 if data.sequence is None else data.sequence
     task = WorkOrderTask(
         work_order_id=wo.id,
@@ -826,6 +908,7 @@ def add_task(wo_number: str):
 def update_task(wo_number: str, task_id: int):
     data = _validate(TaskUpdate, request.get_json(silent=True) or {})
     wo = _get_wo(wo_number)
+    _require_mutable_wo(wo)
     task = db.session.get(WorkOrderTask, task_id)
     if not task or task.work_order_id != wo.id:
         raise NotFoundError(f"task {task_id} not found")
@@ -856,6 +939,7 @@ def update_task(wo_number: str, task_id: int):
 def log_time(wo_number: str):
     data = _validate(TimeLogCreate, request.get_json(silent=True) or {})
     wo = _get_wo(wo_number)
+    _require_mutable_wo(wo)
     if data.ended_at < data.started_at:
         raise ValidationError("ended_at must be >= started_at", code="bad_time_range")
 
@@ -882,6 +966,7 @@ def log_time(wo_number: str):
 def log_material(wo_number: str):
     data = _validate(MaterialCreate, request.get_json(silent=True) or {})
     wo = _get_wo(wo_number)
+    _require_mutable_wo(wo)
     entry = WorkOrderMaterial(
         work_order_id=wo.id,
         material_code=data.material_code,
@@ -908,8 +993,9 @@ def upload_attachment_endpoint(wo_number: str):
         raise ValidationError("kind must be photo, doc, or sketch", code="bad_kind")
 
     wo = _get_wo(wo_number)
+    _require_mutable_wo(wo)
 
-    blob = file.stream.read()
+    blob = file.stream.read(_ATTACHMENT_MAX_BYTES + 1)
     if len(blob) > _ATTACHMENT_MAX_BYTES:
         raise ValidationError(
             f"file exceeds {_ATTACHMENT_MAX_BYTES // (1024 * 1024)} MB",
@@ -918,7 +1004,7 @@ def upload_attachment_endpoint(wo_number: str):
 
     # Reject by client-supplied MIME first, then sniff actual bytes
     # to catch mislabelled uploads (`evil.html` posing as image/png).
-    # Both paths must agree before we accept the file. See WO-P0-5.
+    # Fail closed on unrecognized binary bytes. See WO-P0-5.
     client_mime = (file.mimetype or "application/octet-stream").lower()
     allow = _MIME_ALLOWLISTS[kind]
     if client_mime not in allow:
@@ -927,18 +1013,35 @@ def upload_attachment_endpoint(wo_number: str):
             code="bad_content_type",
         )
     sniffed_mime = _sniff_mime(blob)
-    # Special-case zip-wrapped office docs: sniff returns
-    # application/zip, client says docx/xlsx — both are accurate
-    # at different layers. Allow the more specific MIME through.
-    if (
-        sniffed_mime is not None
-        and sniffed_mime != client_mime
-        and not (sniffed_mime == "application/zip" and client_mime in _DOC_MIME_ALLOW)
-    ):
-        raise ValidationError(
-            f"file contents (sniffed as {sniffed_mime}) don't match declared content_type {client_mime}",
-            code="mime_mismatch",
-        )
+    if client_mime in _TEXT_MIME_ALLOW:
+        if sniffed_mime is not None:
+            raise ValidationError(
+                f"file contents (sniffed as {sniffed_mime}) don't match declared content_type {client_mime}",
+                code="mime_mismatch",
+            )
+        if b"\x00" in blob:
+            raise ValidationError("text upload contains binary NUL bytes", code="mime_mismatch")
+        try:
+            blob.decode("utf-8")
+        except UnicodeDecodeError as e:
+            raise ValidationError("text upload must be valid UTF-8", code="mime_mismatch") from e
+    else:
+        if sniffed_mime is None:
+            raise ValidationError(
+                f"could not verify binary signature for content_type {client_mime!r}",
+                code="mime_mismatch",
+            )
+        if sniffed_mime == "application/zip":
+            if client_mime not in _OOXML_MIME_ALLOW:
+                raise ValidationError(
+                    f"file contents (sniffed as {sniffed_mime}) don't match declared content_type {client_mime}",
+                    code="mime_mismatch",
+                )
+        elif sniffed_mime != client_mime:
+            raise ValidationError(
+                f"file contents (sniffed as {sniffed_mime}) don't match declared content_type {client_mime}",
+                code="mime_mismatch",
+            )
     content_type = client_mime
 
     coords = None
@@ -950,8 +1053,11 @@ def upload_attachment_endpoint(wo_number: str):
         coords, taken_at = extract_metadata(BytesIO(blob))
         try:
             upload_blob = strip_non_gps_exif(BytesIO(blob))
-        except Exception:
-            upload_blob = blob
+        except Exception as e:
+            raise ValidationError(
+                "uploaded photo could not be decoded or sanitized",
+                code="invalid_image",
+            ) from e
 
     from io import BytesIO
 

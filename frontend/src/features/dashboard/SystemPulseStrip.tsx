@@ -71,17 +71,17 @@ function Spark({
       {/* Week-over-week caption — operator's first read of this panel.
           A bare "6 this week" doesn't tell them whether the team is
           ahead, behind, or holding steady; the comparison does. */}
-      <div className="mb-2 flex items-baseline gap-1.5 font-mono text-[10px] uppercase tracking-wider">
+      <div className="mb-2 flex items-baseline gap-1.5 font-mono text-[11px] uppercase tracking-wider">
         <span className={`tabular-nums ${
-          delta > 0 ? "text-emerald-300" : delta < 0 ? "text-rose-300" : "text-slate-500"
+          delta > 0 ? "text-emerald-300" : delta < 0 ? "text-rose-300" : "text-slate-400"
         }`}>
           {delta > 0 ? "▲" : delta < 0 ? "▼" : "·"} {Math.abs(delta)}
         </span>
-        <span className="text-slate-500">vs last wk ({lastWeekTotal})</span>
+        <span className="text-slate-400">vs last wk ({lastWeekTotal})</span>
       </div>
       <div
         className="relative flex h-20 items-end gap-1"
-        role="img"
+        role="group"
         aria-label={`Daily completed work for the past 7 days. ${closedThisWeek} this week, ${lastWeekTotal} last week.`}
       >
         {/* Ghost reference line at last week's daily average — gives
@@ -122,7 +122,7 @@ function Spark({
                   style={{ minHeight: d.completed > 0 ? "3px" : "0", height: `${ratio * 100}%` }}
                 />
               </div>
-              <span className="text-center font-mono text-[9px] uppercase text-slate-600 group-hover/bar:text-slate-300">
+              <span className="text-center font-mono text-[10px] uppercase text-slate-400 group-hover/bar:text-slate-200">
                 {dayLabel.slice(0, 1)}
               </span>
             </Link>
@@ -146,7 +146,7 @@ function AreaChips({
         <h3 className="mb-2 section-label-strong">
           Service areas
         </h3>
-        <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-slate-600">
+        <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-slate-400">
           None configured
         </p>
       </div>
@@ -198,7 +198,7 @@ function AreaChips({
                   <span className="text-[12px] text-slate-200 truncate max-w-[12rem]">
                     {a.name}
                   </span>
-                  <span className="font-mono text-[10px] tabular-nums text-slate-500">
+                  <span className="font-mono text-[11px] tabular-nums text-slate-400">
                     {total}
                   </span>
                   {isHot && (
@@ -238,7 +238,7 @@ function CategoryMix({
         </span>
       </div>
       {total === 0 ? (
-        <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-slate-600">
+        <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-slate-400">
           Nothing logged
         </p>
       ) : (
@@ -255,7 +255,7 @@ function CategoryMix({
                     <span className="capitalize text-slate-300 group-hover/cat:text-slate-100">
                       {b.category.replace(/_/g, " ")}
                     </span>
-                    <span className="font-mono tabular-nums text-slate-500">{b.count}</span>
+                    <span className="font-mono tabular-nums text-slate-400">{b.count}</span>
                   </div>
                   <div className="mt-1 h-[3px] w-full overflow-hidden rounded-full bg-slate-800">
                     <div

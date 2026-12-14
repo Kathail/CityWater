@@ -31,24 +31,36 @@ export function AdminAssetClassesPage() {
     }
   }, [current]);
 
-  const save = useMutation<AssetClassRead, Error, void>({
-    mutationFn: () => {
+  const save = useMutation<AssetClassRead, Error, Record<string, unknown>>({
+    mutationFn: (parsed) => {
       if (!current) throw new Error("no class selected");
-      let parsed: Record<string, unknown>;
-      try {
-        parsed = JSON.parse(schemaText);
-      } catch (e) {
-        throw new Error(`JSON parse error: ${e instanceof Error ? e.message : String(e)}`);
-      }
       return updateAssetClass(current.code, { attribute_schema: parsed });
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["admin", "asset-classes"] });
+      qc.invalidateQueries({ queryKey: ["asset-classes"] });
       setSavedAt(new Date().toLocaleTimeString());
       setErrorMessage(null);
     },
     onError: (e) => setErrorMessage(translateApiError(e)),
   });
+
+  function handleSave() {
+    if (!current) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(schemaText);
+    } catch (e) {
+      setErrorMessage(`JSON parse error: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      setErrorMessage("Schema must be a JSON object.");
+      return;
+    }
+    setErrorMessage(null);
+    save.mutate(parsed as Record<string, unknown>);
+  }
 
   if (query.isLoading) return <LoadingState />;
   if (query.isError)
@@ -127,7 +139,7 @@ export function AdminAssetClassesPage() {
               >
                 Reset
               </Button>
-              <Button onClick={() => save.mutate()} disabled={save.isPending || !dirty}>
+              <Button onClick={handleSave} disabled={save.isPending || !dirty}>
                 {save.isPending ? "Saving…" : "Save"}
               </Button>
             </div>

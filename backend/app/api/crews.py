@@ -4,10 +4,11 @@ from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
-from app.errors import ValidationError
+from app.errors import ConflictError, ValidationError
 from app.extensions import db
-from app.models import Crew
+from app.models import Crew, User
 from app.schemas.work_order import CrewCreate, CrewRead
 from app.services.permissions import require_roles
 
@@ -34,6 +35,19 @@ def create_crew():
     except PydanticValidationError as e:
         raise ValidationError(str(e.errors())) from e
 
+    if data.lead_user_id is not None:
+        lead = db.session.scalar(
+            select(User.id).where(
+                User.id == data.lead_user_id,
+                User.tenant_id == current_user.tenant_id,
+            )
+        )
+        if lead is None:
+            raise ValidationError(
+                f"lead_user_id {data.lead_user_id} not found",
+                code="unknown_lead_user",
+            )
+
     crew = Crew(
         tenant_id=current_user.tenant_id,
         name=data.name,
@@ -41,6 +55,10 @@ def create_crew():
         is_active=True,
     )
     db.session.add(crew)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError as e:
+        db.session.rollback()
+        raise ConflictError(f"crew {data.name!r} already exists", code="crew_name_taken") from e
     db.session.refresh(crew)
     return jsonify(_payload(crew)), 201

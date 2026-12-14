@@ -27,6 +27,12 @@ export class ExpressionError extends Error {}
 export class ExpressionParseError extends ExpressionError {}
 export class ExpressionEvalError extends ExpressionError {}
 
+export const MAX_EXPR_LENGTH = 2048;
+export const MAX_TOKENS = 256;
+export const MAX_DEPTH = 32;
+
+const BLOCKED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 // ---------- AST ----------
 
 type Lit = { kind: "lit"; value: unknown };
@@ -50,9 +56,18 @@ type Token =
     };
 
 function tokenize(src: string): Token[] {
+  if (src.length > MAX_EXPR_LENGTH) {
+    throw new ExpressionParseError(`expression exceeds maximum length of ${MAX_EXPR_LENGTH}`);
+  }
   const out: Token[] = [];
   let i = 0;
   const n = src.length;
+  const push = (tok: Token) => {
+    if (out.length >= MAX_TOKENS) {
+      throw new ExpressionParseError(`expression exceeds maximum token count of ${MAX_TOKENS}`);
+    }
+    out.push(tok);
+  };
   while (i < n) {
     const c = src[i];
     if (/\s/.test(c)) {
@@ -65,7 +80,7 @@ function tokenize(src: string): Token[] {
       const chunk = src.slice(i, j);
       const value = Number(chunk);
       if (Number.isNaN(value)) throw new ExpressionParseError(`bad number ${chunk}`);
-      out.push({ type: "NUMBER", value });
+      push({ type: "NUMBER", value });
       i = j;
       continue;
     }
@@ -83,7 +98,7 @@ function tokenize(src: string): Token[] {
         }
       }
       if (j >= n) throw new ExpressionParseError("unterminated string literal");
-      out.push({ type: "STRING", value: buf.join("") });
+      push({ type: "STRING", value: buf.join("") });
       i = j + 1;
       continue;
     }
@@ -95,17 +110,17 @@ function tokenize(src: string): Token[] {
         let k = j;
         while (k < n && /\s/.test(src[k])) k++;
         if (src.slice(k, k + 2) === "in" && (k + 2 === n || !/[A-Za-z0-9_]/.test(src[k + 2]))) {
-          out.push({ type: "NOT_IN" });
+          push({ type: "NOT_IN" });
           i = k + 2;
           continue;
         }
         throw new ExpressionParseError("'not' must be followed by 'in'");
       }
-      if (word === "true") out.push({ type: "TRUE" });
-      else if (word === "false") out.push({ type: "FALSE" });
-      else if (word === "null") out.push({ type: "NULL" });
-      else if (word === "in") out.push({ type: "IN" });
-      else out.push({ type: "IDENT", value: word });
+      if (word === "true") push({ type: "TRUE" });
+      else if (word === "false") push({ type: "FALSE" });
+      else if (word === "null") push({ type: "NULL" });
+      else if (word === "in") push({ type: "IN" });
+      else push({ type: "IDENT", value: word });
       i = j;
       continue;
     }
@@ -118,7 +133,7 @@ function tokenize(src: string): Token[] {
       two === "<=" ||
       two === ">="
     ) {
-      out.push({ type: two });
+      push({ type: two });
       i += 2;
       continue;
     }
@@ -132,7 +147,7 @@ function tokenize(src: string): Token[] {
       c === ">" ||
       c === "!"
     ) {
-      out.push({ type: c });
+      push({ type: c });
       i++;
       continue;
     }
@@ -147,10 +162,23 @@ function tokenize(src: string): Token[] {
 const COMP_OPS = new Set(["==", "!=", "<", "<=", ">", ">=", "IN", "NOT_IN"]);
 
 class Parser {
+  private depth = 0;
+
   constructor(
     private toks: Token[],
     private i = 0,
   ) {}
+
+  private enter(): void {
+    this.depth += 1;
+    if (this.depth > MAX_DEPTH) {
+      throw new ExpressionParseError(`expression exceeds maximum nesting depth of ${MAX_DEPTH}`);
+    }
+  }
+
+  private leave(): void {
+    this.depth -= 1;
+  }
 
   private peek(): Token {
     return this.toks[this.i];
@@ -193,7 +221,12 @@ class Parser {
   private notExpr(): Node {
     if (this.peek().type === "!") {
       this.eat();
-      return { kind: "not", inner: this.notExpr() };
+      this.enter();
+      try {
+        return { kind: "not", inner: this.notExpr() };
+      } finally {
+        this.leave();
+      }
     }
     return this.cmp();
   }
@@ -233,22 +266,32 @@ class Parser {
     }
     if (t.type === "(") {
       this.eat();
-      const inner = this.or();
-      this.expect(")");
-      return inner;
+      this.enter();
+      try {
+        const inner = this.or();
+        this.expect(")");
+        return inner;
+      } finally {
+        this.leave();
+      }
     }
     if (t.type === "[") {
       this.eat();
-      const items: Node[] = [];
-      if (this.peek().type !== "]") {
-        items.push(this.value());
-        while (this.peek().type === ",") {
-          this.eat();
+      this.enter();
+      try {
+        const items: Node[] = [];
+        if (this.peek().type !== "]") {
           items.push(this.value());
+          while (this.peek().type === ",") {
+            this.eat();
+            items.push(this.value());
+          }
         }
+        this.expect("]");
+        return { kind: "arr", items };
+      } finally {
+        this.leave();
       }
-      this.expect("]");
-      return { kind: "arr", items };
     }
     throw new ExpressionParseError(`unexpected token ${t.type}`);
   }
@@ -258,6 +301,9 @@ class Parser {
 const parseCache = new Map<string, Node>();
 
 export function parse(expression: string): Node {
+  if (expression.length > MAX_EXPR_LENGTH) {
+    throw new ExpressionParseError(`expression exceeds maximum length of ${MAX_EXPR_LENGTH}`);
+  }
   const cached = parseCache.get(expression);
   if (cached) return cached;
   const node = new Parser(tokenize(expression)).parse();
@@ -271,8 +317,10 @@ export function parse(expression: string): Node {
 function resolve(path: readonly string[], ctx: unknown): unknown {
   let cur: unknown = ctx;
   for (const part of path) {
+    if (BLOCKED_KEYS.has(part)) return null;
     if (cur === null || cur === undefined) return null;
     if (typeof cur !== "object") return null;
+    if (!Object.prototype.hasOwnProperty.call(cur, part)) return null;
     cur = (cur as Record<string, unknown>)[part];
     if (cur === undefined) return null;
   }

@@ -41,6 +41,8 @@ export function OfflineBanner({ onOpenConflicts }: Props) {
 
   return (
     <div
+      role="status"
+      aria-live="polite"
       className={`flex items-center justify-between gap-3 border-b px-4 py-2 text-sm ${
         online
           ? "border-amber-500/20 bg-amber-500/5 text-amber-200"
@@ -49,11 +51,12 @@ export function OfflineBanner({ onOpenConflicts }: Props) {
     >
       <div className="flex items-center gap-3">
         <span
+          aria-hidden="true"
           className={`inline-block h-2 w-2 animate-pulse rounded-full ${
             online ? "bg-amber-400" : "bg-rose-400"
           }`}
         />
-        <span className="font-mono text-[10px] uppercase tracking-[0.22em]">
+        <span className="font-mono text-[11px] uppercase tracking-[0.22em]">
           {online ? "Pending sync" : "Offline"}
           {counts.queued > 0 && ` · ${counts.queued} queued`}
           {counts.conflict > 0 &&
@@ -63,12 +66,12 @@ export function OfflineBanner({ onOpenConflicts }: Props) {
       </div>
       <div className="flex items-center gap-2">
         {counts.conflict + counts.failed > 0 && (
-          <button onClick={onOpenConflicts} className="btn-ghost btn-sm">
+          <button type="button" onClick={onOpenConflicts} className="btn-ghost btn-sm">
             Review
           </button>
         )}
         {online && counts.queued > 0 && (
-          <button onClick={syncNow} disabled={draining} className="btn-primary btn-sm">
+          <button type="button" onClick={syncNow} disabled={draining} className="btn-primary btn-sm">
             {draining ? "Syncing…" : "Sync now"}
           </button>
         )}

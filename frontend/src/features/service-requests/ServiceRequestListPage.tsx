@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { PageHeader } from "../../components/PageHeader";
+import { PaginationBar } from "../../components/PaginationBar";
 import { Dash } from "../../components/Dash";
 import { RowActions } from "../../components/RowActions";
-import { EmptyState } from "../../components/States";
+import { EmptyState, ErrorState, LoadingState } from "../../components/States";
 import { StatusPill } from "../../components/StatusPill";
 import { SummaryBar } from "../../components/SummaryBar";
 import { showToast } from "../../lib/toast";
@@ -122,11 +123,24 @@ export function ServiceRequestListPage() {
   // Dispatch dialog which also creates the linked WO).
   type MutableSrStatus = "new" | "triaged" | "closed" | "duplicate";
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const pendingTimersRef = useRef<Set<number>>(new Set());
+
+  // Cancel any deferred toast-undo timers on unmount (e.g. navigation or
+  // sign-out) so mutations never fire after leaving the page.
+  useEffect(() => {
+    const timers = pendingTimersRef.current;
+    return () => {
+      for (const id of timers) window.clearTimeout(id);
+      timers.clear();
+    };
+  }, []);
+
   const update = useMutation<unknown, Error, { sr: string; status: MutableSrStatus }>({
     mutationFn: ({ sr, status }) => updateServiceRequest(sr, { status }),
     onSuccess: () => {
       setErrorMessage(null);
       queryClient.invalidateQueries({ queryKey: ["service-requests"] });
+      queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
     onError: (e) => setErrorMessage(translateApiError(e)),
@@ -143,8 +157,10 @@ export function ServiceRequestListPage() {
   function deferMutate(sr: string, status: MutableSrStatus, label: string) {
     let cancelled = false;
     const timer = window.setTimeout(() => {
+      pendingTimersRef.current.delete(timer);
       if (!cancelled) update.mutate({ sr, status });
     }, 4000);
+    pendingTimersRef.current.add(timer);
     showToast({
       message: `${sr} ${label}.`,
       tone: "success",
@@ -152,6 +168,7 @@ export function ServiceRequestListPage() {
       undo: () => {
         cancelled = true;
         window.clearTimeout(timer);
+        pendingTimersRef.current.delete(timer);
       },
     });
   }
@@ -166,9 +183,11 @@ export function ServiceRequestListPage() {
     if (srs.length === 0) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
+      pendingTimersRef.current.delete(timer);
       if (cancelled) return;
       for (const sr of srs) update.mutate({ sr, status });
     }, 4000);
+    pendingTimersRef.current.add(timer);
     showToast({
       message: `${srs.length} request${srs.length === 1 ? "" : "s"} ${label}.`,
       tone: "success",
@@ -176,6 +195,7 @@ export function ServiceRequestListPage() {
       undo: () => {
         cancelled = true;
         window.clearTimeout(timer);
+        pendingTimersRef.current.delete(timer);
       },
     });
     setSelected(new Set());
@@ -388,7 +408,7 @@ export function ServiceRequestListPage() {
           <button
             type="button"
             onClick={() => deferBulk([...selected], "closed", "closed")}
-            className="rounded border border-red-500/40 px-2 py-1 text-xs text-red-200 hover:border-red-400"
+            className="rounded border border-rose-500/40 px-2 py-1 text-xs text-rose-200 hover:border-rose-400"
           >
             Close
           </button>
@@ -402,11 +422,15 @@ export function ServiceRequestListPage() {
         </div>
       )}
 
+      {query.isError && (
+        <ErrorState message={translateApiError(query.error)} retry={() => query.refetch()} />
+      )}
+
       <div className="overflow-x-auto rounded border border-slate-800 bg-slate-900">
         <table className="w-full text-sm">
           <thead className="bg-slate-800/50 text-left text-xs uppercase text-slate-400">
             <tr>
-              <th className="w-8 px-3 py-2">
+              <th scope="col" className="w-8 px-3 py-2">
                 <input
                   type="checkbox"
                   aria-label="Select all"
@@ -417,25 +441,34 @@ export function ServiceRequestListPage() {
                   className="h-4 w-4"
                 />
               </th>
-              <th className="px-3 py-2">Number</th>
-              <th className="px-3 py-2">Status</th>
-              <th className="px-3 py-2">Priority</th>
-              <th className="px-3 py-2">Category</th>
-              <th className="px-3 py-2">Domain</th>
-              <th className="px-3 py-2">Caller</th>
-              <th className="px-3 py-2">Address</th>
-              <th className="px-3 py-2">Reported</th>
-              <th className="px-3 py-2">WO</th>
-              <th className="px-3 py-2 text-right" />
+              <th scope="col" className="px-3 py-2">Number</th>
+              <th scope="col" className="px-3 py-2">Status</th>
+              <th scope="col" className="px-3 py-2">Priority</th>
+              <th scope="col" className="px-3 py-2">Category</th>
+              <th scope="col" className="px-3 py-2">Domain</th>
+              <th scope="col" className="px-3 py-2">Caller</th>
+              <th scope="col" className="px-3 py-2">Address</th>
+              <th scope="col" className="px-3 py-2">Reported</th>
+              <th scope="col" className="px-3 py-2">WO</th>
+              <th scope="col" className="px-3 py-2 text-right">
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800">
+            {query.isLoading && (
+              <tr>
+                <td colSpan={11} className="p-0">
+                  <LoadingState />
+                </td>
+              </tr>
+            )}
             {visibleItems.map((sr) => {
               const urgent = sr.priority === "emergency" || sr.priority === "high";
               return (
                 <tr
                   key={sr.sr_number}
-                  className={`hover:bg-slate-800/40 ${urgent && sr.status !== "closed" ? "bg-red-500/[0.03]" : ""}`}
+                  className={`hover:bg-slate-800/40 ${urgent && sr.status !== "closed" ? "bg-rose-500/[0.03]" : ""}`}
                 >
                   <td className="px-3 py-2">
                     <input
@@ -540,7 +573,7 @@ export function ServiceRequestListPage() {
                 </tr>
               );
             })}
-            {visibleItems.length === 0 && (
+            {!query.isLoading && !query.isError && visibleItems.length === 0 && (
               <tr>
                 <td colSpan={11} className="p-0">
                   <EmptyState
@@ -581,6 +614,14 @@ export function ServiceRequestListPage() {
         </table>
       </div>
 
+      <PaginationBar
+        page={params.page ?? 1}
+        perPage={params.page_size ?? 50}
+        total={query.data?.total ?? 0}
+        onPageChange={(nextPage) => setParam("page", String(nextPage))}
+        itemLabel="service requests"
+      />
+
       {intakeOpen && <IntakeDialog onClose={() => setIntakeOpen(false)} />}
 
       {bulkDispatchOpen && (
@@ -619,18 +660,39 @@ function ScopeTabs({
   scope: "attention" | "all";
   onChange: (s: "attention" | "all") => void;
 }) {
+  const keys = ["attention", "all"] as const;
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  function onKeyDown(e: React.KeyboardEvent, idx: number) {
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % keys.length;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + keys.length) % keys.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = keys.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    onChange(keys[nextIdx]);
+    tabRefs.current[nextIdx]?.focus();
+  }
+
   return (
     <div
       role="tablist"
+      aria-label="Service request status filter"
       className="inline-flex rounded border border-slate-700 bg-slate-950/40 p-0.5"
     >
-      {(["attention", "all"] as const).map((k) => (
+      {keys.map((k, idx) => (
         <button
           key={k}
+          ref={(el) => {
+            tabRefs.current[idx] = el;
+          }}
           role="tab"
+          tabIndex={scope === k ? 0 : -1}
           aria-selected={scope === k}
           type="button"
           onClick={() => onChange(k)}
+          onKeyDown={(e) => onKeyDown(e, idx)}
           className={`rounded px-3 py-1 text-xs capitalize transition-colors ${
             scope === k ? "bg-signal/20 text-white" : "text-slate-400 hover:text-slate-100"
           }`}

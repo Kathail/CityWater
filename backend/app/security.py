@@ -17,11 +17,14 @@ The CSP is intentionally tight. Notable allowances:
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 
 from flask import Flask, Response, g, request
 
 logger = logging.getLogger(__name__)
+
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 CSP = "; ".join(
     [
@@ -55,19 +58,16 @@ PERMISSIONS_POLICY = ", ".join(
 
 
 def _is_secure() -> bool:
-    if request.is_secure:
-        return True
-    fwd = request.headers.get("X-Forwarded-Proto", "")
-    return fwd.lower() == "https"
+    return request.is_secure
 
 
 def install(app: Flask) -> None:
     @app.before_request
     def _assign_request_id() -> None:
-        # Honor an upstream request ID if a load balancer set one, so a
-        # single trace can be correlated end-to-end. Otherwise mint our own.
-        incoming = request.headers.get("X-Request-ID")
-        g.request_id = incoming if incoming else uuid.uuid4().hex
+        # Honor an upstream request ID if a load balancer set a well-formed one,
+        # so a single trace can be correlated end-to-end. Otherwise mint our own.
+        incoming = request.headers.get("X-Request-ID", "")
+        g.request_id = incoming if _REQUEST_ID_RE.match(incoming) else uuid.uuid4().hex
 
     @app.after_request
     def _security_headers(resp: Response) -> Response:

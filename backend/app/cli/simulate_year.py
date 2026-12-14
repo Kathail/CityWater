@@ -947,6 +947,7 @@ def register(app: Flask) -> None:
     @with_appcontext
     def simulate_year(tenant_slug: str, seed: int, force: bool):
         tenant = db.session.scalar(
+            # justified: CLI simulation resolves the target tenant by slug before scoping all operations to tenant.id
             select(Tenant).where(Tenant.slug == tenant_slug).execution_options(skip_tenant_filter=True)
         )
         if tenant is None:

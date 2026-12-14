@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from datetime import date as Date
-from datetime import datetime
+from datetime import UTC, date, datetime
 
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
@@ -24,23 +23,29 @@ daily_assignments_bp = Blueprint(
 )
 
 
-def _serialize(da: DailyAssignment) -> dict:
-    """Hydrate the row with the operator + area display fields the
-    planning UI renders. The page lists ~10–50 assignments per day so
-    the per-row eager loads are fine; if this grows we can switch to a
-    single JOIN.
-
-    Uses select() instead of session.get() because session.get() hits
-    the identity map and bypasses the tenant-filter listener — same
-    anti-pattern called out in service_requests.py::_payload."""
-    user = (
-        db.session.scalar(select(User).where(User.id == da.user_id))
-        if da.user_id else None
-    )
-    area = (
-        db.session.scalar(select(ServiceArea).where(ServiceArea.id == da.area_id))
-        if da.area_id else None
-    )
+def _serialize(
+    da: DailyAssignment,
+    *,
+    users_by_id: dict[int, User] | None = None,
+    areas_by_id: dict[int, ServiceArea] | None = None,
+) -> dict:
+    """Hydrate the row with the operator + area display fields the planning UI renders."""
+    if users_by_id is not None:
+        user = users_by_id.get(da.user_id) if da.user_id else None
+    else:
+        user = (
+            db.session.scalar(select(User).where(User.id == da.user_id))
+            if da.user_id
+            else None
+        )
+    if areas_by_id is not None:
+        area = areas_by_id.get(da.area_id) if da.area_id else None
+    else:
+        area = (
+            db.session.scalar(select(ServiceArea).where(ServiceArea.id == da.area_id))
+            if da.area_id
+            else None
+        )
     return {
         "id": da.id,
         "user_id": da.user_id,
@@ -59,26 +64,47 @@ def _serialize(da: DailyAssignment) -> dict:
 @login_required
 @require_roles("admin", "supervisor", "tech")
 def list_daily_assignments():
-    """List the day's roster. `?date=YYYY-MM-DD` filters; missing means
-    today (in the server's local date — operators planning across
-    midnight are an open question, not solved here)."""
+    """List the day's roster. `?date=YYYY-MM-DD` filters; missing means today (UTC)."""
     raw = request.args.get("date")
     if raw:
         try:
-            on_date = Date.fromisoformat(raw)
+            on_date = date.fromisoformat(raw)
         except ValueError as e:
             raise ValidationError("`date` must be YYYY-MM-DD", code="bad_date") from e
     else:
-        on_date = datetime.now().date()
+        on_date = datetime.now(UTC).date()
 
     rows = db.session.scalars(
         select(DailyAssignment)
         .where(DailyAssignment.on_date == on_date)
         .order_by(DailyAssignment.area_id, DailyAssignment.priority, DailyAssignment.id)
     ).all()
+
+    user_ids = {r.user_id for r in rows if r.user_id is not None}
+    area_ids = {r.area_id for r in rows if r.area_id is not None}
+    users_by_id: dict[int, User] = {}
+    if user_ids:
+        users_by_id = {
+            u.id: u
+            for u in db.session.scalars(select(User).where(User.id.in_(user_ids))).all()
+        }
+    areas_by_id: dict[int, ServiceArea] = {}
+    if area_ids:
+        areas_by_id = {
+            a.id: a
+            for a in db.session.scalars(
+                select(ServiceArea).where(ServiceArea.id.in_(area_ids))
+            ).all()
+        }
+
     return jsonify(
         DailyAssignmentListResponse(
-            items=[DailyAssignmentRead.model_validate(_serialize(r)) for r in rows],
+            items=[
+                DailyAssignmentRead.model_validate(
+                    _serialize(r, users_by_id=users_by_id, areas_by_id=areas_by_id)
+                )
+                for r in rows
+            ],
             on_date=on_date,
         ).model_dump(mode="json")
     )

@@ -12,6 +12,7 @@ from app.schemas.cctv import CctvData
 
 def _known_codes() -> set[str]:
     rows = db.session.scalars(
+        # justified: PacpCode is a globally shared read-only standards catalog with no tenant_id
         select(PacpCode.code).where(PacpCode.is_active.is_(True)).execution_options(skip_tenant_filter=True)
     ).all()
     return set(rows)

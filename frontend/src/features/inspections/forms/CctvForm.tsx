@@ -78,7 +78,7 @@ export function CctvForm({ onChange }: Props) {
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <label className="block">
           <span className="text-xs text-slate-300">Standard</span>
           <select
@@ -150,9 +150,9 @@ export function CctvForm({ onChange }: Props) {
           {observations.map((o, i) => (
             <div
               key={i}
-              className="grid grid-cols-12 gap-1 items-end border border-slate-800 rounded p-2 bg-slate-900"
+              className="grid grid-cols-1 gap-2 items-end border border-slate-800 rounded p-2 bg-slate-900 sm:grid-cols-12 sm:gap-1"
             >
-              <label className="block col-span-2">
+              <label className="block sm:col-span-2">
                 <span className="text-xs text-slate-300">Distance (m)</span>
                 <input
                   type="number"
@@ -162,7 +162,7 @@ export function CctvForm({ onChange }: Props) {
                   className="mt-1 block w-full rounded border border-slate-700 px-1 py-0.5 text-sm"
                 />
               </label>
-              <label className="block col-span-3">
+              <label className="block sm:col-span-3">
                 <span className="text-xs text-slate-300">Code</span>
                 <select
                   value={o.code}
@@ -177,7 +177,7 @@ export function CctvForm({ onChange }: Props) {
                   ))}
                 </select>
               </label>
-              <label className="block col-span-1">
+              <label className="block sm:col-span-1">
                 <span className="text-xs text-slate-300">From</span>
                 <input
                   type="number"
@@ -188,7 +188,7 @@ export function CctvForm({ onChange }: Props) {
                   className="mt-1 block w-full rounded border border-slate-700 px-1 py-0.5 text-sm"
                 />
               </label>
-              <label className="block col-span-1">
+              <label className="block sm:col-span-1">
                 <span className="text-xs text-slate-300">To</span>
                 <input
                   type="number"
@@ -199,7 +199,7 @@ export function CctvForm({ onChange }: Props) {
                   className="mt-1 block w-full rounded border border-slate-700 px-1 py-0.5 text-sm"
                 />
               </label>
-              <label className="block col-span-3">
+              <label className="block sm:col-span-3">
                 <span className="text-xs text-slate-300">Remarks</span>
                 <input
                   value={o.remarks}
@@ -207,7 +207,7 @@ export function CctvForm({ onChange }: Props) {
                   className="mt-1 block w-full rounded border border-slate-700 px-1 py-0.5 text-sm"
                 />
               </label>
-              <div className="col-span-1 flex flex-col items-center gap-1 text-xs">
+              <div className="flex flex-row items-center gap-3 text-xs sm:col-span-1 sm:flex-col sm:gap-1">
                 <label className="flex items-center gap-1">
                   <input
                     type="checkbox"
@@ -228,7 +228,7 @@ export function CctvForm({ onChange }: Props) {
               <button
                 type="button"
                 onClick={() => setObservations((prev) => prev.filter((_, idx) => idx !== i))}
-                className="col-span-1 text-xs text-red-400 hover:underline"
+                className="text-left text-xs text-rose-300 hover:underline sm:col-span-1 sm:text-center"
               >
                 Remove
               </button>

@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
+import { Modal } from "../../components/Modal";
 import { translateApiError } from "../../lib/translateApiError";
 import { importPacp, type InspectionRead } from "./api";
 
@@ -40,46 +41,18 @@ export function ImportPacpDialog({ onClose }: Props) {
     upload.mutate();
   }
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !upload.isPending) onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, upload.isPending]);
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="import-pacp-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !upload.isPending) onClose();
-      }}
+    <Modal
+      open
+      onClose={onClose}
+      title="Import PACP survey"
+      maxWidthClass="max-w-md"
+      dismissible={!upload.isPending}
     >
-      <form
-        onSubmit={onSubmit}
-        className="w-full max-w-md rounded-lg bg-slate-900 p-5 shadow-xl space-y-3"
-      >
-        <header className="flex items-start justify-between">
-          <div>
-            <h2 id="import-pacp-title" className="text-lg font-semibold text-slate-100">
-              Import PACP survey
-            </h2>
-            <p className="text-xs text-slate-400 mt-1">
-              WinCan-style XML or JSON. Validated against the PACP code catalog.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-200"
-            aria-label="Close"
-          >
-            ✕
-          </button>
-        </header>
+      <form onSubmit={onSubmit} className="space-y-3">
+        <p className="text-xs text-slate-400">
+          WinCan-style XML or JSON. Validated against the PACP code catalog.
+        </p>
 
         <label className="block">
           <span className="text-xs text-slate-300">File</span>
@@ -91,7 +64,7 @@ export function ImportPacpDialog({ onClose }: Props) {
           />
         </label>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <label className="block">
             <span className="text-xs text-slate-300">Asset UID (optional)</span>
             <input
@@ -123,6 +96,6 @@ export function ImportPacpDialog({ onClose }: Props) {
           </Button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }

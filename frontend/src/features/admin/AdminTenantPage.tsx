@@ -3,10 +3,12 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { ErrorState, LoadingState } from "../../components/States";
+import { UnsavedChangesGuard } from "../../components/UnsavedChangesGuard";
 import { translateApiError } from "../../lib/translateApiError";
 import { type TenantRead, getTenant, updateTenant } from "./api";
 
-const inputClass = "mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm";
+const inputClass =
+  "mt-1 block w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-sm text-slate-100";
 
 const UNITS_OPTIONS = ["imperial", "metric"];
 const LOCALES = ["en-US", "en-CA", "en-GB", "es-ES", "fr-FR"];
@@ -22,15 +24,30 @@ export function AdminTenantPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
+  const baselineSettings = (query.data?.settings ?? {}) as Record<string, unknown>;
+  const baselineName = query.data?.name ?? "";
+  const baselineLocale =
+    typeof baselineSettings.locale === "string" ? baselineSettings.locale : "en-US";
+  const baselineUnits =
+    typeof baselineSettings.units === "string" ? baselineSettings.units : "imperial";
+  const baselineLogoUrl =
+    typeof baselineSettings.logo_url === "string" ? baselineSettings.logo_url : "";
+
+  const dirty =
+    !!query.data &&
+    (name !== baselineName ||
+      locale !== baselineLocale ||
+      units !== baselineUnits ||
+      logoUrl !== baselineLogoUrl);
+
   useEffect(() => {
     if (query.data) {
-      setName(query.data.name);
-      const s = query.data.settings as Record<string, unknown>;
-      setLocale(typeof s.locale === "string" ? s.locale : "en-US");
-      setUnits(typeof s.units === "string" ? s.units : "imperial");
-      setLogoUrl(typeof s.logo_url === "string" ? s.logo_url : "");
+      setName(baselineName);
+      setLocale(baselineLocale);
+      setUnits(baselineUnits);
+      setLogoUrl(baselineLogoUrl);
     }
-  }, [query.data]);
+  }, [query.data, baselineName, baselineLocale, baselineUnits, baselineLogoUrl]);
 
   const save = useMutation<TenantRead, Error>({
     mutationFn: () =>
@@ -57,6 +74,7 @@ export function AdminTenantPage() {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!dirty) return;
     setSavedAt(null);
     save.mutate();
   }
@@ -64,8 +82,13 @@ export function AdminTenantPage() {
   return (
     <form
       onSubmit={onSubmit}
-      className="max-w-xl space-y-4 rounded border border-slate-800 bg-slate-900 p-4 text-sm"
+      className="max-w-xl space-y-4 rounded-md border border-slate-800 bg-slate-900 p-4 text-sm"
     >
+      <UnsavedChangesGuard
+        dirty={dirty}
+        title="Discard tenant settings?"
+        message="You have unsaved changes to your organization settings. Leave the page and lose them?"
+      />
       <label className="block">
         <span className="text-slate-200">Tenant name</span>
         <input
@@ -76,7 +99,7 @@ export function AdminTenantPage() {
         />
       </label>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label>
           <span className="text-slate-200">Locale</span>
           <select value={locale} onChange={(e) => setLocale(e.target.value)} className={inputClass}>
@@ -119,7 +142,7 @@ export function AdminTenantPage() {
       {savedAt && <Alert variant="success">Saved at {savedAt}.</Alert>}
 
       <div className="flex justify-end">
-        <Button type="submit" disabled={save.isPending}>
+        <Button type="submit" disabled={save.isPending || !dirty}>
           {save.isPending ? "Saving…" : "Save"}
         </Button>
       </div>

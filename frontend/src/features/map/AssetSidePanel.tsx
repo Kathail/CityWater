@@ -35,6 +35,7 @@ interface Props {
 
 export function AssetSidePanel({ feature, onClose }: Props) {
   const { slug } = useParams<{ slug: string }>();
+  const encSlug = encodeURIComponent(slug ?? "");
 
   if (feature.kind === "work_order") {
     return (
@@ -49,7 +50,7 @@ export function AssetSidePanel({ feature, onClose }: Props) {
               label="Asset"
               valueNode={
                 <Link
-                  to={`/${slug}/assets/${feature.asset_uid}`}
+                  to={`/${encSlug}/assets/${encodeURIComponent(feature.asset_uid)}`}
                   className="font-mono hover:text-cyan-100"
                 >
                   {feature.asset_uid}
@@ -59,8 +60,8 @@ export function AssetSidePanel({ feature, onClose }: Props) {
           )}
         </dl>
         <Link
-          to={`/${slug}/work-orders/${feature.wo_number}`}
-          className="mt-4 inline-block text-sm text-cyan-100 hover:text-cyan-100"
+          to={`/${encSlug}/work-orders/${encodeURIComponent(feature.wo_number)}`}
+          className="mt-4 inline-block text-sm text-signal hover:text-cyan-100 hover:underline"
         >
           Open work order →
         </Link>
@@ -81,7 +82,7 @@ export function AssetSidePanel({ feature, onClose }: Props) {
               label="Asset"
               valueNode={
                 <Link
-                  to={`/${slug}/assets/${feature.asset_uid}`}
+                  to={`/${encSlug}/assets/${encodeURIComponent(feature.asset_uid)}`}
                   className="font-mono hover:text-cyan-100"
                 >
                   {feature.asset_uid}
@@ -91,8 +92,8 @@ export function AssetSidePanel({ feature, onClose }: Props) {
           )}
         </dl>
         <Link
-          to={`/${slug}/service-requests/${feature.sr_number}`}
-          className="mt-4 inline-block text-sm text-cyan-100 hover:text-cyan-100"
+          to={`/${encSlug}/service-requests/${encodeURIComponent(feature.sr_number)}`}
+          className="mt-4 inline-block text-sm text-signal hover:text-cyan-100 hover:underline"
         >
           Open service request →
         </Link>
@@ -114,14 +115,14 @@ export function AssetSidePanel({ feature, onClose }: Props) {
       </dl>
       <div className="mt-4 flex flex-col gap-2">
         <Link
-          to={`/${slug}/assets/${feature.asset_uid}`}
-          className="text-sm text-cyan-100 hover:text-cyan-100"
+          to={`/${encSlug}/assets/${encodeURIComponent(feature.asset_uid)}`}
+          className="text-sm text-signal hover:text-cyan-100 hover:underline"
         >
           Open asset details →
         </Link>
         <Link
-          to={`/${slug}/work-orders?asset_uid=${encodeURIComponent(feature.asset_uid)}`}
-          className="text-sm text-slate-300 hover:text-cyan-100"
+          to={`/${encSlug}/work-orders?asset_uid=${encodeURIComponent(feature.asset_uid)}`}
+          className="text-sm text-slate-300 hover:text-cyan-100 hover:underline"
         >
           View work orders for this asset →
         </Link>
@@ -147,23 +148,24 @@ function PanelShell({
       // edge-to-edge (minus 8px) anchored bottom, max-height 60vh with
       // overflow-y so a long body still scrolls within the sheet
       // instead of pushing the map off-screen.
-      className="absolute inset-x-2 bottom-2 max-h-[60vh] overflow-y-auto rounded-lg border border-slate-800 bg-slate-900 p-4 shadow-2xl shadow-black/40 z-10 md:inset-x-auto md:bottom-auto md:right-4 md:top-4 md:max-h-none md:overflow-visible md:w-80"
+      className="absolute inset-x-2 bottom-2 z-10 max-h-[60vh] overflow-y-auto rounded-md border border-slate-700 bg-slate-900 p-4 md:inset-x-auto md:bottom-auto md:right-4 md:top-16 md:max-h-none md:w-80 md:overflow-visible"
       role="region"
       aria-label="Selected feature"
     >
-      <header className="flex items-start justify-between">
-        <div>
-          <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500">
+      <header className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
             {eyebrow}
           </p>
           <h3 className="font-mono text-base text-slate-100">{title}</h3>
         </div>
         <button
+          type="button"
           onClick={onClose}
           aria-label="Close panel"
-          className="text-slate-400 hover:text-slate-200"
+          className="flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded border border-slate-800 text-slate-400 transition-colors hover:border-slate-700 hover:bg-slate-800 hover:text-slate-100"
         >
-          ✕
+          <span aria-hidden="true">✕</span>
         </button>
       </header>
       {children}
@@ -183,7 +185,7 @@ function Tag({
   priority?: string;
 }) {
   const palette: Record<string, string> = {
-    emergency: "text-red-300",
+    emergency: "text-rose-300",
     high: "text-amber-300",
     normal: "text-cyan-100",
     low: "text-slate-400",

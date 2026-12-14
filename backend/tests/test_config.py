@@ -41,3 +41,20 @@ def test_database_url_normalisation(monkeypatch, raw: str, expected: str) -> Non
     monkeypatch.setenv("SECRET_KEY", "test")
     s = Settings(_env_file=None)  # type: ignore[arg-type]
     assert s.database_url == expected
+
+
+def test_secret_key_length_enforced_outside_dev_test(monkeypatch) -> None:
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("SECRET_KEY", "too-short")
+    with pytest.raises(ValueError, match="at least 32 characters"):
+        Settings(_env_file=None)  # type: ignore[arg-type]
+
+    monkeypatch.setenv("ENVIRONMENT", "staging")
+    monkeypatch.setenv("SECRET_KEY", "dev-secret-do-not-use-in-prod")
+    with pytest.raises(ValueError, match="at least 32 characters"):
+        Settings(_env_file=None)  # type: ignore[arg-type]
+
+    monkeypatch.setenv("SECRET_KEY", "x" * 32)
+    s = Settings(_env_file=None)  # type: ignore[arg-type]
+    assert len(s.secret_key) == 32
+    assert s.trusted_proxy_hops == 1

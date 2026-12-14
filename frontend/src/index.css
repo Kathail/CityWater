@@ -32,7 +32,12 @@
 
   input::placeholder,
   textarea::placeholder {
-    color: theme("colors.slate.500");
+    color: theme("colors.slate.400");
+  }
+
+  :focus-visible {
+    outline: 2px solid theme("colors.signal.DEFAULT");
+    outline-offset: 2px;
   }
 
   input:focus,
@@ -79,7 +84,7 @@
      panel header, gauge, and chip. One source of truth for the
      tracking + size + tone. */
   .section-label {
-    @apply font-mono text-[10px] uppercase tracking-[0.18em] text-slate-500;
+    @apply font-mono text-[11px] uppercase tracking-[0.18em] text-slate-400;
   }
   .section-label-strong {
     @apply font-mono text-[10px] uppercase tracking-[0.22em] text-slate-300;
@@ -119,7 +124,7 @@
   }
   .input {
     @apply mt-1 block w-full rounded border border-slate-700 bg-slate-900
-      px-2 py-1 text-sm text-slate-100 placeholder-slate-500
+      px-2 py-1 text-sm text-slate-100 placeholder-slate-400
       focus:border-signal focus:outline-none focus:ring-1 focus:ring-signal/40;
   }
 
@@ -262,4 +267,17 @@
 .maplibregl-popup-close-button:hover {
   background: transparent !important;
   color: theme("colors.signal.DEFAULT") !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-pulse-soft,
+  .animate-ping-slow,
+  .animate-pulse {
+    animation: none !important;
+  }
+
+  .animate-arc-draw {
+    animation: none !important;
+    stroke-dashoffset: var(--arc-target);
+  }
 }

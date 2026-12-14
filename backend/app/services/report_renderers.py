@@ -5,6 +5,31 @@ import io
 from collections.abc import Iterable, Sequence
 from datetime import datetime
 from typing import Any
+from xml.sax.saxutils import escape as xml_escape
+
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+_CSV_STRIPPED_PREFIXES = ("=", "+", "-", "@")
+
+
+def sanitize_csv_cell(value: Any) -> Any:
+    """Neutralize spreadsheet formula injection in string CSV cells.
+
+    Numbers, dates, and booleans pass through untouched; strings whose raw
+    first char is in `= + - @ \\t \\r` (or whose stripped start is a formula
+    trigger) are prefixed with a single quote.
+    """
+    if value is None:
+        return ""
+    if (
+        isinstance(value, str)
+        and value
+        and (
+            value[0] in _CSV_FORMULA_PREFIXES
+            or value.lstrip(" \t\r\n")[:1] in _CSV_STRIPPED_PREFIXES
+        )
+    ):
+        return "'" + value
+    return value
 
 
 def render_csv_lines(headers: Sequence[str], rows: Iterable[Sequence[Any]]) -> Iterable[str]:
@@ -15,12 +40,12 @@ def render_csv_lines(headers: Sequence[str], rows: Iterable[Sequence[Any]]) -> I
     """
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow(list(headers))
+    writer.writerow([sanitize_csv_cell(h) for h in headers])
     yield buffer.getvalue()
     buffer.seek(0)
     buffer.truncate()
     for row in rows:
-        writer.writerow(["" if v is None else v for v in row])
+        writer.writerow([sanitize_csv_cell(v) for v in row])
         yield buffer.getvalue()
         buffer.seek(0)
         buffer.truncate()
@@ -36,6 +61,7 @@ def render_pdf(
     generated_at: datetime,
 ) -> bytes:
     """Render a simple branded report PDF via ReportLab."""
+    from reportlab import rl_config
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -47,6 +73,11 @@ def render_pdf(
         Table,
         TableStyle,
     )
+
+    # Defense-in-depth: prevent ReportLab ParaParser from fetching any remote
+    # or local resources even if markup ever reached Paragraph().
+    rl_config.trustedSchemes = []
+    rl_config.trustedHosts = []
 
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -83,11 +114,11 @@ def render_pdf(
     )
 
     story: list[Any] = [
-        Paragraph(tenant_name, header_style),
-        Paragraph(title, title_style),
-        Paragraph(subtitle, subtitle_style),
+        Paragraph(xml_escape(tenant_name), header_style),
+        Paragraph(xml_escape(title), title_style),
+        Paragraph(xml_escape(subtitle), subtitle_style),
         Paragraph(
-            f"Generated {generated_at.isoformat(timespec='seconds')}",
+            xml_escape(f"Generated {generated_at.isoformat(timespec='seconds')}"),
             subtitle_style,
         ),
     ]
