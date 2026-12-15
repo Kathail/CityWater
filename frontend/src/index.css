@@ -142,7 +142,169 @@
     @apply overflow-hidden rounded-md border border-slate-800/80 bg-slate-950/40;
   }
   .console-panel-header {
-    @apply flex items-baseline justify-between border-b border-dashed border-slate-800 px-4 py-2.5;
+    @apply flex flex-wrap items-baseline justify-between gap-2 border-b border-dashed border-slate-800 px-4 py-2.5;
+  }
+
+  /* -------------------------------------------------------------------
+   * Adaptive dashboard layouts driven by CSS Container Queries so panels
+   * respond to their actual available width (accounting for the 224px
+   * left nav sidebar and non-fullscreen browser windows) rather than
+   * guessing from viewport width alone.
+   * ----------------------------------------------------------------- */
+  .dash-container {
+    container-type: inline-size;
+    container-name: dash;
+  }
+
+  .dash-grid {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "center"
+      "readout"
+      "live";
+    align-items: start;
+  }
+
+  .dash-area-live {
+    grid-area: live;
+    min-width: 0;
+  }
+
+  .dash-area-center {
+    grid-area: center;
+    min-width: 0;
+  }
+
+  .dash-area-readout {
+    grid-area: readout;
+    min-width: 0;
+  }
+
+  @container dash (min-width: 760px) {
+    .dash-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-areas:
+        "center center"
+        "readout live";
+      align-items: stretch;
+    }
+  }
+
+  @container dash (min-width: 1020px) {
+    .dash-grid {
+      grid-template-columns: minmax(0, 1fr) 18rem;
+      grid-template-rows: auto 1fr;
+      grid-template-areas:
+        "center readout"
+        "center live";
+      align-items: stretch;
+    }
+  }
+
+  @container dash (min-width: 1280px) {
+    .dash-grid {
+      grid-template-columns: 17rem minmax(0, 1fr) 18rem;
+      grid-template-rows: auto;
+      grid-template-areas: "live center readout";
+      align-items: stretch;
+    }
+  }
+
+  .pulse-container {
+    container-type: inline-size;
+    container-name: pulse;
+  }
+
+  .pulse-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "spark"
+      "areas"
+      "category";
+  }
+
+  .pulse-spark {
+    grid-area: spark;
+    min-width: 0;
+    overflow: hidden;
+    border-bottom: 1px dashed theme("colors.slate.800");
+  }
+
+  .pulse-areas {
+    grid-area: areas;
+    min-width: 0;
+    overflow: hidden;
+    border-bottom: 1px dashed theme("colors.slate.800");
+  }
+
+  .pulse-category {
+    grid-area: category;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  @container pulse (min-width: 520px) {
+    .pulse-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-areas:
+        "spark category"
+        "areas areas";
+    }
+
+    .pulse-spark {
+      border-right: 1px dashed theme("colors.slate.800");
+      border-bottom: 1px dashed theme("colors.slate.800");
+    }
+
+    .pulse-category {
+      border-bottom: 1px dashed theme("colors.slate.800");
+    }
+
+    .pulse-areas {
+      border-right: none;
+      border-bottom: none;
+    }
+  }
+
+  @container pulse (min-width: 780px) {
+    .pulse-grid {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr);
+      grid-template-areas: "spark areas category";
+    }
+
+    .pulse-spark {
+      border-right: 1px dashed theme("colors.slate.800");
+      border-bottom: none;
+    }
+
+    .pulse-areas {
+      border-right: 1px dashed theme("colors.slate.800");
+      border-bottom: none;
+    }
+
+    .pulse-category {
+      border-bottom: none;
+    }
+  }
+
+  .readout-container {
+    container-type: inline-size;
+    container-name: readout;
+  }
+
+  .readout-list {
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  @container readout (min-width: 580px) {
+    .readout-list {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
   }
 
   /* Surfaces (used by inputs, dropdowns, etc). */

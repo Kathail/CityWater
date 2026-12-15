@@ -23,14 +23,16 @@ interface Props {
 
 export function SystemPulseStrip({ data, slug, tab }: Props) {
   return (
-    <section aria-label="System pulse" className="grid grid-cols-1 console-panel lg:grid-cols-3">
-      <Spark
-        throughput={data.throughput_14d}
-        closedThisWeek={data.wo_kpis.completed_this_week}
-        slug={slug}
-      />
-      <AreaChips areas={data.by_area} slug={slug} />
-      <CategoryMix buckets={data.wo_by_category_30d} slug={slug} tab={tab} />
+    <section aria-label="System pulse" className="pulse-container console-panel">
+      <div className="pulse-grid">
+        <Spark
+          throughput={data.throughput_14d}
+          closedThisWeek={data.wo_kpis.completed_this_week}
+          slug={slug}
+        />
+        <AreaChips areas={data.by_area} slug={slug} />
+        <CategoryMix buckets={data.wo_by_category_30d} slug={slug} tab={tab} />
+      </div>
     </section>
   );
 }
@@ -53,17 +55,17 @@ function Spark({
   const delta = closedThisWeek - lastWeekTotal;
   const max = Math.max(1, ...thisWeek.map((d) => d.completed), ...lastWeek.map((d) => d.completed));
   return (
-    <div className="border-b border-dashed border-slate-800 p-4 lg:border-b-0 lg:border-r">
-      <div className="mb-2 flex items-baseline justify-between">
+    <div className="pulse-spark p-4">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
         <h3 className="section-label-strong">Throughput</h3>
-        <span className="section-label">
+        <span className="section-label whitespace-nowrap">
           7d · <span className="tabular-nums text-slate-200">{closedThisWeek}</span> this wk
         </span>
       </div>
       {/* Week-over-week caption — operator's first read of this panel.
           A bare "6 this week" doesn't tell them whether the team is
           ahead, behind, or holding steady; the comparison does. */}
-      <div className="mb-2 flex items-baseline gap-1.5 font-mono text-[11px] uppercase tracking-wider">
+      <div className="mb-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 font-mono text-[11px] uppercase tracking-wider">
         <span
           className={`tabular-nums ${
             delta > 0 ? "text-emerald-300" : delta < 0 ? "text-rose-300" : "text-slate-400"
@@ -130,7 +132,7 @@ function Spark({
 function AreaChips({ areas, slug }: { areas: DashboardResponse["by_area"]; slug: string }) {
   if (areas.length === 0) {
     return (
-      <div className="border-b border-dashed border-slate-800 p-4 lg:border-b-0 lg:border-r">
+      <div className="pulse-areas p-4">
         <h3 className="mb-2 section-label-strong">Service areas</h3>
         <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-slate-400">
           None configured
@@ -146,10 +148,13 @@ function AreaChips({ areas, slug }: { areas: DashboardResponse["by_area"]; slug:
     grouped.get(a.kind)!.push(a);
   }
   return (
-    <div className="border-b border-dashed border-slate-800 p-4 lg:border-b-0 lg:border-r">
-      <div className="mb-2 flex items-baseline justify-between">
+    <div className="pulse-areas p-4">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
         <h3 className="section-label-strong">Areas</h3>
-        <Link to={`/${encodeURIComponent(slug)}/map`} className="section-label hover:text-signal">
+        <Link
+          to={`/${encodeURIComponent(slug)}/map`}
+          className="section-label whitespace-nowrap hover:text-signal"
+        >
           Open map →
         </Link>
       </div>
@@ -159,10 +164,10 @@ function AreaChips({ areas, slug }: { areas: DashboardResponse["by_area"]; slug:
             const total = a.active_wos + a.active_srs;
             const isHot = a.overdue_wos > 0;
             return (
-              <li key={a.id}>
+              <li key={a.id} className="max-w-full min-w-0">
                 <Link
                   to={`/${encodeURIComponent(slug)}/map?area=${encodeURIComponent(a.code)}`}
-                  className={`group/chip inline-flex items-baseline gap-2 rounded-full border px-2.5 py-1 transition-colors ${
+                  className={`group/chip inline-flex max-w-full min-w-0 items-center gap-2 rounded-full border px-2.5 py-1 transition-colors ${
                     isHot
                       ? "border-rose-500/40 bg-rose-500/5 hover:bg-rose-500/10"
                       : "border-slate-700/60 bg-slate-900/60 hover:border-slate-600 hover:bg-slate-800/80"
@@ -174,17 +179,17 @@ function AreaChips({ areas, slug }: { areas: DashboardResponse["by_area"]; slug:
                       includes "maintenance"/"water"/etc. */}
                   <span
                     aria-hidden
-                    className={`inline-block h-1.5 w-1.5 translate-y-[1px] rounded-full ${DOMAIN_DOT[kind] ?? "bg-slate-500"}`}
+                    className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${DOMAIN_DOT[kind] ?? "bg-slate-500"}`}
                   />
-                  <span className="text-[12px] text-slate-200 truncate max-w-[12rem]">
-                    {a.name}
+                  <span className="min-w-0 truncate text-[12px] text-slate-200">{a.name}</span>
+                  <span className="shrink-0 font-mono text-[11px] tabular-nums text-slate-400">
+                    {total}
                   </span>
-                  <span className="font-mono text-[11px] tabular-nums text-slate-400">{total}</span>
                   {isHot && (
                     <>
                       <span
                         aria-hidden="true"
-                        className="font-mono text-[9px] uppercase tracking-wider text-rose-300"
+                        className="shrink-0 font-mono text-[9px] uppercase tracking-wider text-rose-300"
                       >
                         ●
                       </span>
@@ -213,10 +218,10 @@ function CategoryMix({
   const total = buckets.reduce((s, b) => s + b.count, 0);
   const top = [...buckets].sort((a, b) => b.count - a.count).slice(0, 4);
   return (
-    <div className="p-4">
-      <div className="mb-2 flex items-baseline justify-between">
+    <div className="pulse-category p-4">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
         <h3 className="section-label-strong">{tab === "manager" ? "Mix · 30d" : "Category"}</h3>
-        <span className="section-label">
+        <span className="section-label whitespace-nowrap">
           <span className="tabular-nums text-slate-200">{total}</span> wo
         </span>
       </div>
@@ -229,16 +234,18 @@ function CategoryMix({
           {top.map((b) => {
             const pct = total === 0 ? 0 : (b.count / total) * 100;
             return (
-              <li key={b.category}>
+              <li key={b.category} className="min-w-0">
                 <Link
                   to={`/${encodeURIComponent(slug)}/work-orders?category=${encodeURIComponent(b.category)}`}
                   className="block group/cat"
                 >
-                  <div className="flex items-baseline justify-between text-[12px]">
-                    <span className="capitalize text-slate-300 group-hover/cat:text-slate-100">
+                  <div className="flex items-baseline justify-between gap-2 text-[12px]">
+                    <span className="min-w-0 truncate capitalize text-slate-300 group-hover/cat:text-slate-100">
                       {b.category.replace(/_/g, " ")}
                     </span>
-                    <span className="font-mono tabular-nums text-slate-400">{b.count}</span>
+                    <span className="shrink-0 font-mono tabular-nums text-slate-400">
+                      {b.count}
+                    </span>
                   </div>
                   <div className="mt-1 h-[3px] w-full overflow-hidden rounded-full bg-slate-800">
                     <div

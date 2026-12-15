@@ -146,25 +146,31 @@ function DashboardGrid({
       id={`dash-tabpanel-${tab}`}
       role="tabpanel"
       aria-labelledby={`dash-tab-${tab}`}
-      className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)_minmax(0,18rem)]"
+      className="dash-container"
     >
-      <LiveFeed activity={data.recent_activity} slug={slug} tab={tab} userId={userId} />
-      <div className="space-y-4">
-        <ErrorBoundary>
-          <Suspense
-            fallback={
-              <section aria-label="Map preview" className="console-panel">
-                <LoadingState label="Loading map preview…" />
-              </section>
-            }
-          >
-            <MapPreview slug={slug} tab={tab} />
-          </Suspense>
-        </ErrorBoundary>
-        <SystemPulseStrip data={data} slug={slug} tab={tab} />
-        {data.today_queue.length > 0 && <TodayQueuePanel items={data.today_queue} slug={slug} />}
+      <div className="dash-grid">
+        <div className="dash-area-live flex flex-col">
+          <LiveFeed activity={data.recent_activity} slug={slug} tab={tab} userId={userId} />
+        </div>
+        <div className="dash-area-center space-y-4">
+          <ErrorBoundary>
+            <Suspense
+              fallback={
+                <section aria-label="Map preview" className="console-panel">
+                  <LoadingState label="Loading map preview…" />
+                </section>
+              }
+            >
+              <MapPreview slug={slug} tab={tab} />
+            </Suspense>
+          </ErrorBoundary>
+          <SystemPulseStrip data={data} slug={slug} tab={tab} />
+          {data.today_queue.length > 0 && <TodayQueuePanel items={data.today_queue} slug={slug} />}
+        </div>
+        <div className="dash-area-readout flex flex-col">
+          <CockpitGauges data={data} slug={slug} tab={tab} />
+        </div>
       </div>
-      <CockpitGauges data={data} slug={slug} tab={tab} />
     </div>
   );
 }

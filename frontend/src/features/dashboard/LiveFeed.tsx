@@ -48,7 +48,7 @@ const ENTITY_TONE: Record<"wo" | "sr" | "ins", string> = {
 
 export function LiveFeed({ activity, slug, tab }: Props) {
   return (
-    <aside aria-label="Live activity feed" className="relative flex flex-col console-panel">
+    <aside aria-label="Live activity feed" className="relative flex flex-1 flex-col console-panel">
       <header className="flex items-center justify-between border-b border-dashed border-slate-800 px-4 py-3">
         <div className="flex items-center gap-2">
           <span aria-hidden className="relative flex h-2 w-2">

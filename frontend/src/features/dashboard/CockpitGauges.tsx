@@ -38,16 +38,19 @@ interface Gauge {
 export function CockpitGauges({ data, slug, tab }: Props) {
   const gauges = useGauges(data, slug, tab);
   return (
-    <aside aria-label="Readout" className="flex flex-col gap-3 console-panel p-4">
-      <div className="flex items-baseline justify-between border-b border-dashed border-slate-800 pb-2.5">
+    <aside
+      aria-label="Readout"
+      className="readout-container flex flex-1 flex-col gap-3 console-panel p-4"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-dashed border-slate-800 pb-2.5">
         <h2 className="section-label-strong">Readout</h2>
         <span className="section-label">
           {tab === "supervisor" ? "Triage" : tab === "crew" ? "Today" : "30d"}
         </span>
       </div>
-      <ul className="flex flex-1 flex-col gap-3">
+      <ul className="readout-list flex-1">
         {gauges.map((g, idx) => (
-          <li key={g.label}>
+          <li key={g.label} className="min-w-0">
             <GaugeRow gauge={g} isPrimary={idx === 0} />
           </li>
         ))}
@@ -60,7 +63,7 @@ function GaugeRow({ gauge, isPrimary }: { gauge: Gauge; isPrimary: boolean }) {
   return (
     <Link
       to={gauge.href}
-      className="group/g flex items-center gap-4 rounded p-2 transition-colors hover:bg-slate-900/60"
+      className="group/g flex items-center gap-3 rounded p-2 transition-colors hover:bg-slate-900/60"
     >
       <Arc value={gauge.value} cap={gauge.cap} tone={gauge.tone} />
       <div className="min-w-0 flex-1">
@@ -71,14 +74,14 @@ function GaugeRow({ gauge, isPrimary }: { gauge: Gauge; isPrimary: boolean }) {
           {gauge.display}
         </p>
         {gauge.caption && (
-          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.16em] text-slate-400">
+          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] text-slate-400">
             {gauge.caption}
           </p>
         )}
       </div>
       <span
         aria-hidden
-        className="font-mono text-[12px] text-slate-700 transition-all group-hover/g:translate-x-0.5 group-hover/g:text-signal"
+        className="shrink-0 font-mono text-[12px] text-slate-600 transition-all group-hover/g:translate-x-0.5 group-hover/g:text-signal"
       >
         →
       </span>

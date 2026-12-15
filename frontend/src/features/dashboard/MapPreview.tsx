@@ -115,14 +115,56 @@ export function MapPreview({ slug, tab }: Props) {
         },
       });
 
-      // Active SRs — small pins, color by priority.
-      map.addSource("srs", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      // Active SRs — natively clustered so 400+ requests read cleanly at a glance.
+      map.addSource("srs", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+        cluster: true,
+        clusterMaxZoom: 14,
+        clusterRadius: 34,
+        clusterProperties: {
+          emergency_count: ["+", ["case", ["==", ["get", "priority"], "emergency"], 1, 0]],
+        },
+      });
+      map.addLayer({
+        id: "srs-clusters-halo",
+        type: "circle",
+        source: "srs",
+        filter: ["has", "point_count"],
+        paint: {
+          "circle-radius": ["step", ["get", "point_count"], 11, 10, 15, 40, 20],
+          "circle-color": [
+            "case",
+            [">", ["get", "emergency_count"], 0],
+            "rgba(251, 113, 133, 0.28)",
+            "rgba(245, 158, 11, 0.20)",
+          ],
+        },
+      });
+      map.addLayer({
+        id: "srs-clusters",
+        type: "circle",
+        source: "srs",
+        filter: ["has", "point_count"],
+        paint: {
+          "circle-radius": ["step", ["get", "point_count"], 6.5, 10, 8.5, 40, 11],
+          "circle-color": "rgba(15, 23, 42, 0.92)",
+          "circle-stroke-width": 2,
+          "circle-stroke-color": [
+            "case",
+            [">", ["get", "emergency_count"], 0],
+            TONE_HEX.danger,
+            TONE_HEX.warn,
+          ],
+        },
+      });
       map.addLayer({
         id: "srs",
         type: "circle",
         source: "srs",
+        filter: ["!", ["has", "point_count"]],
         paint: {
-          "circle-radius": ["match", ["get", "priority"], "emergency", 6, "high", 5, 4],
+          "circle-radius": ["match", ["get", "priority"], "emergency", 6, "high", 4.5, 3.5],
           "circle-color": [
             "match",
             ["get", "priority"],
@@ -137,22 +179,49 @@ export function MapPreview({ slug, tab }: Props) {
             TONE_HEX.neutral,
           ],
           "circle-stroke-width": 1,
-          "circle-stroke-color": "#0f172a",
+          "circle-stroke-color": "#020617",
         },
       });
 
-      // Open WOs — outlined dots.
-      map.addSource("wos", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      // Open WOs — clustered cyan rings.
+      map.addSource("wos", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+        cluster: true,
+        clusterMaxZoom: 14,
+        clusterRadius: 34,
+        clusterProperties: {
+          emergency_count: ["+", ["case", ["==", ["get", "priority"], "emergency"], 1, 0]],
+        },
+      });
+      map.addLayer({
+        id: "wos-clusters",
+        type: "circle",
+        source: "wos",
+        filter: ["has", "point_count"],
+        paint: {
+          "circle-radius": ["step", ["get", "point_count"], 7.5, 10, 10, 30, 12],
+          "circle-color": "#0f172a",
+          "circle-stroke-width": 2.25,
+          "circle-stroke-color": [
+            "case",
+            [">", ["get", "emergency_count"], 0],
+            TONE_HEX.danger,
+            TONE_HEX.signal,
+          ],
+        },
+      });
       map.addLayer({
         id: "wos",
         type: "circle",
         source: "wos",
+        filter: ["!", ["has", "point_count"]],
         paint: {
           "circle-radius": 4,
-          "circle-color": "transparent",
-          "circle-stroke-width": 1.5,
+          "circle-color": "#0f172a",
+          "circle-stroke-width": 1.75,
           "circle-stroke-color": TONE_HEX.signal,
-          "circle-opacity": 0.9,
+          "circle-opacity": 0.95,
         },
       });
 
@@ -162,20 +231,20 @@ export function MapPreview({ slug, tab }: Props) {
         id: "srs-emergency-ring",
         type: "circle",
         source: "srs",
-        filter: ["==", ["get", "priority"], "emergency"],
+        filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "priority"], "emergency"]],
         paint: {
           "circle-radius": 14,
           "circle-color": "transparent",
           "circle-stroke-color": TONE_HEX.danger,
-          "circle-stroke-width": 1,
-          "circle-stroke-opacity": 0.5,
+          "circle-stroke-width": 1.5,
+          "circle-stroke-opacity": 0.65,
         },
       });
 
       // Pointer cursor when hovering an interactive marker.
       const setPointer = () => (map.getCanvas().style.cursor = "pointer");
       const clearPointer = () => (map.getCanvas().style.cursor = "");
-      for (const id of ["wos", "srs"]) {
+      for (const id of ["wos", "srs", "wos-clusters", "srs-clusters"]) {
         map.on("mouseenter", id, setPointer);
         map.on("mouseleave", id, clearPointer);
       }
@@ -211,7 +280,18 @@ export function MapPreview({ slug, tab }: Props) {
     }
     map.on("click", onClick);
 
+    // Keep MapLibre canvas sized properly when resizing between fullscreen and split-screen.
+    const el = containerRef.current;
+    const ro =
+      typeof ResizeObserver !== "undefined" && el
+        ? new ResizeObserver(() => {
+            map.resize();
+          })
+        : null;
+    if (ro && el) ro.observe(el);
+
     return () => {
+      ro?.disconnect();
       map.off("click", onClick);
       map.remove();
       mapRef.current = null;
@@ -314,31 +394,34 @@ export function MapPreview({ slug, tab }: Props) {
         ) : (
           <div ref={containerRef} className="h-full w-full" />
         )}
-        {/* Service-area legend — the dashed polygon outline bounding the
-            cluster otherwise reads as a filter/selection rectangle. The
-            label tells the operator what scope they're looking at. */}
-        {areaLabel && (
-          <div
-            aria-hidden
-            className="pointer-events-none absolute left-3 top-3 z-10 flex items-baseline gap-1.5 rounded border border-slate-700/60 bg-slate-950/80 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.18em] text-slate-300 backdrop-blur"
-          >
-            <span
+        {/* Top overlay bar — keeps zone caption and Open Map link cleanly
+            separated without overlapping on narrower split-screen windows. */}
+        <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-wrap items-start justify-between gap-2">
+          {areaLabel ? (
+            <div
               aria-hidden
-              className="inline-block h-px w-3 border-b border-dashed border-slate-400"
-            />
-            <span>{areaLabel}</span>
-          </div>
-        )}
-        <Link
-          to={`/${encSlug}/map`}
-          className="group/map absolute right-3 top-3 z-10 flex items-baseline gap-1.5 rounded border border-signal/40 bg-slate-950/80 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.22em] text-signal backdrop-blur transition-colors hover:bg-signal/15"
-          aria-label="Open full map"
-        >
-          Open map
-          <span aria-hidden className="transition-transform group-hover/map:translate-x-0.5">
-            →
-          </span>
-        </Link>
+              className="flex max-w-full items-baseline gap-1.5 rounded border border-slate-700/60 bg-slate-950/80 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.18em] text-slate-300 backdrop-blur"
+            >
+              <span
+                aria-hidden
+                className="inline-block h-px w-3 shrink-0 border-b border-dashed border-slate-400"
+              />
+              <span className="truncate">{areaLabel}</span>
+            </div>
+          ) : (
+            <span />
+          )}
+          <Link
+            to={`/${encSlug}/map`}
+            className="pointer-events-auto group/map ml-auto flex shrink-0 items-baseline gap-1.5 rounded border border-signal/40 bg-slate-950/80 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.22em] text-signal backdrop-blur transition-colors hover:bg-signal/15"
+            aria-label="Open full map"
+          >
+            Open map
+            <span aria-hidden className="transition-transform group-hover/map:translate-x-0.5">
+              →
+            </span>
+          </Link>
+        </div>
         {tab === "crew" && (
           <div className="pointer-events-none absolute bottom-3 left-3 rounded border border-slate-700/60 bg-slate-900/80 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.18em] text-slate-300 backdrop-blur">
             Active work orders &amp; requests
