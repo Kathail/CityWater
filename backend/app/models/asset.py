@@ -30,7 +30,7 @@ from app.models.mixins import (
     TimestampMixin,
 )
 
-VALID_STATUSES: tuple[str, ...] = ("active", "abandoned", "removed", "proposed")
+VALID_STATUSES: tuple[str, ...] = ("active", "out_of_service", "abandoned", "removed", "proposed")
 
 
 class Asset(Base, TenantScopedMixin, TimestampMixin, SoftDeleteMixin, AuditableMixin):
@@ -46,7 +46,7 @@ class Asset(Base, TenantScopedMixin, TimestampMixin, SoftDeleteMixin, AuditableM
             name="ck_asset_criticality",
         ),
         CheckConstraint(
-            "status IN ('active', 'abandoned', 'removed', 'proposed')",
+            "status IN ('active', 'out_of_service', 'abandoned', 'removed', 'proposed')",
             name="ck_asset_status",
         ),
     )

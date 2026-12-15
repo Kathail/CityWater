@@ -12,7 +12,7 @@ GeometryUnion = Annotated[
     Discriminator("type"),
 ]
 
-_AssetStatus = Literal["active", "abandoned", "removed", "proposed"]
+_AssetStatus = Literal["active", "out_of_service", "abandoned", "removed", "proposed"]
 
 
 class AssetClassRead(BaseModel):

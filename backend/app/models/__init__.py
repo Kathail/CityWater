@@ -36,6 +36,7 @@ from app.models.service_request import ServiceRequest
 from app.models.task_definition import TaskDefinition
 from app.models.tenant import Tenant
 from app.models.user import Role, User, UserRole
+from app.models.water_quality import WaterQualityReading
 from app.models.wo_template import WoTemplate
 from app.models.work_order import (
     VALID_ATTACHMENT_KINDS,
@@ -99,6 +100,7 @@ __all__ = [
     "TimestampMixin",
     "User",
     "UserRole",
+    "WaterQualityReading",
     "WoTemplate",
     "WorkOrder",
     "WorkOrderAsset",

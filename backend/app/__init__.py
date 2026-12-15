@@ -44,6 +44,7 @@ from app.api.task_definitions import task_definitions_bp
 from app.api.tenant import tenant_bp
 from app.api.tiles import tiles_bp
 from app.api.users import users_bp
+from app.api.water_quality import water_quality_bp
 from app.api.wo_templates import wo_templates_bp
 from app.api.work_orders import work_orders_bp
 from app.config import Settings
@@ -185,6 +186,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     app.register_blueprint(dashboard_bp)
     app.register_blueprint(map_overlays_bp)
     app.register_blueprint(admin_audit_bp)
+    app.register_blueprint(water_quality_bp)
 
     from app.cli.geocode_tick import register as register_geocode_tick
     from app.cli.schedules_tick import register as register_schedules_tick
