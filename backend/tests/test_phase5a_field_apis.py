@@ -431,6 +431,10 @@ def test_shift_timesheet_json_csv_pdf_and_visibility(app, tenant, tech_user, adm
     other_tech = make_user(tenant, email="tech2@acme.io", full_name="=EVIL_TECH", role_codes=["tech"])
     db.session.commit()
 
+    # Set explicit tenant CBA timezone so shift classification is independent of DB host TZ
+    tz_resp = admin_client.patch("/api/v1/tenant/cba-rules", json={"timezone": "America/Toronto"})
+    assert tz_resp.status_code == 200
+
     # Configure tech's vehicle + spare override on 2026-06-09
     admin_client.patch(
         f"/api/v1/users/{tech_user.user_uid}/shift-profile",
