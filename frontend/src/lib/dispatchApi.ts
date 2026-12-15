@@ -93,6 +93,7 @@ export interface IncomingQueueItem {
   sla_remaining_seconds: number;
   sla_state: SlaState;
   nearest_crew: NearestCrewCandidate | null;
+  nearest_crews?: NearestCrewCandidate[];
   notification_count?: number;
   last_notified_at?: string | null;
 }
@@ -158,9 +159,14 @@ export interface DispatchBoardResponse {
 export interface CallerTemplate {
   code: string;
   label: string;
-  channel: string;
-  subject: string | null;
+  channel?: string;
+  subject: string;
+  body_sms: string;
+  body_email: string;
   body_template: string;
+  default_subject?: string;
+  sms_template?: string;
+  email_template?: string;
   description?: string | null;
 }
 
@@ -219,21 +225,217 @@ export interface CreateHandoffPayload {
   wo_number?: string | null;
 }
 
+type RawRecord = Record<string, unknown>;
+
+function normalizeCrew(raw: RawRecord): DispatchCrew {
+  const members = Array.isArray(raw.members) ? (raw.members as RawRecord[]) : [];
+  const existingVehicles = Array.isArray(raw.vehicles) ? (raw.vehicles as string[]) : [];
+  const location = (raw.location ?? raw.current_location ?? null) as DispatchGeoPoint | null;
+  const memberCount = typeof raw.member_count === "number" ? raw.member_count : members.length;
+  const clockedIn = Boolean(raw.clocked_in ?? raw.dispatch_status !== "out_of_service");
+  const clockedInCount =
+    typeof raw.clocked_in_count === "number"
+      ? raw.clocked_in_count
+      : clockedIn
+        ? Math.max(memberCount, 1)
+        : 0;
+  return {
+    id: Number(raw.id),
+    name: String(raw.name ?? ""),
+    lead_user_id: (raw.lead_user_id as number | null) ?? null,
+    lead_name: (raw.lead_name ?? raw.lead_user_name ?? null) as string | null,
+    is_active: Boolean(raw.is_active ?? true),
+    dispatch_status: (raw.dispatch_status as CrewDispatchStatus) ?? "available",
+    equipment_kits: Array.isArray(raw.equipment_kits) ? (raw.equipment_kits as string[]) : [],
+    location,
+    location_updated_at: (raw.location_updated_at ?? raw.status_updated_at ?? null) as
+      | string
+      | null,
+    active_work_order_id: (raw.active_work_order_id as number | null) ?? null,
+    active_wo_number: (raw.active_wo_number ?? raw.active_work_order_number ?? null) as
+      | string
+      | null,
+    active_wo_title: (raw.active_wo_title ?? raw.active_work_order_title ?? null) as string | null,
+    member_count: memberCount,
+    clocked_in_count: clockedInCount,
+    clocked_in: clockedIn,
+    vehicles: existingVehicles,
+    service_area_name: (raw.service_area_name as string | null) ?? null,
+    updated_at: (raw.updated_at ?? raw.status_updated_at ?? null) as string | null,
+  };
+}
+
+function normalizeNearestCandidate(raw: RawRecord): NearestCrewCandidate {
+  const distKm = typeof raw.distance_km === "number" ? raw.distance_km : null;
+  const distM =
+    typeof raw.distance_m === "number"
+      ? raw.distance_m
+      : distKm !== null
+        ? Math.round(distKm * 1000)
+        : null;
+  const etaMinutes =
+    typeof raw.eta_minutes === "number"
+      ? raw.eta_minutes
+      : distKm !== null
+        ? Math.max(2, Math.round((distKm / 40) * 60))
+        : null;
+  return {
+    crew_id: Number(raw.crew_id),
+    crew_name: String(raw.crew_name ?? ""),
+    dispatch_status: (raw.dispatch_status as CrewDispatchStatus) ?? "available",
+    distance_m: distM,
+    eta_minutes: etaMinutes,
+    equipment_kits: Array.isArray(raw.equipment_kits) ? (raw.equipment_kits as string[]) : [],
+    clocked_in_count: typeof raw.clocked_in_count === "number" ? raw.clocked_in_count : undefined,
+  };
+}
+
+function normalizeQueueItem(raw: RawRecord): IncomingQueueItem {
+  const slaObj = (raw.sla && typeof raw.sla === "object" ? raw.sla : null) as RawRecord | null;
+  const slaTargetMinutes = Number(raw.sla_target_minutes ?? slaObj?.sla_target_minutes ?? 480);
+  const remainingMinutes =
+    typeof slaObj?.remaining_minutes === "number"
+      ? slaObj.remaining_minutes
+      : typeof raw.sla_remaining_seconds === "number"
+        ? raw.sla_remaining_seconds / 60
+        : slaTargetMinutes;
+  const slaRemainingSeconds =
+    typeof raw.sla_remaining_seconds === "number"
+      ? raw.sla_remaining_seconds
+      : Math.round(remainingMinutes * 60);
+  const reportedAt = String(raw.reported_at ?? raw.created_at ?? new Date().toISOString());
+  const slaDueAt =
+    typeof raw.sla_due_at === "string"
+      ? raw.sla_due_at
+      : new Date(Date.parse(reportedAt) + slaTargetMinutes * 60_000).toISOString();
+  const slaState = (raw.sla_state ?? slaObj?.sla_state ?? "ok") as SlaState;
+
+  const nearestList = Array.isArray(raw.nearest_crews)
+    ? (raw.nearest_crews as RawRecord[]).map(normalizeNearestCandidate)
+    : raw.nearest_crew && typeof raw.nearest_crew === "object"
+      ? [normalizeNearestCandidate(raw.nearest_crew as RawRecord)]
+      : [];
+
+  return {
+    id: Number(raw.id),
+    sr_number: String(raw.sr_number ?? ""),
+    category: String(raw.category ?? "other"),
+    domain: String(raw.domain ?? "water"),
+    status: String(raw.status ?? "open"),
+    priority: String(raw.priority ?? "normal"),
+    reported_at: reportedAt,
+    caller_name: (raw.caller_name as string | null) ?? null,
+    caller_phone: (raw.caller_phone as string | null) ?? null,
+    caller_email: (raw.caller_email as string | null) ?? null,
+    reported_address: (raw.reported_address as string | null) ?? null,
+    resolved_address: (raw.resolved_address ?? raw.address_override ?? null) as string | null,
+    description: (raw.description as string | null) ?? null,
+    location: (raw.location as DispatchGeoPoint | null) ?? null,
+    work_order_id: (raw.work_order_id as number | null) ?? null,
+    wo_number: (raw.wo_number as string | null) ?? null,
+    sla_target_minutes: slaTargetMinutes,
+    sla_due_at: slaDueAt,
+    sla_remaining_seconds: slaRemainingSeconds,
+    sla_state: slaState,
+    nearest_crew: nearestList[0] ?? null,
+    nearest_crews: nearestList,
+    notification_count: Number(raw.notification_count ?? raw.notifications_count ?? 0),
+    last_notified_at: (raw.last_notified_at as string | null) ?? null,
+  };
+}
+
+function normalizeSummary(
+  raw: RawRecord | undefined,
+  counts: {
+    crews: DispatchCrew[];
+    queue: IncomingQueueItem[];
+    wos: DispatchActiveWo[];
+    handoffs: DispatchHandoffItem[];
+  },
+): DispatchBoardSummary {
+  const s = raw ?? {};
+  return {
+    available_crews: Number(
+      s.available_crews ??
+        s.crews_available ??
+        counts.crews.filter((c) => c.dispatch_status === "available").length,
+    ),
+    en_route_crews: Number(
+      s.en_route_crews ??
+        s.crews_en_route ??
+        counts.crews.filter((c) => c.dispatch_status === "en_route").length,
+    ),
+    on_site_crews: Number(
+      s.on_site_crews ??
+        s.crews_on_site ??
+        counts.crews.filter((c) => c.dispatch_status === "on_site").length,
+    ),
+    out_of_service_crews: Number(
+      s.out_of_service_crews ??
+        s.crews_out_of_service ??
+        counts.crews.filter((c) => c.dispatch_status === "out_of_service").length,
+    ),
+    incoming_queue_count: Number(s.incoming_queue_count ?? s.queue_total ?? counts.queue.length),
+    sla_at_risk_count: Number(
+      s.sla_at_risk_count ??
+        s.sla_at_risk ??
+        counts.queue.filter((q) => q.sla_state === "at_risk").length,
+    ),
+    sla_breached_count: Number(
+      s.sla_breached_count ??
+        s.sla_breached ??
+        counts.queue.filter((q) => q.sla_state === "breached").length,
+    ),
+    active_work_orders_count: Number(
+      s.active_work_orders_count ?? s.active_work_orders_total ?? counts.wos.length,
+    ),
+    unacknowledged_handoffs_count: Number(
+      s.unacknowledged_handoffs_count ??
+        (typeof s.unacknowledged_handoffs === "number"
+          ? s.unacknowledged_handoffs + Number(s.unacknowledged_escalations ?? 0)
+          : counts.handoffs.filter((h) => !h.acknowledged_at).length),
+    ),
+  };
+}
+
 export async function getDispatchBoard(): Promise<DispatchBoardResponse> {
-  return apiJson<DispatchBoardResponse>("/api/v1/dispatch/board");
+  const raw = await apiJson<RawRecord>("/api/v1/dispatch/board");
+  const crews = Array.isArray(raw.crews) ? (raw.crews as RawRecord[]).map(normalizeCrew) : [];
+  const incoming_queue = Array.isArray(raw.incoming_queue)
+    ? (raw.incoming_queue as RawRecord[]).map(normalizeQueueItem)
+    : [];
+  const active_work_orders = Array.isArray(raw.active_work_orders)
+    ? (raw.active_work_orders as DispatchActiveWo[])
+    : [];
+  const handoff_logs = Array.isArray(raw.handoff_logs)
+    ? (raw.handoff_logs as DispatchHandoffItem[])
+    : [];
+  return {
+    crews,
+    incoming_queue,
+    active_work_orders,
+    handoff_logs,
+    summary: normalizeSummary(raw.summary as RawRecord | undefined, {
+      crews,
+      queue: incoming_queue,
+      wos: active_work_orders,
+      handoffs: handoff_logs,
+    }),
+  };
 }
 
 export async function updateCrewDispatchStatus(
   crewId: number,
   payload: UpdateCrewStatusPayload,
 ): Promise<DispatchCrew> {
-  return apiJson<DispatchCrew>(
+  const raw = await apiJson<RawRecord>(
     `/api/v1/dispatch/crews/${encodeURIComponent(String(crewId))}/status`,
     {
       method: "PATCH",
       body: JSON.stringify(payload),
     },
   );
+  return normalizeCrew(raw);
 }
 
 export async function assignNearestCrew(
@@ -250,7 +452,26 @@ export async function assignNearestCrew(
 }
 
 export async function getCallerTemplates(): Promise<{ items: CallerTemplate[] }> {
-  return apiJson<{ items: CallerTemplate[] }>("/api/v1/dispatch/caller-templates");
+  const raw = await apiJson<{ items?: RawRecord[] }>("/api/v1/dispatch/caller-templates");
+  const items: CallerTemplate[] = (raw.items ?? []).map((t) => {
+    const subject = String(t.subject ?? t.default_subject ?? "");
+    const bodySms = String(t.body_sms ?? t.sms_template ?? t.body_template ?? "");
+    const bodyEmail = String(t.body_email ?? t.email_template ?? t.body_template ?? "");
+    return {
+      code: String(t.code ?? ""),
+      label: String(t.label ?? t.code ?? ""),
+      channel: typeof t.channel === "string" ? t.channel : undefined,
+      subject,
+      body_sms: bodySms,
+      body_email: bodyEmail,
+      body_template: String(t.body_template ?? bodySms),
+      default_subject: subject,
+      sms_template: bodySms,
+      email_template: bodyEmail,
+      description: (t.description as string | null) ?? null,
+    };
+  });
+  return { items };
 }
 
 export async function getCallerNotifications(
@@ -302,7 +523,10 @@ export type DispatchStreamEventType =
   | "dispatch.assigned"
   | "caller.notified"
   | "handoff.created"
-  | "handoff.acknowledged";
+  | "handoff.acknowledged"
+  | "sr.created"
+  | "sr.dispatched"
+  | "wo.transitioned";
 
 export type DispatchStreamStatus = "connecting" | "live" | "reconnecting" | "polling";
 
@@ -312,6 +536,9 @@ const DOMAIN_STREAM_EVENTS: ReadonlyArray<Exclude<DispatchStreamEventType, "conn
   "caller.notified",
   "handoff.created",
   "handoff.acknowledged",
+  "sr.created",
+  "sr.dispatched",
+  "wo.transitioned",
 ];
 
 export interface UseDispatchStreamOptions {

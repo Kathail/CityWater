@@ -4,31 +4,48 @@ import { Link, useParams } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { PageHeader } from "../../components/PageHeader";
-import { EmptyState, ErrorState, LoadingState } from "../../components/States";
-import { StatusPill, type PillTone } from "../../components/StatusPill";
+import { ErrorState, LoadingState } from "../../components/States";
 import {
   acknowledgeDispatchHandoff,
   assignNearestCrew,
+  createDispatchHandoff,
   DISPATCH_BOARD_QUERY_KEY,
+  getCallerNotifications,
+  getCallerTemplates,
   getDispatchBoard,
+  notifyCaller,
   updateCrewDispatchStatus,
   useDispatchStream,
   type AssignNearestPayload,
+  type CreateHandoffPayload,
   type DispatchActiveWo,
   type DispatchBoardResponse,
   type DispatchCrew,
   type DispatchHandoffItem,
   type IncomingQueueItem,
-  type SlaState,
+  type NotifyCallerPayload,
   type UpdateCrewStatusPayload,
 } from "../../lib/dispatchApi";
-import { formatRelative } from "../../lib/format";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
 import { useAuth } from "../auth/useAuth";
+import { CallerUpdateModal } from "./CallerUpdateModal";
 import { CrewStatusPanel } from "./CrewStatusPanel";
 import { DispatchMap, type DispatchMapFocusTarget } from "./DispatchMap";
-// COORDINATOR_WIRE_PANELS: import IncomingQueuePanel, CallerUpdateModal, ShiftHandoffPanel here
+import type {
+  CallerNotification as PanelCallerNotification,
+  CallerNotificationChannel,
+  CreateHandoffInput,
+  DispatchCrewSummary,
+  DispatchHandoffItem as PanelDispatchHandoffItem,
+  DispatchPriority,
+  HandoffEntryType,
+  HandoffSeverity,
+  IncomingQueueItem as PanelIncomingQueueItem,
+  NotifyCallerInput,
+} from "./dispatchPanelTypes";
+import { IncomingQueuePanel } from "./IncomingQueuePanel";
+import { ShiftHandoffPanel } from "./ShiftHandoffPanel";
 
 export type DispatcherTab = "queue" | "crews" | "handoff";
 
@@ -67,49 +84,99 @@ export interface DispatcherPageProps {
 }
 
 const MUTATING_ROLES = new Set(["admin", "supervisor", "dispatcher", "tech"]);
+const DISPATCH_ADMIN_ROLES = new Set(["admin", "supervisor"]);
 
-function priorityTone(priority: string): PillTone {
-  switch (priority) {
-    case "emergency":
-      return "danger";
-    case "high":
-      return "warning";
-    case "normal":
-      return "info";
-    default:
-      return "muted";
+function toDispatchPriority(priority: string): DispatchPriority {
+  if (
+    priority === "emergency" ||
+    priority === "high" ||
+    priority === "normal" ||
+    priority === "low"
+  ) {
+    return priority;
   }
+  return "normal";
 }
 
-function slaTone(state: SlaState): PillTone {
-  switch (state) {
-    case "breached":
-      return "danger";
-    case "at_risk":
-      return "warning";
-    default:
-      return "success";
-  }
+function toPanelQueueItem(item: IncomingQueueItem): PanelIncomingQueueItem {
+  const candidates =
+    item.nearest_crews && item.nearest_crews.length > 0
+      ? item.nearest_crews
+      : item.nearest_crew
+        ? [item.nearest_crew]
+        : [];
+  return {
+    sr_number: item.sr_number,
+    category: item.category,
+    domain: item.domain,
+    priority: toDispatchPriority(item.priority),
+    status: item.status,
+    reported_at: item.reported_at,
+    sla_target_minutes: item.sla_target_minutes,
+    sla_due_at: item.sla_due_at,
+    sla_remaining_minutes: item.sla_remaining_seconds / 60,
+    sla_state: item.sla_state,
+    caller_name: item.caller_name,
+    caller_phone: item.caller_phone,
+    caller_email: item.caller_email,
+    reported_address: item.resolved_address ?? item.reported_address,
+    description: item.description,
+    location: item.location,
+    nearest_crews: candidates.map((c) => ({
+      crew_id: c.crew_id,
+      crew_name: c.crew_name,
+      status: c.dispatch_status,
+      distance_km: c.distance_m !== null ? c.distance_m / 1000 : null,
+      distance_m: c.distance_m,
+      equipment_kit: c.equipment_kits,
+    })),
+  };
 }
 
-function handoffSeverityTone(severity: string): PillTone {
-  switch (severity) {
-    case "critical":
-      return "danger";
-    case "warning":
-      return "warning";
-    default:
-      return "info";
-  }
+function toPanelCrewSummary(crew: DispatchCrew): DispatchCrewSummary {
+  return {
+    id: crew.id,
+    name: crew.name,
+    status: crew.dispatch_status,
+    active_vehicle: crew.vehicles[0] ?? null,
+    equipment_kit: crew.equipment_kits,
+    lead_name: crew.lead_name ?? null,
+    member_count: crew.member_count,
+    current_wo_number: crew.active_wo_number,
+    lat: crew.location?.coordinates[1] ?? null,
+    lng: crew.location?.coordinates[0] ?? null,
+    status_updated_at: crew.location_updated_at,
+  };
 }
 
-function formatSlaCountdown(seconds: number): string {
-  const abs = Math.abs(Math.round(seconds));
-  const mins = Math.floor(abs / 60);
-  const hrs = Math.floor(mins / 60);
-  const remMins = mins % 60;
-  const label = hrs > 0 ? `${hrs}h ${remMins}m` : `${mins}m`;
-  return seconds < 0 ? `-${label}` : `${label} left`;
+function toHandoffSeverity(severity: string): HandoffSeverity {
+  if (severity === "urgent" || severity === "critical") return "urgent";
+  if (severity === "warning") return "warning";
+  return "info";
+}
+
+function toHandoffEntryType(entryType: string): HandoffEntryType {
+  return entryType === "on_call_escalation" ? "on_call_escalation" : "shift_handoff";
+}
+
+function toPanelHandoffItem(item: DispatchHandoffItem): PanelDispatchHandoffItem {
+  return {
+    id: item.id,
+    entry_type: toHandoffEntryType(item.entry_type),
+    severity: toHandoffSeverity(item.severity),
+    shift_label: item.shift_label ?? "Shift Handoff",
+    summary: item.summary,
+    on_call_user_id: item.on_call_user_id,
+    on_call_user_name: item.on_call_user_name ?? null,
+    linked_sr_number: item.sr_number,
+    linked_wo_number: item.wo_number,
+    created_by_id: item.created_by,
+    created_by_name: item.created_by_name ?? null,
+    created_at: item.created_at,
+    acknowledged_by_id: item.acknowledged_by,
+    acknowledged_by_name: item.acknowledged_by_name ?? null,
+    acknowledged_at: item.acknowledged_at,
+  };
 }
 
 export function DispatcherPage({
@@ -131,6 +198,9 @@ export function DispatcherPage({
   const [actionError, setActionError] = useState<string | null>(null);
 
   const canMutate = Boolean(user?.roles.some((r) => MUTATING_ROLES.has(r.code)));
+  const canDispatch = Boolean(user?.roles.some((r) => DISPATCH_ADMIN_ROLES.has(r.code)));
+  const [handoffSubmitError, setHandoffSubmitError] = useState<string | null>(null);
+  const [callerSubmitError, setCallerSubmitError] = useState<string | null>(null);
 
   const stream = useDispatchStream({ enabled: Boolean(user) });
 
@@ -192,6 +262,49 @@ export function DispatcherPage({
     },
   });
 
+  const createHandoffMutation = useMutation({
+    mutationFn: (payload: CreateHandoffPayload) => createDispatchHandoff(payload),
+    onSuccess: () => {
+      setHandoffSubmitError(null);
+      setActionError(null);
+      showToast({ tone: "success", message: "Shift handoff entry logged." });
+      invalidateBoard();
+    },
+    onError: (err) => {
+      setHandoffSubmitError(translateApiError(err));
+    },
+  });
+
+  const callerTemplatesQuery = useQuery({
+    queryKey: ["dispatch-caller-templates"],
+    queryFn: getCallerTemplates,
+    enabled: Boolean(callerModalItem),
+    staleTime: 5 * 60_000,
+  });
+
+  const callerNotificationsQuery = useQuery({
+    queryKey: ["dispatch-caller-notifications", callerModalItem?.sr_number ?? null],
+    queryFn: () => getCallerNotifications(callerModalItem!.sr_number),
+    enabled: Boolean(callerModalItem),
+  });
+
+  const notifyCallerMutation = useMutation({
+    mutationFn: ({ srNumber, payload }: { srNumber: string; payload: NotifyCallerPayload }) =>
+      notifyCaller(srNumber, payload),
+    onSuccess: (_res, vars) => {
+      setCallerSubmitError(null);
+      setActionError(null);
+      showToast({ tone: "success", message: `Caller update sent for ${vars.srNumber}.` });
+      void queryClient.invalidateQueries({
+        queryKey: ["dispatch-caller-notifications", vars.srNumber],
+      });
+      invalidateBoard();
+    },
+    onError: (err) => {
+      setCallerSubmitError(translateApiError(err));
+    },
+  });
+
   const handleUpdateCrew = useCallback(
     async (crewId: number, payload: UpdateCrewStatusPayload) => {
       await updateCrewMutation.mutateAsync({ crewId, payload });
@@ -211,6 +324,39 @@ export function DispatcherPage({
       await ackHandoffMutation.mutateAsync(handoffId);
     },
     [ackHandoffMutation],
+  );
+
+  const handleCreateHandoff = useCallback(
+    async (input: CreateHandoffInput) => {
+      await createHandoffMutation.mutateAsync({
+        entry_type: input.entry_type,
+        severity: input.severity,
+        shift_label: input.shift_label,
+        summary: input.summary,
+        on_call_user_id: input.on_call_user_id ?? null,
+        sr_number: input.linked_sr_number ?? null,
+        wo_number: input.linked_wo_number ?? null,
+      });
+    },
+    [createHandoffMutation],
+  );
+
+  const handleNotifyCallerSubmit = useCallback(
+    async (srNumber: string, input: NotifyCallerInput) => {
+      await notifyCallerMutation.mutateAsync({
+        srNumber,
+        payload: {
+          channel: input.channel,
+          template_code: input.template_code,
+          recipient: input.recipient,
+          subject: input.subject,
+          body: input.body,
+          eta_minutes: input.eta_minutes ?? undefined,
+          crew_name: input.crew_name ?? undefined,
+        },
+      });
+    },
+    [notifyCallerMutation],
   );
 
   const handleSelectCrew = useCallback((crew: DispatchCrew) => {
@@ -268,6 +414,34 @@ export function DispatcherPage({
     active_work_orders_count: 0,
     unacknowledged_handoffs_count: 0,
   };
+
+  const panelQueueItems = useMemo(() => incomingQueue.map(toPanelQueueItem), [incomingQueue]);
+  const queueItemBySr = useMemo(
+    () => new Map(incomingQueue.map((item) => [item.sr_number, item])),
+    [incomingQueue],
+  );
+  const panelCrews = useMemo(() => crews.map(toPanelCrewSummary), [crews]);
+  const panelHandoffs = useMemo(() => handoffLogs.map(toPanelHandoffItem), [handoffLogs]);
+  const panelCallerModalItem = useMemo(
+    () => (callerModalItem ? toPanelQueueItem(callerModalItem) : null),
+    [callerModalItem],
+  );
+  const panelCallerHistory = useMemo<PanelCallerNotification[]>(
+    () =>
+      (callerNotificationsQuery.data?.items ?? []).map((n) => ({
+        id: n.id,
+        sr_number: n.sr_number,
+        channel: (n.channel === "email" ? "email" : "sms") as CallerNotificationChannel,
+        template_code: n.template_code,
+        recipient: n.recipient ?? "",
+        subject: n.subject,
+        body: n.body,
+        status: n.status,
+        sent_at: n.sent_at,
+        sent_by_name: n.sent_by_name ?? null,
+      })),
+    [callerNotificationsQuery.data],
+  );
 
   const slaPressureTotal = summary.sla_at_risk_count + summary.sla_breached_count;
 
@@ -530,11 +704,33 @@ export function DispatcherPage({
             <div className="flex-1 overflow-y-auto p-4">
               {activeTab === "queue" && (
                 <div id="dispatch-panel-queue" role="tabpanel" aria-labelledby="dispatch-tab-queue">
-                  {/* COORDINATOR_WIRE_PANELS: replace fallback with <IncomingQueuePanel ... /> */}
                   {renderQueuePanel ? (
                     renderQueuePanel(queueSlotCtx)
                   ) : (
-                    <FallbackIncomingQueuePanel ctx={queueSlotCtx} />
+                    <IncomingQueuePanel
+                      items={panelQueueItems}
+                      crews={panelCrews}
+                      assigningSrNumber={assigningSrNumber}
+                      selectedSrNumber={selectedSrNumber}
+                      readOnly={!canDispatch}
+                      onAssignNearest={(srNumber, crewId) =>
+                        handleAssignNearest(srNumber, {
+                          crew_id: crewId ?? undefined,
+                          auto_set_en_route: true,
+                        })
+                      }
+                      onNotifyCaller={(panelItem) => {
+                        const raw = queueItemBySr.get(panelItem.sr_number);
+                        if (raw) {
+                          setCallerSubmitError(null);
+                          setCallerModalItem(raw);
+                        }
+                      }}
+                      onFocusOnMap={(panelItem) => {
+                        const raw = queueItemBySr.get(panelItem.sr_number);
+                        if (raw) handleSelectQueueItem(raw);
+                      }}
+                    />
                   )}
                 </div>
               )}
@@ -559,11 +755,19 @@ export function DispatcherPage({
                   role="tabpanel"
                   aria-labelledby="dispatch-tab-handoff"
                 >
-                  {/* COORDINATOR_WIRE_PANELS: replace fallback with <ShiftHandoffPanel ... /> */}
                   {renderHandoffPanel ? (
                     renderHandoffPanel(handoffSlotCtx)
                   ) : (
-                    <FallbackShiftHandoffPanel ctx={handoffSlotCtx} />
+                    <ShiftHandoffPanel
+                      entries={panelHandoffs}
+                      submitError={handoffSubmitError}
+                      submitting={createHandoffMutation.isPending}
+                      acknowledgingId={acknowledgingId}
+                      readOnly={!canMutate}
+                      canAcknowledge={canDispatch}
+                      onCreateEntry={handleCreateHandoff}
+                      onAcknowledge={handleAcknowledgeHandoff}
+                    />
                   )}
                 </div>
               )}
@@ -572,149 +776,29 @@ export function DispatcherPage({
         </div>
       )}
 
-      {/* COORDINATOR_WIRE_PANELS: mount <CallerUpdateModal ... /> when callerModalItem is set */}
-      {renderCallerModal ? renderCallerModal(callerModalSlotCtx) : null}
+      {renderCallerModal ? (
+        renderCallerModal(callerModalSlotCtx)
+      ) : (
+        <CallerUpdateModal
+          open={Boolean(callerModalItem)}
+          onClose={() => {
+            setCallerSubmitError(null);
+            setCallerModalItem(null);
+          }}
+          serviceRequest={panelCallerModalItem}
+          templates={
+            callerTemplatesQuery.data?.items && callerTemplatesQuery.data.items.length > 0
+              ? callerTemplatesQuery.data.items
+              : undefined
+          }
+          history={panelCallerHistory}
+          historyLoading={callerNotificationsQuery.isLoading}
+          submitting={notifyCallerMutation.isPending}
+          error={callerSubmitError}
+          readOnly={!canDispatch}
+          onSubmit={handleNotifyCallerSubmit}
+        />
+      )}
     </div>
-  );
-}
-
-function FallbackIncomingQueuePanel({ ctx }: { ctx: DispatchQueueSlotContext }) {
-  const encSlug = encodeURIComponent(ctx.slug);
-
-  if (ctx.items.length === 0) {
-    return (
-      <EmptyState
-        title="Incoming queue is clear."
-        hint="New and triaged service requests awaiting dispatch appear here in priority order."
-      />
-    );
-  }
-
-  return (
-    <ul className="space-y-2.5" aria-label="Incoming dispatch queue">
-      {ctx.items.map((item) => {
-        const isSelected = ctx.selectedSrNumber === item.sr_number;
-        const isAssigning = ctx.assigningSrNumber === item.sr_number;
-        const address = item.resolved_address || item.reported_address || "Address pending";
-
-        return (
-          <li
-            key={item.sr_number}
-            className={`rounded-md border p-3 transition-colors ${
-              isSelected
-                ? "border-signal/60 bg-signal/5"
-                : "border-slate-800 bg-slate-900/60 hover:border-slate-700"
-            }`}
-          >
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Link
-                    to={`/${encSlug}/service-requests/${encodeURIComponent(item.sr_number)}`}
-                    className="font-mono text-xs font-semibold text-signal hover:underline"
-                  >
-                    {item.sr_number}
-                  </Link>
-                  <StatusPill dot tone={priorityTone(item.priority)}>
-                    {item.priority}
-                  </StatusPill>
-                  <StatusPill tone={slaTone(item.sla_state)}>
-                    {formatSlaCountdown(item.sla_remaining_seconds)}
-                  </StatusPill>
-                </div>
-                <p className="mt-1 text-sm font-medium text-slate-100">
-                  {item.category.replaceAll("_", " ")} · {address}
-                </p>
-                {item.nearest_crew && (
-                  <p className="mt-1 font-mono text-[11px] text-slate-400">
-                    Nearest: {item.nearest_crew.crew_name}
-                    {item.nearest_crew.eta_minutes !== null
-                      ? ` (~${item.nearest_crew.eta_minutes}m)`
-                      : ""}
-                  </p>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {item.location && (
-                  <Button variant="ghost" size="sm" onClick={() => ctx.onSelectItem(item)}>
-                    Map
-                  </Button>
-                )}
-                {ctx.canMutate && (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    disabled={isAssigning}
-                    onClick={() =>
-                      void ctx.onAssignNearest(item.sr_number, {
-                        crew_id: item.nearest_crew?.crew_id ?? undefined,
-                        auto_set_en_route: true,
-                      })
-                    }
-                  >
-                    {isAssigning ? "Assigning…" : "Assign Nearest"}
-                  </Button>
-                )}
-              </div>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function FallbackShiftHandoffPanel({ ctx }: { ctx: DispatchHandoffSlotContext }) {
-  if (ctx.items.length === 0) {
-    return (
-      <EmptyState
-        title="No shift handoff entries yet."
-        hint="Log overnight incidents, valve shutdowns, or after-hours escalations for the incoming shift."
-      />
-    );
-  }
-
-  return (
-    <ul className="space-y-2.5" aria-label="Shift handoff log">
-      {ctx.items.map((entry) => {
-        const isAcking = ctx.acknowledgingId === entry.id;
-        return (
-          <li key={entry.id} className="rounded-md border border-slate-800 bg-slate-900/60 p-3">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <StatusPill dot tone={handoffSeverityTone(entry.severity)}>
-                    {entry.severity}
-                  </StatusPill>
-                  <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
-                    {entry.entry_type.replaceAll("_", " ")}
-                  </span>
-                  {entry.shift_label && (
-                    <span className="font-mono text-[11px] text-slate-400">
-                      · {entry.shift_label}
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1.5 text-sm text-slate-200">{entry.summary}</p>
-                <p className="mt-1 font-mono text-[11px] text-slate-400">
-                  Logged {formatRelative(entry.created_at)}
-                  {entry.acknowledged_at ? " · Acknowledged" : " · Unacknowledged"}
-                </p>
-              </div>
-              {ctx.canMutate && !entry.acknowledged_at && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={isAcking}
-                  onClick={() => void ctx.onAcknowledge(entry.id)}
-                >
-                  {isAcking ? "Saving…" : "Acknowledge"}
-                </Button>
-              )}
-            </div>
-          </li>
-        );
-      })}
-    </ul>
   );
 }
