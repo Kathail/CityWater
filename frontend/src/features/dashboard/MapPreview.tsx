@@ -20,38 +20,7 @@ import type { DashTab } from "./DashboardTabs";
  *  · Click anywhere → opens the full /map page at the same view.
  */
 
-const DARK_STYLE: maplibregl.StyleSpecification = {
-  version: 8,
-  sources: {
-    osm: {
-      type: "raster",
-      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-      tileSize: 256,
-      attribution: "© OpenStreetMap contributors",
-    },
-  },
-  layers: [
-    // Desaturated, brightness-clamped OSM basemap matching MapPage dark mode so
-    // streets, rivers, and lakes remain legible behind the live utility network
-    // without competing with cyan/amber/rose operational markers.
-    {
-      id: "osm",
-      type: "raster",
-      source: "osm",
-      paint: {
-        "raster-saturation": -0.88,
-        "raster-contrast": -0.18,
-        "raster-brightness-min": 0.14,
-        "raster-brightness-max": 0.48,
-      },
-    },
-    {
-      id: "tint",
-      type: "background",
-      paint: { "background-color": "rgba(2, 6, 23, 0.32)" },
-    },
-  ],
-};
+import { DASHBOARD_DARK_STYLE as DARK_STYLE } from "../map/basemapStyles";
 
 const DEFAULT_CENTER: [number, number] = TIMMINS_CENTER;
 const DEFAULT_ZOOM = TIMMINS_ZOOM;

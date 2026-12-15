@@ -31,65 +31,7 @@ export interface DispatchMapProps {
   className?: string;
 }
 
-const OSM_TILES = ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"];
-
-const DISPATCH_BASEMAP_STYLES: Record<
-  Extract<BasemapId, "dark" | "osm" | "blank">,
-  maplibregl.StyleSpecification
-> = {
-  dark: {
-    version: 8,
-    sources: {
-      osm: {
-        type: "raster",
-        tiles: OSM_TILES,
-        tileSize: 256,
-        attribution: "© OpenStreetMap contributors",
-      },
-    },
-    layers: [
-      {
-        id: "osm",
-        type: "raster",
-        source: "osm",
-        paint: {
-          "raster-saturation": -0.9,
-          "raster-contrast": -0.25,
-          "raster-brightness-min": 0.1,
-          "raster-brightness-max": 0.4,
-        },
-      },
-      {
-        id: "tint",
-        type: "background",
-        paint: { "background-color": "rgba(2, 6, 23, 0.4)" },
-      },
-    ],
-  },
-  osm: {
-    version: 8,
-    sources: {
-      osm: {
-        type: "raster",
-        tiles: OSM_TILES,
-        tileSize: 256,
-        attribution: "© OpenStreetMap contributors",
-      },
-    },
-    layers: [{ id: "osm", type: "raster", source: "osm" }],
-  },
-  blank: {
-    version: 8,
-    sources: {},
-    layers: [
-      {
-        id: "background",
-        type: "background",
-        paint: { "background-color": "#0f172a" },
-      },
-    ],
-  },
-};
+import { DISPATCH_BASEMAP_STYLES } from "../map/basemapStyles";
 
 const CREW_STATUS_HEX: Record<CrewDispatchStatus, string> = {
   available: "#10b981", // emerald-500
