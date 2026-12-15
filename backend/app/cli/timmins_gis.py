@@ -63,7 +63,7 @@ TIMMINS_BBOX = (-81.75, 48.20, -80.85, 48.75)  # (min_lon, min_lat, max_lon, max
 
 ORN_QUERY_URL = (
     "https://services1.arcgis.com/TJH5KDher0W13Kgo/arcgis/rest/services/"
-    "Ontario_Road_Network_Composite_Service/FeatureServer/0/query"
+    "Ontario_Road_Network_Composite_Service/FeatureServer/5/query"
 )
 OVERPASS_URLS = (
     "https://overpass-api.de/api/interpreter",
@@ -351,11 +351,27 @@ def import_orn_streets(tenant_id: int, *, page_size: int = 1000) -> int:
                 geom = _to_multilinestring_geojson(feat.get("geometry") or {})
                 if geom is None:
                     continue
-                raw_source_id = props.get("OGF_ID") or props.get("OBJECTID") or feat.get("id")
+                raw_source_id = (
+                    props.get("ROAD_NET_ELEMENT_ID") or props.get("OGF_ID") or props.get("OBJECTID") or feat.get("id")
+                )
                 if raw_source_id is None:
                     continue
+                # Assemble clean mixed-case name from ORN components when available
+                # (ORN FULL_STREET_NAME is ALL CAPS).
+                comp_parts = [
+                    str(props.get(k) or "").strip()
+                    for k in (
+                        "DIRECTIONAL_PREFIX",
+                        "STREET_TYPE_PREFIX",
+                        "STREET_NAME_BODY",
+                        "STREET_TYPE_SUFFIX",
+                        "DIRECTIONAL_SUFFIX",
+                    )
+                ]
+                composed = " ".join(p for p in comp_parts if p)
                 full_name = (
-                    props.get("OFFICIAL_STREET_NAME")
+                    composed
+                    or props.get("OFFICIAL_STREET_NAME")
                     or props.get("FULL_STREET_NAME")
                     or props.get("STREET_NAME")
                     or props.get("SHIELD_ROUTE_NAME")
@@ -363,11 +379,19 @@ def import_orn_streets(tenant_id: int, *, page_size: int = 1000) -> int:
                     or ""
                 )
                 full_name = str(full_name).strip()
+                if full_name.isupper():
+                    full_name = full_name.title()
                 if not full_name:
                     road_cls = str(props.get("ROAD_CLASS") or "Local").strip()
                     full_name = f"Unnamed {road_cls} #{raw_source_id}"
-                alt_raw = props.get("ALTERNATE_STREET_NAME") or props.get("ALT_STREET_NAME")
+                alt_raw = (
+                    props.get("ALTERNATE_STREET_NAME")
+                    or props.get("ALT_STREET_NAME")
+                    or props.get("ABBREVIATED_STREET_NAME")
+                )
                 alt_name = str(alt_raw).strip() if alt_raw else None
+                if alt_name and alt_name.isupper():
+                    alt_name = alt_name.title()
                 road_class = str(props.get("ROAD_CLASS") or "").strip() or None
                 batch.append(
                     {
@@ -377,16 +401,28 @@ def import_orn_streets(tenant_id: int, *, page_size: int = 1000) -> int:
                         "alt_name": alt_name,
                         "road_class": road_class,
                         "l_from_addr": _safe_int(
-                            props.get("L_FIRST_HOUSE_NUM") or props.get("LEFT_FROM_ADDRESS") or props.get("FROM_LEFT")
+                            props.get("L_FIRST_HOUSE_NUMBER")
+                            or props.get("L_FIRST_HOUSE_NUM")
+                            or props.get("LEFT_FROM_ADDRESS")
+                            or props.get("FROM_LEFT")
                         ),
                         "l_to_addr": _safe_int(
-                            props.get("L_LAST_HOUSE_NUM") or props.get("LEFT_TO_ADDRESS") or props.get("TO_LEFT")
+                            props.get("L_LAST_HOUSE_NUMBER")
+                            or props.get("L_LAST_HOUSE_NUM")
+                            or props.get("LEFT_TO_ADDRESS")
+                            or props.get("TO_LEFT")
                         ),
                         "r_from_addr": _safe_int(
-                            props.get("R_FIRST_HOUSE_NUM") or props.get("RIGHT_FROM_ADDRESS") or props.get("FROM_RIGHT")
+                            props.get("R_FIRST_HOUSE_NUMBER")
+                            or props.get("R_FIRST_HOUSE_NUM")
+                            or props.get("RIGHT_FROM_ADDRESS")
+                            or props.get("FROM_RIGHT")
                         ),
                         "r_to_addr": _safe_int(
-                            props.get("R_LAST_HOUSE_NUM") or props.get("RIGHT_TO_ADDRESS") or props.get("TO_RIGHT")
+                            props.get("R_LAST_HOUSE_NUMBER")
+                            or props.get("R_LAST_HOUSE_NUM")
+                            or props.get("RIGHT_TO_ADDRESS")
+                            or props.get("TO_RIGHT")
                         ),
                         "name_norm": normalize_gis_text(full_name),
                         "geojson": json.dumps(geom),
