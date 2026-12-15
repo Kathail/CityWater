@@ -104,9 +104,14 @@ ORN_QUERY_URL = (
     "Ontario_Road_Network_Composite_Service/FeatureServer/5/query"
 )
 OVERPASS_URLS = (
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     "https://overpass-api.de/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
 )
+GIS_HTTP_HEADERS = {
+    "User-Agent": "CityWater-GIS-Importer/1.0 (+https://citywater.ca)",
+    "Accept": "application/json",
+}
 
 TIMMINS_COMMUNITIES: list[tuple[str, float, float, str]] = [
     # (name, lat, lon, default_fsa)
@@ -421,15 +426,16 @@ def import_orn_streets(
 ) -> int:
     """Paginate Ontario Road Network Composite FeatureServer across 4 Timmins quadrants.
 
-    Uses `orderByFields=OGF_ID ASC` and dynamic pagination (`resultOffset += len(features)`),
-    looping until `len(features) == 0` (respecting both top-level and `properties.exceededTransferLimit`)
-    and deduplicating across quadrant overlaps by `source_id` (`OGF_ID`).
+    Uses `orderByFields=OBJECTID ASC` (Layer 5's `objectIdField`) and dynamic pagination
+    (`resultOffset += len(features)`), looping until `len(features) == 0` (respecting both
+    top-level and `properties.exceededTransferLimit`) and deduplicating across quadrant
+    overlaps by `source_id` (`OGF_ID` / `ROAD_NET_ELEMENT_ID` / `OBJECTID`).
     """
     quadrants = split_bbox_quadrants(bbox)
     seen_source_ids: set[str] = set()
     total_upserted = 0
 
-    with httpx.Client(timeout=60.0, follow_redirects=True) as client:
+    with httpx.Client(timeout=60.0, follow_redirects=True, headers=GIS_HTTP_HEADERS) as client:
         for q_idx, (q_min_lon, q_min_lat, q_max_lon, q_max_lat) in enumerate(quadrants, start=1):
             geom_filter = f"{q_min_lon},{q_min_lat},{q_max_lon},{q_max_lat}"
             offset = 0
@@ -443,7 +449,7 @@ def import_orn_streets(
                     "spatialRel": "esriSpatialRelIntersects",
                     "outFields": "*",
                     "outSR": "4326",
-                    "orderByFields": "OGF_ID ASC",
+                    "orderByFields": "OBJECTID ASC",
                     "f": "geojson",
                     "resultOffset": str(offset),
                     "resultRecordCount": str(page_size),
@@ -451,6 +457,8 @@ def import_orn_streets(
                 resp = client.get(ORN_QUERY_URL, params=params)
                 resp.raise_for_status()
                 payload = resp.json()
+                if isinstance(payload, dict) and payload.get("error"):
+                    raise RuntimeError(f"ORN ArcGIS query error on quadrant {q_idx}/4: {payload['error']}")
                 features = payload.get("features") or []
                 if len(features) == 0:
                     break
@@ -1159,7 +1167,7 @@ def import_osm_addresses(
     any_quadrant_ok = False
     last_err: Exception | None = None
 
-    with httpx.Client(timeout=120.0, follow_redirects=True) as client:
+    with httpx.Client(timeout=120.0, follow_redirects=True, headers=GIS_HTTP_HEADERS) as client:
         for q_idx, (q_min_lon, q_min_lat, q_max_lon, q_max_lat) in enumerate(quadrants, start=1):
             query = (
                 f"[out:json][timeout:90];"

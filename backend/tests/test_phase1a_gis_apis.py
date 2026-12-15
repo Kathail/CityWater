@@ -226,8 +226,8 @@ def test_geocode_tick_resolves_local_gis_and_wipe_preserves_admin(app, tenant, a
 
 
 def test_import_orn_streets_four_quadrants_dynamic_pagination_and_dedup(app, tenant, monkeypatch):
-    """Verify 4-quadrant ORN query uses orderByFields=OGF_ID ASC, advances resultOffset dynamically,
-    checks properties.exceededTransferLimit, and deduplicates overlapping OGF_IDs across quadrants.
+    """Verify 4-quadrant ORN query uses orderByFields=OBJECTID ASC, advances resultOffset dynamically,
+    checks properties.exceededTransferLimit, and deduplicates overlapping IDs across quadrants.
     """
     calls: list[dict[str, str]] = []
 
@@ -318,7 +318,7 @@ def test_import_orn_streets_four_quadrants_dynamic_pagination_and_dedup(app, ten
     upserted = import_orn_streets(tenant.id, page_size=1000)
     assert upserted == 6
     assert len(seen_geoms) == 4
-    assert all(c["orderByFields"] == "OGF_ID ASC" for c in calls)
+    assert all(c["orderByFields"] == "OBJECTID ASC" for c in calls)
 
     # Verify dynamic offset stepping on quadrant 0: 0 -> 2 (never hardcoded 1000!)
     q0_offsets = [int(c["resultOffset"]) for c in calls if c["geometry"] == seen_geoms[0]]
