@@ -92,10 +92,10 @@ All authenticated endpoints live under `/api/v1`, enforce closure-captured tenan
 
 | Metric | Value |
 |---|---|
-| **Railway Live Commit SHA (`GET /healthz`)** | `56a112a6d0d3` (`backend`, `frontend`, `Marketing`, `Redis` all `SUCCESS`; `citywater.ca` HTTP 200; `app.citywater.ca` HTTP 200) |
+| **Railway Live Commit SHA (`GET /healthz`)** | `9306cefdfb5f` (`backend`, `frontend`, `Marketing`, `Redis` all `SUCCESS`; `citywater.ca` HTTP 200; `app.citywater.ca` HTTP 200) |
 | **Deep Readiness (`GET /healthz/deep`)** | `ok: true` (`postgres: ok`, `postgis: ok`, `redis: ok`) |
-| **GitHub Actions CI Run ID & Result** | [Run 49600926901](https://github.com/Kathail/CityWater/actions/runs/49600926901) (_updating on completion_) |
-| **Database Migration Head (`flask db current`)** | `0044_incident_reports` (applied live `0040 -> 0041 -> 0042 -> 0043 -> 0044`) |
+| **GitHub Actions CI Run ID & Result** | [Run 49607178619](https://github.com/Kathail/CityWater/actions/runs/49607178619) (`SUCCESS`: `backend`, `frontend`, `marketing`, `docker (backend)`, `docker (frontend)`, `docker (marketing)` all green) |
+| **Database Migration Head (`flask db current`)** | `0047_planner_workspace` (applied live `0040 -> 0047`) |
 | **Timmins GIS Import (`import-timmins-gis`)** | `2,166` Timmins ORN street segments (`gis_streets`), `3,010` civic addresses (`gis_addresses`), live public autocomplete verified |
 | **Timmins Network Seed (`seed-timmins-network`)** | `24` Timmins service areas, `2,316` snapped assets (`350 WAT_MAIN`, `450 WAT_VLV`, `400 WAT_HYD`, `250 SAN_MAIN`, `301 SAN_MH`, `15 SAN_LFT`, `200 STM_MAIN`, `350 STM_CB`), `2,045` `asset_link` topology edges, `630` house laterals (`359` water, `271` sewer), `2,315` cached addresses |
 | **12-Month Simulator (`simulate-timmins-year`)** | `6` crews / `20` operators (`TRK-401`..`TRK-420`), `6` local Timmins contractors, `12` truck-stock presets, `4` seized `WAT_VLV`, `4` bagged `WAT_HYD`, `386` work orders (`32` breaks, `22` restorations, `24` sewer backups, `14` CCTV follow-ups, `24` storm, `270` daily), `44` incident reports (`20` WMB, `16` SBK, `8` LOC), `400` inspections (all 6 kinds), `177` O. Reg. 170/03 water quality readings (`7` low `< 0.05 mg/L`, `3` awaiting ORO review), `380` service requests, `340` time logs, `193` material lines, `235` comments, `6` PM schedules, `95` chronological audit logs |
