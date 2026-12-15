@@ -1,10 +1,10 @@
 @import "tailwindcss";
 
-/* ─────────────────────────────────────────────────────────────────────────
-   Design tokens — civil-engineering field-manual aesthetic
+/* -------------------------------------------------------------------------
+   Design tokens: civil-engineering field-manual aesthetic.
    Paper-feeling background, blueprint blue accent, ochre highlight,
    warm near-black ink. Editorial serif display + institutional sans body.
-   ───────────────────────────────────────────────────────────────────── */
+   ------------------------------------------------------------------------- */
 
 @theme {
   /* Type */
@@ -12,33 +12,32 @@
   --font-sans: "Public Sans", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
-  /* Color — paper, ink, blueprint */
+  /* Color: paper, ink, blueprint */
   --color-paper: #f6f2ea;
   --color-paper-2: #efe9dc;
   --color-ink: #1a1815;
   --color-ink-soft: #4a463f;
-  /* Bumped from #6e6960 → #635e56 to clear WCAG AA (>= 4.5:1) on both
+  /* Tuned to #635e56 to clear WCAG AA (>= 4.5:1) on both
      --color-paper (#f6f2ea) and the alternating --color-band (#ebe4d4).
-     Used for section markers + footer copy + secondary lines. */
+     Used for section markers, footer copy, and secondary lines. */
   --color-ink-faint: #635e56;
-  --color-rule: #2a282510;
-  --color-rule-strong: #2a282530;
+  --color-rule: #2a282514;
+  --color-rule-strong: #2a282533;
 
   --color-blueprint: #1e3a5f;
   --color-blueprint-deep: #122541;
+  --color-blueprint-tint: #1e3a5f0f;
   --color-ochre: #b85c26;
-  /* Muted ochre — used by .annotation-muted to neutralise the dot on
-     the "Not for you" pill. Was previously an inline style override. */
+  /* Muted ochre used by .annotation-muted to neutralise the dot on
+     secondary pills. */
   --color-ochre-muted: #8a847a;
 
-  /* Faint blueprint-blue for the body's graph-paper grid. Hex with
-     low alpha (≈3%) so the grid reads as paper texture, not as lines.
-     Bump the alpha if you want it more pronounced. */
+  /* Faint blueprint-blue for the body's graph-paper grid. Low alpha (~3%)
+     so the grid reads as paper texture rather than heavy lines. */
   --color-blueprint-grid: #1e3a5f0d;
 
-  /* Slightly darker cream than paper-2 — the alternating section
-     band tone. Big enough delta to give scroll rhythm, small enough
-     to stay subtle. */
+  /* Slightly darker cream than paper-2 for alternating section bands.
+     Big enough delta to give scroll rhythm, small enough to stay subtle. */
   --color-band: #ebe4d4;
 }
 
@@ -51,17 +50,15 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     font-feature-settings: "ss01", "cv11"; /* Public Sans stylistic alternates */
-    /* Smooth in-page nav for the #what / #setup / #who anchors. Disabled
-       automatically in prefers-reduced-motion below. */
+    /* Smooth in-page nav for section anchors. Disabled automatically in
+       prefers-reduced-motion below. */
     scroll-behavior: smooth;
   }
 
   body {
     background: var(--color-paper);
-    /* Subtle blueprint grid — small + faint, fades toward the edges via the
-       radial-gradient mask. Reinforces the field-manual identity without
-       drowning the type. The grid is a CSS background made of two thin
-       repeating linear gradients (vertical + horizontal); no images. */
+    /* Subtle blueprint grid made from two repeating linear gradients
+       plus a radial paper tone wash; zero external images. */
     background-image:
       linear-gradient(
         to right,
@@ -79,13 +76,11 @@
       ),
       radial-gradient(ellipse at top, var(--color-paper) 0%, var(--color-paper-2) 100%);
     background-size: 32px 32px, 32px 32px, 100% 100%;
-    /* All layers `scroll` (not `fixed`) — `fixed` causes a known repaint
-       perf issue on iOS Safari with long pages. With `scroll`, the grid
-       does scroll with the content; visually still reads as paper texture. */
+    /* Scroll attachment avoids iOS Safari repaint issues on long pages. */
     background-attachment: scroll, scroll, scroll;
   }
 
-  /* Header + footer sit on the paper tone for a tidy bookend. Header sits
+  /* Header + footer sit on the paper tone as tidy bookends. Header sits
      above section bands so the mobile <details> menu never paints under them. */
   body > header {
     background-color: var(--color-paper);
@@ -124,14 +119,14 @@
   }
 }
 
-/* Initial-load reveal — restrained, staggered fade */
+/* Initial-load reveal: restrained, staggered fade */
 @keyframes reveal {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 @layer components {
-  /* Skip-to-content link — hidden until keyboard focus. Anchored top-left. */
+  /* Skip-to-content link: hidden until keyboard focus. Anchored top-left. */
   .skip-link {
     position: absolute;
     top: 0;
@@ -152,15 +147,15 @@
     outline-offset: 2px;
   }
 
-  /* Full-bleed alternating section band — opt-in per section on landing page
-     so legal/static pages aren't unexpectedly shaded. */
+  /* Full-bleed alternating section band: opt-in per section on landing page
+     so legal/static pages stay clean. */
   .section-band {
     background-color: var(--color-band);
     position: relative;
     z-index: 1;
   }
 
-  /* Display font tuning — Fraunces variable axes */
+  /* Display font tuning: Fraunces variable axes */
   .font-display {
     font-family: var(--font-display);
     font-optical-sizing: auto;
@@ -168,9 +163,7 @@
     letter-spacing: -0.02em;
   }
 
-  /* Wonkier italic — used on the hero's "small water utilities" so the
-     italic feels distinct from the upright. Pairs with <em class="italic">
-     for the slant. Was previously an inline style on the <em>. */
+  /* Wonkier italic used on the hero display accent. */
   .font-display-wonk {
     font-variation-settings: "SOFT" 100, "WONK" 1;
   }
@@ -184,14 +177,14 @@
     text-transform: uppercase;
   }
 
-  /* Dotted divider — technical-drawing feel */
+  /* Dotted divider for technical-drawing separation */
   .rule-dotted {
     border: none;
     border-top: 1px dotted var(--color-rule-strong);
     margin: 0;
   }
 
-  /* Marginal annotation pill — for the beta tag, etc. */
+  /* Marginal annotation pill for status badges and callout headers */
   .annotation {
     display: inline-flex;
     align-items: center;
@@ -214,13 +207,17 @@
     border-radius: 50%;
   }
 
-  /* Muted variant — same pill, neutral grey dot. Used on the
-     "Not for you" annotation on the audience section. */
+  /* Blueprint dot variant for CityWater highlights */
+  .annotation-blueprint::before {
+    background: var(--color-blueprint);
+  }
+
+  /* Muted variant: same pill with neutral grey dot. */
   .annotation-muted::before {
     background: var(--color-ochre-muted);
   }
 
-  /* Primary CTA button — blueprint blue, slight letterpress feel */
+  /* Primary CTA button: blueprint blue with restrained letterpress feel */
   .btn-primary {
     display: inline-flex;
     align-items: center;
@@ -232,6 +229,7 @@
     letter-spacing: 0.01em;
     padding: 0.85rem 1.4rem;
     border-radius: 2px;
+    white-space: nowrap;
     transition: transform 120ms ease, background 120ms ease, box-shadow 120ms ease;
     box-shadow: 0 1px 0 var(--color-blueprint-deep), 0 8px 24px -12px var(--color-blueprint-deep);
   }
@@ -250,7 +248,15 @@
     transform: translateX(3px);
   }
 
-  /* Secondary CTA — text with underline */
+  /* Compact header CTA so 1024px-1280px navigation stays single-line */
+  .btn-primary-sm {
+    padding: 0.55rem 1rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    gap: 0.45rem;
+  }
+
+  /* Secondary CTA: text with ochre underline */
   .btn-secondary {
     display: inline-flex;
     align-items: center;
@@ -276,7 +282,46 @@
     font-feature-settings: "ss01";
   }
 
-  /* Screenshot frame — looks like a technical figure */
+  /* Technical specification list with clean square markers */
+  .list-spec {
+    list-style: none;
+    padding-left: 0;
+  }
+  .list-spec > li {
+    position: relative;
+    padding-left: 1.25rem;
+  }
+  .list-spec > li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0.62em;
+    width: 6px;
+    height: 6px;
+    background: var(--color-blueprint);
+    border-radius: 1px;
+  }
+
+  /* Blueprint specification card */
+  .spec-card {
+    border: 1px solid var(--color-rule-strong);
+    background: var(--color-paper);
+  }
+
+  /* Comparison matrix table styling */
+  .compare-wrap {
+    border: 1px solid var(--color-rule-strong);
+    background: var(--color-paper);
+  }
+  .compare-cw-head {
+    background: var(--color-blueprint);
+    color: var(--color-paper);
+  }
+  .compare-cw-cell {
+    background: var(--color-blueprint-tint);
+  }
+
+  /* Screenshot / schematic frame with registration corners */
   .figure-frame {
     border: 1px solid var(--color-rule-strong);
     background:
@@ -297,6 +342,7 @@
     height: 8px;
     border: 1px solid var(--color-rule-strong);
     background: var(--color-paper);
+    z-index: 2;
   }
   .figure-frame::before { top: -5px; left: -5px; }
   .figure-frame::after { bottom: -5px; right: -5px; }
@@ -316,6 +362,12 @@
   }
   .mobile-menu > summary::-webkit-details-marker {
     display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .btn-primary-sm {
+    min-height: 44px;
   }
 }
 

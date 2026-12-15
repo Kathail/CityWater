@@ -4,35 +4,35 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f6f2ea" />
-    <title>CityWater — Public-works software for small water utilities</title>
+    <title>CityWater | Public-works software for small water utilities</title>
     <meta
       name="description"
-      content="Work orders, inspections, and asset records — built specifically for municipal water, sewer, and storm crews. Without the consultants, the procurement, or the six-figure price tag."
+      content="Work orders, valve isolation, sewer tracing, inspections, and 1-click shift reports built for municipal water, sewer, and storm crews. One flat price, everything included."
     />
     <link rel="canonical" href="https://citywater.ca/" />
 
     <!-- Open Graph / social -->
-    <meta property="og:title" content="CityWater — Public-works software for small water utilities" />
+    <meta property="og:title" content="CityWater | Public-works software for small water utilities" />
     <meta
       property="og:description"
-      content="Modern work-management for municipal water, sewer, and storm crews. Built for the gap between paper and a six-figure CMMS."
+      content="Work orders, ORO valve isolation, sewer jetting traces, and 1-click field reports for municipal water, sewer, and storm crews. One flat price, everything included."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://citywater.ca/" />
     <meta property="og:site_name" content="CityWater" />
     <meta property="og:locale" content="en_CA" />
-    <!-- Open Graph / social (1200×630 raster PNG for LinkedIn, X, Slack, iMessage) -->
+    <!-- Open Graph / social (1200x630 raster PNG for LinkedIn, X, Slack, iMessage) -->
     <meta property="og:image" content="https://citywater.ca/og-image.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="CityWater — public-works software for small water utilities" />
+    <meta property="og:image:alt" content="CityWater: public-works software for small water utilities" />
 
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="CityWater — Public-works software for small water utilities" />
+    <meta name="twitter:title" content="CityWater | Public-works software for small water utilities" />
     <meta
       name="twitter:description"
-      content="Modern work-management for municipal water, sewer, and storm crews."
+      content="Work orders, ORO valve isolation, sewer jetting traces, and 1-click field reports for municipal water, sewer, and storm crews."
     />
     <meta name="twitter:image" content="https://citywater.ca/og-image.png" />
 
@@ -50,8 +50,7 @@
 
     <link rel="stylesheet" href="./dist/output.css" />
 
-    <!-- Structured data — SoftwareApplication so Google + LinkedIn show
-         a richer card. Audience is municipal utilities, not consumers. -->
+    <!-- Structured data (SoftwareApplication) for search and social cards. -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -60,7 +59,7 @@
         "url": "https://citywater.ca",
         "applicationCategory": "BusinessApplication",
         "operatingSystem": "Web",
-        "description": "Work orders, inspections, and asset records for municipal water, sewer, and storm crews.",
+        "description": "Work orders, inspections, valve isolation, sewer tracing, and asset records for municipal water, sewer, and storm crews.",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -70,8 +69,7 @@
         "publisher": {
           "@type": "Organization",
           "name": "CityWater",
-          "url": "https://citywater.ca",
-          "email": "contact@citywater.ca"
+          "url": "https://citywater.ca"
         }
       }
     </script>
@@ -81,13 +79,12 @@
     <!-- Skip-to-content for keyboard users; pushed off-screen until focused. -->
     <a href="#main" class="skip-link">Skip to content</a>
 
-    <!-- Header -->
+    <!-- Header: switches from compact menu to full horizontal nav at lg (1024px)
+         with nowrap links so 1024px-1280px viewports stay single-line with zero overlap. -->
     <header class="border-b border-[var(--color-rule)]">
-      <div class="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-6 sm:py-5 md:px-10">
+      <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8 xl:px-10">
         <a href="/" class="flex shrink-0 items-center gap-2">
-          <!-- Same droplet SVG as frontend/public/favicon.svg + the in-app
-               <Logo /> component, kept in sync visually so the brochure
-               and the app read as the same product. -->
+          <!-- Same droplet SVG as frontend/public/favicon.svg + in-app <Logo /> -->
           <svg
             xmlns="http://www.w3.org/2000/svg"
             viewBox="0 0 64 64"
@@ -104,34 +101,44 @@
           <span class="font-display text-2xl font-semibold tracking-tight">CityWater</span>
           <span class="section-num">CA</span>
         </a>
-        <nav aria-label="Primary" class="flex items-center gap-3 md:gap-7">
+        <nav aria-label="Primary" class="flex min-w-0 items-center gap-3 lg:gap-5 xl:gap-7">
+          <a
+            href="#compare"
+            class="hidden whitespace-nowrap text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] lg:inline"
+            >Compare</a
+          >
           <a
             href="#what"
-            class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
-            >What's in the box</a
+            class="hidden whitespace-nowrap text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] lg:inline"
+            >Features</a
+          >
+          <a
+            href="#stories"
+            class="hidden whitespace-nowrap text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] lg:inline"
+            >Shift stories</a
           >
           <a
             href="#setup"
-            class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
+            class="hidden whitespace-nowrap text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] lg:inline"
             >Setup</a
           >
           <a
-            href="#who"
-            class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
-            >Who it's for</a
+            href="#pricing"
+            class="hidden whitespace-nowrap text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] lg:inline"
+            >Pricing</a
           >
           <a
             href="https://app.citywater.ca/login"
-            class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
+            class="hidden whitespace-nowrap text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] lg:inline"
             >Sign in</a
           >
           <a
             href="https://app.citywater.ca/try-demo"
-            class="btn-primary hidden text-sm sm:inline-flex"
+            class="btn-primary btn-primary-sm hidden shrink-0 sm:inline-flex"
             >Try the demo
-            <span class="arrow" aria-hidden="true">→</span></a
+            <span class="arrow" aria-hidden="true">&rarr;</span></a
           >
-          <details class="mobile-menu relative md:hidden">
+          <details class="mobile-menu relative lg:hidden">
             <summary
               aria-label="Navigation menu"
               class="inline-flex min-h-[44px] cursor-pointer items-center rounded-sm border border-[var(--color-rule-strong)] px-3 py-2 font-mono text-xs uppercase tracking-wider text-[var(--color-ink)]"
@@ -142,9 +149,19 @@
               class="absolute right-0 top-full z-20 mt-2 w-56 border border-[var(--color-rule-strong)] bg-[var(--color-paper)] py-2"
             >
               <a
+                href="#compare"
+                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                >Compare</a
+              >
+              <a
                 href="#what"
                 class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
-                >What's in the box</a
+                >Features</a
+              >
+              <a
+                href="#stories"
+                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                >Shift stories</a
               >
               <a
                 href="#setup"
@@ -152,15 +169,15 @@
                 >Setup</a
               >
               <a
-                href="#who"
+                href="#pricing"
                 class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
-                >Who it's for</a
+                >Pricing</a
               >
               <hr class="rule-dotted my-1" />
               <a
                 href="https://app.citywater.ca/try-demo"
                 class="block px-4 py-3 text-sm font-medium text-[var(--color-blueprint)] hover:bg-[var(--color-paper-2)]"
-                >Try the demo →</a
+                >Try the demo &rarr;</a
               >
               <a
                 href="https://app.citywater.ca/login"
@@ -174,416 +191,1136 @@
     </header>
 
     <main id="main">
-    <!-- Hero -->
-    <section class="mx-auto max-w-6xl px-6 pb-20 pt-16 md:px-10 md:pb-32 md:pt-24">
-      <div class="grid grid-cols-12 gap-x-6">
-        <div class="col-span-12 md:col-span-2">
-          <span class="section-num reveal reveal-1" aria-hidden="true">§ 01 / Hero</span>
-        </div>
-        <div class="col-span-12 md:col-span-10">
-          <span class="annotation reveal reveal-1">Now in beta</span>
-
-          <h1
-            class="font-display reveal reveal-2 mt-6 text-5xl font-medium leading-[1.05] tracking-tight md:text-7xl"
-          >
-            Modern public-works software <br class="hidden md:inline" />for
-            <em class="italic font-display-wonk">small water utilities</em>.
-          </h1>
-
-          <p
-            class="reveal reveal-3 mt-8 max-w-2xl text-lg leading-relaxed text-[var(--color-ink-soft)] md:text-xl"
-          >
-            Work orders, inspections, and asset records — built specifically for municipal water,
-            sewer, and storm crews. Without the consultants, the procurement, or the six-figure
-            price tag.
-          </p>
-
-          <div class="reveal reveal-4 mt-10 flex flex-wrap items-center gap-x-6 gap-y-3">
-            <a href="https://app.citywater.ca/try-demo" class="btn-primary"
-              >Try the demo <span class="arrow" aria-hidden="true">→</span></a
-            >
-            <a href="mailto:contact@citywater.ca" class="btn-secondary text-sm"
-              >or email me directly</a
-            >
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <hr class="rule-dotted mx-auto max-w-6xl" />
-
-    <!-- The problem -->
-    <section class="section-band">
-      <div class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
+      <!-- § 01 / Hero -->
+      <section class="mx-auto max-w-6xl px-6 pb-20 pt-16 md:px-10 md:pb-28 md:pt-24">
         <div class="grid grid-cols-12 gap-x-6">
           <div class="col-span-12 md:col-span-2">
-            <span class="section-num" aria-hidden="true">§ 02 / Problem</span>
+            <span class="section-num reveal reveal-1" aria-hidden="true">§ 01 / Hero</span>
+          </div>
+          <div class="col-span-12 md:col-span-10">
+            <span class="annotation reveal reveal-1">Now in beta · Built for 5,000 to 50,000 population utilities</span>
+
+            <h1
+              class="font-display reveal reveal-2 mt-6 text-5xl font-medium leading-[1.05] tracking-tight md:text-7xl"
+            >
+              Field-ready utility software <br class="hidden md:inline" />for
+              <em class="italic font-display-wonk">water and sewer crews</em>.
+            </h1>
+
+            <p
+              class="reveal reveal-3 mt-8 max-w-2xl text-lg leading-relaxed text-[var(--color-ink-soft)] md:text-xl"
+            >
+              Work orders, valve isolation, sewer jetting traces, inspections, and shift reports built
+              for municipal water, wastewater, and storm departments. One flat price, every feature
+              included, and fast enough that operators actually open it in the truck.
+            </p>
+
+            <div class="reveal reveal-4 mt-10 flex flex-wrap items-center gap-x-6 gap-y-3">
+              <a href="https://app.citywater.ca/try-demo" class="btn-primary"
+                >Try the live Timmins demo <span class="arrow" aria-hidden="true">&rarr;</span></a
+              >
+              <!-- email_off prevents Cloudflare Email Obfuscation from breaking mailto links under CSP script-src 'none' -->
+              <!--email_off--><a href="mailto:contact@citywater.ca" class="btn-secondary text-sm"
+                >or email contact@citywater.ca</a
+              ><!--/email_off-->
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <hr class="rule-dotted mx-auto max-w-6xl" />
+
+      <!-- § 02 / Problem -->
+      <section class="section-band">
+        <div class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
+          <div class="grid grid-cols-12 gap-x-6">
+            <div class="col-span-12 md:col-span-2">
+              <span class="section-num" aria-hidden="true">§ 02 / Problem</span>
+            </div>
+            <div class="col-span-12 md:col-span-10">
+              <h2
+                class="font-display max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
+              >
+                Built for the gap between clipboards and a six-figure CMMS.
+              </h2>
+
+              <div class="mt-10 grid grid-cols-1 gap-x-12 gap-y-6 md:grid-cols-2">
+                <p class="text-lg leading-relaxed text-[var(--color-ink-soft)]">
+                  Most water and sewer departments serving 5,000 to 50,000 residents are stuck with
+                  two bad choices. Paper binders and shared spreadsheets fall out of sync within a
+                  month, leaving supervisors to re-type break forms, timecards, and locate logs at
+                  the end of a long shift.
+                </p>
+                <p class="text-lg leading-relaxed text-[var(--color-ink-soft)]">
+                  The other choice is a big-city enterprise suite. Those quotes start at six figures,
+                  charge extra for every module and user seat, take a year of consultant workshops,
+                  and still hand field operators ten dropdowns to close a single curb-stop job.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <hr class="rule-dotted mx-auto max-w-6xl" />
+
+      <!-- § 02B / 3-Column Blueprint Comparison -->
+      <section id="compare" class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
+        <div class="grid grid-cols-12 gap-x-6">
+          <div class="col-span-12 md:col-span-2">
+            <span class="section-num" aria-hidden="true">§ 02B / Compare</span>
           </div>
           <div class="col-span-12 md:col-span-10">
             <h2
               class="font-display max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
             >
-              Built for the gap between paper and a six-figure CMMS.
+              Not just more affordable. Faster and better built for actual crews.
+            </h2>
+            <p class="mt-5 max-w-2xl text-lg leading-relaxed text-[var(--color-ink-soft)]">
+              Big-city enterprise platforms were designed for desk administrators and IT committees.
+              CityWater is built around the utility shop, the truck cab, and the ORO desk.
+            </p>
+
+            <div class="compare-wrap mt-10 overflow-x-auto">
+              <table class="w-full min-w-[680px] border-collapse text-left text-sm">
+                <caption class="sr-only">
+                  Comparison between Paper and Spreadsheets, Big-City Enterprise CMMS, and CityWater
+                </caption>
+                <thead>
+                  <tr class="border-b border-[var(--color-rule-strong)]">
+                    <th
+                      scope="col"
+                      class="w-[19%] px-4 py-4 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink-faint)]"
+                    >
+                      Dimension
+                    </th>
+                    <th
+                      scope="col"
+                      class="w-[25%] border-l border-[var(--color-rule)] px-4 py-4 font-display text-lg font-medium text-[var(--color-ink)]"
+                    >
+                      Paper &amp; Spreadsheets
+                    </th>
+                    <th
+                      scope="col"
+                      class="w-[27%] border-l border-[var(--color-rule)] px-4 py-4 font-display text-lg font-medium text-[var(--color-ink)]"
+                    >
+                      Big-City Enterprise CMMS
+                    </th>
+                    <th
+                      scope="col"
+                      class="compare-cw-head w-[29%] border-l border-[var(--color-blueprint)] px-4 py-4 font-display text-lg font-medium"
+                    >
+                      CityWater
+                    </th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[var(--color-rule)] align-top leading-relaxed">
+                  <tr>
+                    <th scope="row" class="px-4 py-4 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink)]">
+                      Field crew clicks
+                    </th>
+                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
+                      Written on clipboards in the rain, then re-typed into Excel back at the yard.
+                    </td>
+                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
+                      Nested menus, tiny inputs, and 10+ required fields built for office clerks.
+                      Crews stop opening it.
+                    </td>
+                    <td class="compare-cw-cell border-l border-[var(--color-rule-strong)] px-4 py-4 font-medium text-[var(--color-ink)]">
+                      1 to 2 taps (3 taps max). Remembers your truck, GPS district, and SOP steps so
+                      notes write themselves.
+                    </td>
+                  </tr>
+                  <tr>
+                    <th scope="row" class="px-4 py-4 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink)]">
+                      Water &amp; sewer tools
+                    </th>
+                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
+                      Paper tie-note binders, static PDF maps, and whiteboards for open breaks.
+                    </td>
+                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
+                      Generic work orders out of the box. Valve tracing, CCTV/PACP, and GIS tools
+                      require paid add-ons or custom builds.
+                    </td>
+                    <td class="compare-cw-cell border-l border-[var(--color-rule-strong)] px-4 py-4 font-medium text-[var(--color-ink)]">
+                      Preloaded with ORO valve isolation (skipping seized valves), sewer jetting
+                      manhole traces, PACP CCTV, NFPA 291 hydrant flow, and 811 locate gating.
+                    </td>
+                  </tr>
+                  <tr>
+                    <th scope="row" class="px-4 py-4 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink)]">
+                      Reports &amp; locates
+                    </th>
+                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
+                      Typed by hand into Word or PDF templates hours after the shift ends.
+                    </td>
+                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
+                      Exported as raw CSVs that a supervisor still has to reformat for provincial
+                      forms and door hangers.
+                    </td>
+                    <td class="compare-cw-cell border-l border-[var(--color-rule-strong)] px-4 py-4 font-medium text-[var(--color-ink)]">
+                      1-click Break, Sewer Backup, Locate Request, and Door-Hanger PDFs with
+                      before/after photos pulled straight from the work order.
+                    </td>
+                  </tr>
+                  <tr>
+                    <th scope="row" class="px-4 py-4 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink)]">
+                      Timesheets &amp; CBA pay
+                    </th>
+                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
+                      Paper timecards re-keyed by supervisors and payroll every Friday.
+                    </td>
+                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
+                      Separate ERP integration project. CBA call-in minimums and premiums stay
+                      manual.
+                    </td>
+                    <td class="compare-cw-cell border-l border-[var(--color-rule-strong)] px-4 py-4 font-medium text-[var(--color-ink)]">
+                      Operator hours, assigned truck hours, and CBA call-in, OT, and sewer premiums
+                      export cleanly from completed shift work.
+                    </td>
+                  </tr>
+                  <tr>
+                    <th scope="row" class="px-4 py-4 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink)]">
+                      Deployment time
+                    </th>
+                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
+                      Immediate to start, impossible to keep accurate past six weeks.
+                    </td>
+                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
+                      9 to 18 months of RFP scoping, consultants, and dedicated GIS staff.
+                    </td>
+                    <td class="compare-cw-cell border-l border-[var(--color-rule-strong)] px-4 py-4 font-medium text-[var(--color-ink)]">
+                      White-glove setup in days around your real SOPs, GIS files, service areas, and
+                      reporting templates.
+                    </td>
+                  </tr>
+                  <tr>
+                    <th scope="row" class="px-4 py-4 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink)]">
+                      Pricing &amp; seats
+                    </th>
+                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
+                      Cheap on paper; expensive in lost crew hours and missing audit history.
+                    </td>
+                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
+                      Six-figure implementation, annual per-seat fees, and locked feature tiers that
+                      force crews to share logins.
+                    </td>
+                    <td class="compare-cw-cell border-l border-[var(--color-rule-strong)] px-4 py-4 font-medium text-[var(--color-ink)]">
+                      One flat, affordable price with every feature and every seat included. No
+                      tiers, no add-on modules, no per-seat fees.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <hr class="rule-dotted mx-auto max-w-6xl" />
+
+      <!-- Fig. 01: Timmins Dark-Console SVG Schematic -->
+      <section class="section-band">
+        <div class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
+          <div class="grid grid-cols-12 gap-x-6">
+            <div class="col-span-12 md:col-span-2">
+              <span class="section-num" aria-hidden="true">Fig. 01</span>
+            </div>
+            <div class="col-span-12 md:col-span-10">
+              <div class="figure-frame aspect-video w-full">
+                <div class="h-full w-full overflow-hidden rounded-sm">
+                  <!-- Crisp inline dark-console schematic of a Timmins utility block
+                       (Algonquin Blvd E) matching CityWater's dark operations console
+                       palette (slate-950/900/800, signal cyan #67e8f9, rose #f43f5e,
+                       amber #f59e0b, emerald #34d399). Zero external assets or JS. -->
+                  <svg
+                    viewBox="0 0 1200 675"
+                    xmlns="http://www.w3.org/2000/svg"
+                    role="img"
+                    aria-label="CityWater dark operations console schematic for Timmins Algonquin Blvd E: isolated 200mm watermain segment, shut valves V-114, V-119, and V-121 routing around seized valve V-118, bagged hydrant HYD-042, service laterals to 18 buildings including a clinic at 240 Algonquin, and ORO isolation action drawer"
+                    class="h-full w-full"
+                    preserveAspectRatio="xMidYMid slice"
+                  >
+                    <defs>
+                      <pattern id="utmGrid" width="40" height="40" patternUnits="userSpaceOnUse">
+                        <path
+                          d="M 40 0 L 0 0 0 40"
+                          fill="none"
+                          stroke="#1e293b"
+                          stroke-width="0.75"
+                          stroke-opacity="0.55"
+                        />
+                      </pattern>
+                    </defs>
+
+                    <!-- Base console surface -->
+                    <rect width="1200" height="675" fill="#020617" />
+
+                    <!-- Top operations console bar -->
+                    <rect x="0" y="0" width="1200" height="48" fill="#0f172a" />
+                    <line x1="0" y1="48" x2="1200" y2="48" stroke="#1e293b" stroke-width="1" />
+                    <!-- Droplet mark -->
+                    <rect x="18" y="12" width="24" height="24" rx="5" fill="#020617" stroke="#1e293b" />
+                    <path d="M30 16.5c-3 3.8-5 6.3-5 9.2a5 5 0 0 0 10 0c0-2.9-2-5.4-5-9.2z" fill="#67e8f9" />
+                    <text
+                      x="52"
+                      y="29"
+                      font-family="'Public Sans', ui-sans-serif, system-ui, sans-serif"
+                      font-size="14"
+                      font-weight="600"
+                      fill="#f1f5f9"
+                    >
+                      CityWater
+                    </text>
+                    <text
+                      x="130"
+                      y="29"
+                      font-family="'JetBrains Mono', ui-monospace, monospace"
+                      font-size="11"
+                      letter-spacing="1.6"
+                      fill="#94a3b8"
+                    >
+                      TIMMINS OPERATIONS · TIMMINS CENTRAL
+                    </text>
+
+                    <!-- Shift truck pill -->
+                    <rect x="708" y="12" width="142" height="24" rx="3" fill="#020617" stroke="#334155" />
+                    <circle cx="722" cy="24" r="3.5" fill="#34d399" />
+                    <text
+                      x="732"
+                      y="28"
+                      font-family="'JetBrains Mono', ui-monospace, monospace"
+                      font-size="10.5"
+                      fill="#cbd5e1"
+                    >
+                      TRK-412 · ACTIVE
+                    </text>
+
+                    <!-- Live emergency status pill -->
+                    <rect x="862" y="12" width="194" height="24" rx="3" fill="#881337" fill-opacity="0.45" stroke="#f43f5e" stroke-opacity="0.65" />
+                    <circle cx="876" cy="24" r="3.5" fill="#f43f5e" />
+                    <text
+                      x="886"
+                      y="28"
+                      font-family="'JetBrains Mono', ui-monospace, monospace"
+                      font-size="10.5"
+                      letter-spacing="0.8"
+                      fill="#fecdd3"
+                    >
+                      ISOLATION TRACE LIVE
+                    </text>
+
+                    <!-- Viewport badge -->
+                    <text
+                      x="1180"
+                      y="28"
+                      text-anchor="end"
+                      font-family="'JetBrains Mono', ui-monospace, monospace"
+                      font-size="10.5"
+                      fill="#94a3b8"
+                    >
+                      02:18 EST
+                    </text>
+
+                    <!-- LEFT MAP CANVAS (x: 0..842, y: 48..675) -->
+                    <rect x="0" y="48" width="842" height="627" fill="url(#utmGrid)" />
+
+                    <!-- Street roadbeds (subtle slate-900 corridors) -->
+                    <!-- Algonquin Blvd E (horizontal arterial) -->
+                    <rect x="0" y="294" width="842" height="58" fill="#0f172a" />
+                    <line x1="0" y1="294" x2="842" y2="294" stroke="#1e293b" stroke-width="1" />
+                    <line x1="0" y1="352" x2="842" y2="352" stroke="#1e293b" stroke-width="1" />
+                    <!-- Third Ave (parallel south street) -->
+                    <rect x="0" y="534" width="842" height="44" fill="#0f172a" />
+                    <line x1="0" y1="534" x2="842" y2="534" stroke="#1e293b" stroke-width="1" />
+                    <line x1="0" y1="578" x2="842" y2="578" stroke="#1e293b" stroke-width="1" />
+                    <!-- Cross streets: Pine St N, Cedar St N, Spruce St N -->
+                    <rect x="136" y="48" width="46" height="627" fill="#0f172a" />
+                    <line x1="136" y1="48" x2="136" y2="675" stroke="#1e293b" stroke-width="1" />
+                    <line x1="182" y1="48" x2="182" y2="675" stroke="#1e293b" stroke-width="1" />
+
+                    <rect x="430" y="48" width="46" height="627" fill="#0f172a" />
+                    <line x1="430" y1="48" x2="430" y2="675" stroke="#1e293b" stroke-width="1" />
+                    <line x1="476" y1="48" x2="476" y2="675" stroke="#1e293b" stroke-width="1" />
+
+                    <rect x="708" y="48" width="46" height="627" fill="#0f172a" />
+                    <line x1="708" y1="48" x2="708" y2="675" stroke="#1e293b" stroke-width="1" />
+                    <line x1="754" y1="48" x2="754" y2="675" stroke="#1e293b" stroke-width="1" />
+
+                    <!-- Clean intersection fills -->
+                    <rect x="137" y="295" width="44" height="56" fill="#0f172a" />
+                    <rect x="431" y="295" width="44" height="56" fill="#0f172a" />
+                    <rect x="709" y="295" width="44" height="56" fill="#0f172a" />
+                    <rect x="137" y="535" width="44" height="42" fill="#0f172a" />
+                    <rect x="431" y="535" width="44" height="42" fill="#0f172a" />
+                    <rect x="709" y="535" width="44" height="42" fill="#0f172a" />
+
+                    <!-- Street labels -->
+                    <text
+                      x="14"
+                      y="309"
+                      font-family="'JetBrains Mono', ui-monospace, monospace"
+                      font-size="9.5"
+                      letter-spacing="1.1"
+                      fill="#64748b"
+                    >
+                      ALGONQUIN BLVD E
+                    </text>
+                    <text
+                      x="24"
+                      y="560"
+                      font-family="'JetBrains Mono', ui-monospace, monospace"
+                      font-size="10"
+                      letter-spacing="2"
+                      fill="#64748b"
+                    >
+                      THIRD AVE
+                    </text>
+                    <text
+                      x="159"
+                      y="108"
+                      text-anchor="middle"
+                      font-family="'JetBrains Mono', ui-monospace, monospace"
+                      font-size="10"
+                      letter-spacing="1.6"
+                      fill="#64748b"
+                      transform="rotate(-90 159 108)"
+                    >
+                      PINE ST N
+                    </text>
+                    <text
+                      x="453"
+                      y="112"
+                      text-anchor="middle"
+                      font-family="'JetBrains Mono', ui-monospace, monospace"
+                      font-size="10"
+                      letter-spacing="1.6"
+                      fill="#64748b"
+                      transform="rotate(-90 453 112)"
+                    >
+                      CEDAR ST N
+                    </text>
+                    <text
+                      x="731"
+                      y="116"
+                      text-anchor="middle"
+                      font-family="'JetBrains Mono', ui-monospace, monospace"
+                      font-size="10"
+                      letter-spacing="1.6"
+                      fill="#64748b"
+                      transform="rotate(-90 731 116)"
+                    >
+                      SPRUCE ST N
+                    </text>
+
+                    <!-- Gravity sanitary sewer mains (muted emerald dashed) -->
+                    <line x1="0" y1="336" x2="842" y2="336" stroke="#10b981" stroke-width="2" stroke-dasharray="6 5" stroke-opacity="0.55" />
+                    <line x1="166" y1="48" x2="166" y2="675" stroke="#10b981" stroke-width="1.5" stroke-dasharray="6 5" stroke-opacity="0.4" />
+                    <line x1="460" y1="48" x2="460" y2="675" stroke="#10b981" stroke-width="1.5" stroke-dasharray="6 5" stroke-opacity="0.4" />
+                    <line x1="738" y1="48" x2="738" y2="675" stroke="#10b981" stroke-width="1.5" stroke-dasharray="6 5" stroke-opacity="0.4" />
+                    <!-- Manhole nodes on sanitary main -->
+                    <circle cx="166" cy="336" r="4" fill="#020617" stroke="#34d399" stroke-width="1.5" />
+                    <circle cx="460" cy="336" r="4" fill="#020617" stroke="#34d399" stroke-width="1.5" />
+                    <circle cx="738" cy="336" r="4" fill="#020617" stroke="#34d399" stroke-width="1.5" />
+
+                    <!-- Building footprints & parallel house service laterals (North side of Algonquin) -->
+                    <!-- Block 1 (Pine to Cedar): affected by primary break -->
+                    <g>
+                      <!-- 214 Algonquin -->
+                      <rect x="206" y="196" width="58" height="46" rx="3" fill="#0f172a" stroke="#f43f5e" stroke-opacity="0.65" />
+                      <text x="235" y="223" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#fecdd3">214</text>
+                      <line x1="230" y1="242" x2="230" y2="318" stroke="#f43f5e" stroke-width="1.5" stroke-opacity="0.85" />
+                      <circle cx="230" cy="282" r="2.5" fill="#f43f5e" />
+                      <line x1="240" y1="242" x2="240" y2="336" stroke="#10b981" stroke-width="1.2" stroke-opacity="0.45" />
+
+                      <!-- 220 Algonquin -->
+                      <rect x="280" y="196" width="58" height="46" rx="3" fill="#0f172a" stroke="#f43f5e" stroke-opacity="0.65" />
+                      <text x="309" y="223" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#fecdd3">220</text>
+                      <line x1="304" y1="242" x2="304" y2="318" stroke="#f43f5e" stroke-width="1.5" stroke-opacity="0.85" />
+                      <circle cx="304" cy="282" r="2.5" fill="#f43f5e" />
+                      <line x1="314" y1="242" x2="314" y2="336" stroke="#10b981" stroke-width="1.2" stroke-opacity="0.45" />
+
+                      <!-- 226 Algonquin -->
+                      <rect x="354" y="196" width="58" height="46" rx="3" fill="#0f172a" stroke="#f43f5e" stroke-opacity="0.65" />
+                      <text x="383" y="223" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#fecdd3">226</text>
+                      <line x1="378" y1="242" x2="378" y2="318" stroke="#f43f5e" stroke-width="1.5" stroke-opacity="0.85" />
+                      <circle cx="378" cy="282" r="2.5" fill="#f43f5e" />
+                      <line x1="388" y1="242" x2="388" y2="336" stroke="#10b981" stroke-width="1.2" stroke-opacity="0.45" />
+                    </g>
+
+                    <!-- Block 2 (Cedar to Spruce): expanded blast radius due to seized V-118 -->
+                    <g>
+                      <!-- 234 Algonquin -->
+                      <rect x="494" y="196" width="56" height="46" rx="3" fill="#0f172a" stroke="#f59e0b" stroke-opacity="0.7" />
+                      <text x="522" y="223" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#fde68a">234</text>
+                      <line x1="518" y1="242" x2="518" y2="318" stroke="#f43f5e" stroke-width="1.5" stroke-opacity="0.85" />
+                      <circle cx="518" cy="282" r="2.5" fill="#f59e0b" />
+                      <line x1="528" y1="242" x2="528" y2="336" stroke="#10b981" stroke-width="1.2" stroke-opacity="0.45" />
+
+                      <!-- 240 Algonquin: Critical Facility (Clinic) -->
+                      <rect x="564" y="184" width="124" height="58" rx="3" fill="#451a03" fill-opacity="0.55" stroke="#f59e0b" stroke-width="1.5" />
+                      <text x="626" y="209" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" font-weight="600" fill="#fde68a">240 · CLINIC</text>
+                      <text x="626" y="226" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9" fill="#fbbf24">CRITICAL FACILITY</text>
+                      <line x1="620" y1="242" x2="620" y2="318" stroke="#f59e0b" stroke-width="1.8" />
+                      <circle cx="620" cy="282" r="3" fill="#f59e0b" />
+                      <line x1="632" y1="242" x2="632" y2="336" stroke="#10b981" stroke-width="1.2" stroke-opacity="0.45" />
+                    </g>
+
+                    <!-- South side of Algonquin (Pine to Spruce) -->
+                    <g>
+                      <rect x="206" y="402" width="58" height="44" rx="3" fill="#0f172a" stroke="#f43f5e" stroke-opacity="0.6" />
+                      <text x="235" y="428" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#fecdd3">215</text>
+                      <line x1="230" y1="318" x2="230" y2="402" stroke="#f43f5e" stroke-width="1.5" stroke-opacity="0.8" />
+                      <circle cx="230" cy="364" r="2.5" fill="#f43f5e" />
+
+                      <rect x="280" y="402" width="58" height="44" rx="3" fill="#0f172a" stroke="#f43f5e" stroke-opacity="0.6" />
+                      <text x="309" y="428" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#fecdd3">221</text>
+                      <line x1="304" y1="318" x2="304" y2="402" stroke="#f43f5e" stroke-width="1.5" stroke-opacity="0.8" />
+                      <circle cx="304" cy="364" r="2.5" fill="#f43f5e" />
+
+                      <rect x="354" y="402" width="58" height="44" rx="3" fill="#0f172a" stroke="#f43f5e" stroke-opacity="0.6" />
+                      <text x="383" y="428" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#fecdd3">227</text>
+                      <line x1="378" y1="318" x2="378" y2="402" stroke="#f43f5e" stroke-width="1.5" stroke-opacity="0.8" />
+                      <circle cx="378" cy="364" r="2.5" fill="#f43f5e" />
+
+                      <rect x="494" y="402" width="82" height="44" rx="3" fill="#0f172a" stroke="#f59e0b" stroke-opacity="0.65" />
+                      <text x="535" y="428" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#fde68a">235 (6u)</text>
+                      <line x1="530" y1="318" x2="530" y2="402" stroke="#f43f5e" stroke-width="1.5" stroke-opacity="0.8" />
+                      <circle cx="530" cy="364" r="2.5" fill="#f59e0b" />
+
+                      <rect x="594" y="402" width="88" height="44" rx="3" fill="#0f172a" stroke="#f59e0b" stroke-opacity="0.65" />
+                      <text x="638" y="428" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#fde68a">245 (4u)</text>
+                      <line x1="632" y1="318" x2="632" y2="402" stroke="#f43f5e" stroke-width="1.5" stroke-opacity="0.8" />
+                      <circle cx="632" cy="364" r="2.5" fill="#f59e0b" />
+
+                      <!-- Unaffected house east of Spruce -->
+                      <rect x="772" y="196" width="54" height="46" rx="3" fill="#0f172a" stroke="#334155" />
+                      <text x="799" y="223" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#94a3b8">256</text>
+                      <line x1="796" y1="242" x2="796" y2="318" stroke="#22d3ee" stroke-width="1.4" stroke-opacity="0.7" />
+                      <circle cx="796" cy="282" r="2.5" fill="#22d3ee" />
+                    </g>
+
+                    <!-- LIVE WATERMAINS (cyan #22d3ee) -->
+                    <line x1="0" y1="318" x2="178" y2="318" stroke="#22d3ee" stroke-width="4" />
+                    <line x1="712" y1="318" x2="842" y2="318" stroke="#22d3ee" stroke-width="4" />
+                    <line x1="152" y1="48" x2="152" y2="675" stroke="#22d3ee" stroke-width="3" />
+                    <line x1="446" y1="48" x2="446" y2="274" stroke="#22d3ee" stroke-width="3" />
+                    <line x1="446" y1="362" x2="446" y2="675" stroke="#22d3ee" stroke-width="3" />
+                    <line x1="724" y1="48" x2="724" y2="675" stroke="#22d3ee" stroke-width="3" />
+                    <line x1="0" y1="556" x2="842" y2="556" stroke="#22d3ee" stroke-width="3" />
+
+                    <!-- ISOLATED WATERMAIN SEGMENT (glowing danger rose #f43f5e) -->
+                    <!-- Glow halo -->
+                    <line x1="178" y1="318" x2="712" y2="318" stroke="#f43f5e" stroke-width="12" stroke-opacity="0.2" />
+                    <line x1="178" y1="318" x2="712" y2="318" stroke="#f43f5e" stroke-width="4.5" />
+                    <!-- Short Cedar St N stub between V-119 and V-120 -->
+                    <line x1="446" y1="274" x2="446" y2="362" stroke="#f43f5e" stroke-width="4" />
+
+                    <!-- BREAK MARKER on WM-204 -->
+                    <circle cx="326" cy="318" r="20" fill="#f43f5e" fill-opacity="0.18" stroke="#f43f5e" stroke-width="1.5" stroke-dasharray="3 3" />
+                    <circle cx="326" cy="318" r="8" fill="#f43f5e" stroke="#fff1f2" stroke-width="2" />
+                    <rect x="266" y="256" width="144" height="24" rx="3" fill="#881337" stroke="#f43f5e" stroke-width="1" />
+                    <text x="338" y="272" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" font-weight="600" fill="#fff1f2">
+                      BREAK · WM-204
+                    </text>
+
+                    <!-- VALVES -->
+                    <!-- V-114 SHUT (Pine & Algonquin) -->
+                    <g transform="translate(178, 318)">
+                      <circle r="11" fill="#020617" stroke="#67e8f9" stroke-width="2.5" />
+                      <polygon points="-5,-5 0,0 -5,5" fill="#67e8f9" />
+                      <polygon points="5,-5 0,0 5,5" fill="#67e8f9" />
+                    </g>
+                    <rect x="108" y="258" width="96" height="22" rx="3" fill="#0f172a" stroke="#67e8f9" stroke-opacity="0.7" />
+                    <text x="156" y="273" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#67e8f9">
+                      V-114 · SHUT
+                    </text>
+
+                    <!-- V-118 SEIZED / SKIPPED (Cedar & Algonquin) -->
+                    <g transform="translate(466, 318)">
+                      <circle r="12" fill="#451a03" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="3 2" />
+                      <line x1="-5" y1="-5" x2="5" y2="5" stroke="#fbbf24" stroke-width="2" />
+                      <line x1="5" y1="-5" x2="-5" y2="5" stroke="#fbbf24" stroke-width="2" />
+                    </g>
+                    <rect x="464" y="368" width="128" height="22" rx="3" fill="#451a03" stroke="#f59e0b" />
+                    <text x="528" y="383" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#fde68a">
+                      V-118 · SEIZED
+                    </text>
+
+                    <!-- V-119 SHUT (Cedar north leg) -->
+                    <g transform="translate(446, 274)">
+                      <circle r="9" fill="#020617" stroke="#67e8f9" stroke-width="2" />
+                      <polygon points="-4,-4 4,-4 0,0" fill="#67e8f9" />
+                      <polygon points="-4,4 4,4 0,0" fill="#67e8f9" />
+                    </g>
+                    <text x="462" y="278" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9.5" fill="#67e8f9">V-119</text>
+
+                    <!-- V-120 SHUT (Cedar south leg) -->
+                    <g transform="translate(446, 362)">
+                      <circle r="9" fill="#020617" stroke="#67e8f9" stroke-width="2" />
+                      <polygon points="-4,-4 4,-4 0,0" fill="#67e8f9" />
+                      <polygon points="-4,4 4,4 0,0" fill="#67e8f9" />
+                    </g>
+
+                    <!-- V-121 SHUT EXPANDED (Spruce & Algonquin) -->
+                    <g transform="translate(712, 318)">
+                      <circle r="11" fill="#020617" stroke="#67e8f9" stroke-width="2.5" />
+                      <polygon points="-5,-5 0,0 -5,5" fill="#67e8f9" />
+                      <polygon points="5,-5 0,0 5,5" fill="#67e8f9" />
+                    </g>
+                    <rect x="646" y="258" width="106" height="22" rx="3" fill="#0f172a" stroke="#67e8f9" stroke-opacity="0.7" />
+                    <text x="699" y="273" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#67e8f9">
+                      V-121 · SHUT
+                    </text>
+
+                    <!-- HYDRANTS -->
+                    <!-- HYD-042 BAGGED OOS -->
+                    <g transform="translate(274, 302)">
+                      <rect x="-7" y="-7" width="14" height="14" rx="2" fill="#881337" stroke="#f43f5e" stroke-width="2" />
+                      <text x="0" y="3.5" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9" font-weight="700" fill="#fecdd3">H</text>
+                    </g>
+                    <rect x="200" y="468" width="150" height="22" rx="3" fill="#0f172a" stroke="#f43f5e" stroke-opacity="0.7" />
+                    <text x="275" y="483" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9.5" fill="#fecdd3">
+                      HYD-042 · BAGGED OOS
+                    </text>
+                    <line x1="274" y1="312" x2="274" y2="468" stroke="#f43f5e" stroke-width="1" stroke-dasharray="3 3" stroke-opacity="0.5" />
+
+                    <!-- HYD-045 LIVE CLASS A -->
+                    <g transform="translate(756, 302)">
+                      <rect x="-7" y="-7" width="14" height="14" rx="2" fill="#064e3b" stroke="#34d399" stroke-width="2" />
+                      <text x="0" y="3.5" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9" font-weight="700" fill="#a7f3d0">H</text>
+                    </g>
+                    <text x="768" y="306" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9" fill="#6ee7b7">HYD-045</text>
+
+                    <!-- Bottom-left Map Legend & Coordinates HUD -->
+                    <rect x="18" y="592" width="666" height="64" rx="4" fill="#0f172a" fill-opacity="0.92" stroke="#1e293b" />
+                    <text x="34" y="614" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9.5" letter-spacing="1.4" fill="#94a3b8">
+                      48.4758 N, 81.3305 W · UTM 17N · 200MM DUCTILE IRON (1978)
+                    </text>
+                    <!-- Legend swatches -->
+                    <line x1="34" y1="636" x2="54" y2="636" stroke="#22d3ee" stroke-width="3" />
+                    <text x="60" y="640" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#cbd5e1">Live main</text>
+
+                    <line x1="138" y1="636" x2="158" y2="636" stroke="#f43f5e" stroke-width="3.5" />
+                    <text x="164" y="640" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#fecdd3">Isolated</text>
+
+                    <circle cx="236" cy="636" r="5" fill="#020617" stroke="#67e8f9" stroke-width="2" />
+                    <text x="247" y="640" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#cbd5e1">Shut valve</text>
+
+                    <circle cx="332" cy="636" r="5" fill="#451a03" stroke="#f59e0b" stroke-width="2" />
+                    <text x="343" y="640" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#fde68a">Seized</text>
+
+                    <rect x="398" y="631" width="10" height="10" rx="2" fill="#881337" stroke="#f43f5e" stroke-width="1.5" />
+                    <text x="414" y="640" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#cbd5e1">Bagged hyd</text>
+
+                    <line x1="496" y1="636" x2="514" y2="636" stroke="#10b981" stroke-width="2" stroke-dasharray="4 3" />
+                    <text x="520" y="640" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#94a3b8">Sanitary</text>
+
+                    <!-- Scale bar -->
+                    <line x1="600" y1="638" x2="664" y2="638" stroke="#94a3b8" stroke-width="1.5" />
+                    <line x1="600" y1="633" x2="600" y2="639" stroke="#94a3b8" stroke-width="1.5" />
+                    <line x1="664" y1="633" x2="664" y2="639" stroke="#94a3b8" stroke-width="1.5" />
+                    <text x="632" y="631" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9" fill="#94a3b8">50 m</text>
+
+                    <!-- RIGHT OPERATIONS CONSOLE DRAWER (x: 842..1200, y: 48..675) -->
+                    <rect x="842" y="48" width="358" height="627" fill="#0f172a" />
+                    <line x1="842" y1="48" x2="842" y2="675" stroke="#1e293b" stroke-width="1.5" />
+
+                    <!-- Drawer Header -->
+                    <text x="866" y="78" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" letter-spacing="1.8" fill="#67e8f9">
+                      ORO VALVE ISOLATION
+                    </text>
+                    <text x="866" y="102" font-family="'Public Sans', ui-sans-serif, system-ui, sans-serif" font-size="18" font-weight="600" fill="#f1f5f9">
+                      Algonquin Blvd E · WM-204
+                    </text>
+                    <line x1="866" y1="118" x2="1176" y2="118" stroke="#1e293b" stroke-dasharray="4 4" />
+
+                    <!-- Hero Impact Metric Card (single serif hero numeral per STYLE_GUIDE) -->
+                    <rect x="866" y="132" width="310" height="106" rx="5" fill="#020617" stroke="#1e293b" />
+                    <text x="884" y="156" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" letter-spacing="1.5" fill="#94a3b8">
+                      AFFECTED BUILDINGS
+                    </text>
+                    <text x="884" y="216" font-family="'Fraunces', Georgia, serif" font-size="56" font-weight="500" fill="#f1f5f9">
+                      18
+                    </text>
+                    <text x="962" y="182" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" fill="#cbd5e1">
+                      ~52 est. occupants
+                    </text>
+                    <text x="962" y="200" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" fill="#fecdd3">
+                      1 hydrant OOS (HYD-042)
+                    </text>
+                    <text x="962" y="218" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" fill="#fde68a">
+                      1 critical facility (Clinic)
+                    </text>
+
+                    <!-- Seized valve blast-radius alert -->
+                    <rect x="866" y="252" width="310" height="54" rx="4" fill="#451a03" fill-opacity="0.55" stroke="#f59e0b" stroke-opacity="0.65" />
+                    <text x="882" y="274" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#fde68a">
+                      SEIZED VALVE BYPASS: V-118
+                    </text>
+                    <text x="882" y="294" font-family="'Public Sans', ui-sans-serif, system-ui, sans-serif" font-size="12" fill="#fef3c7">
+                      Expanded to V-121 at Spruce (+6 buildings)
+                    </text>
+
+                    <!-- Valves to shut checklist with digital tie notes -->
+                    <text x="866" y="334" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" letter-spacing="1.6" fill="#94a3b8">
+                      VALVES TO SHUT (4) · TIE NOTES
+                    </text>
+                    <line x1="866" y1="344" x2="1176" y2="344" stroke="#1e293b" stroke-dasharray="4 4" />
+
+                    <!-- Valve row 1 -->
+                    <rect x="866" y="356" width="310" height="48" rx="4" fill="#020617" stroke="#1e293b" />
+                    <circle cx="884" cy="380" r="5" fill="#67e8f9" />
+                    <text x="898" y="375" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="600" fill="#f1f5f9">
+                      V-114 · Pine St N (12 turns)
+                    </text>
+                    <text x="898" y="393" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#94a3b8">
+                      Tie: 4.2m N of S curb, 1.8m E of hyd
+                    </text>
+
+                    <!-- Valve row 2 -->
+                    <rect x="866" y="412" width="310" height="48" rx="4" fill="#020617" stroke="#1e293b" />
+                    <circle cx="884" cy="436" r="5" fill="#67e8f9" />
+                    <text x="898" y="431" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="600" fill="#f1f5f9">
+                      V-121 · Spruce St N (10 turns)
+                    </text>
+                    <text x="898" y="449" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#94a3b8">
+                      Tie: 3.1m E of SW catch basin
+                    </text>
+
+                    <!-- Valve row 3 -->
+                    <rect x="866" y="468" width="310" height="48" rx="4" fill="#020617" stroke="#1e293b" />
+                    <circle cx="884" cy="492" r="5" fill="#67e8f9" />
+                    <text x="898" y="487" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="600" fill="#f1f5f9">
+                      V-119 / V-120 · Cedar legs (8 turns)
+                    </text>
+                    <text x="898" y="505" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#94a3b8">
+                      Tie: 2.6m W of E curb line
+                    </text>
+
+                    <!-- 3-Button Smart Action Strip (single signal cyan primary CTA) -->
+                    <line x1="866" y1="536" x2="1176" y2="536" stroke="#1e293b" stroke-dasharray="4 4" />
+                    <text x="866" y="556" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" letter-spacing="1.6" fill="#94a3b8">
+                      1-TAP ACTIONS
+                    </text>
+                    <!-- Primary CTA -->
+                    <rect x="866" y="568" width="310" height="38" rx="4" fill="#67e8f9" fill-opacity="0.16" stroke="#67e8f9" stroke-opacity="0.55" />
+                    <text x="1021" y="592" text-anchor="middle" font-family="'Public Sans', ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600" fill="#67e8f9">
+                      Dispatch Isolation WO &amp; Locate Packet
+                    </text>
+                    <!-- Secondary action pair -->
+                    <rect x="866" y="616" width="150" height="36" rx="4" fill="#1e293b" stroke="#334155" />
+                    <text x="941" y="638" text-anchor="middle" font-family="'Public Sans', ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="500" fill="#e2e8f0">
+                      Door-Hanger PDF
+                    </text>
+                    <rect x="1026" y="616" width="150" height="36" rx="4" fill="#1e293b" stroke="#334155" />
+                    <text x="1101" y="638" text-anchor="middle" font-family="'Public Sans', ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="500" fill="#fecdd3">
+                      Bag HYD-042
+                    </text>
+                  </svg>
+                </div>
+              </div>
+              <p class="mt-4 max-w-3xl text-sm italic text-[var(--color-ink-soft)]">
+                Fig. 01. Timmins operations console schematic along Algonquin Blvd E: ORO valve
+                isolation automatically bypasses seized valve V-118, maps affected curb-stop laterals
+                and critical facilities, and queues 1-tap dispatch, door hangers, and hydrant bagging.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <hr class="rule-dotted mx-auto max-w-6xl" />
+
+      <!-- § 03 / Zero-Friction Design Policy & What's in the Box -->
+      <section id="what" class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
+        <div class="grid grid-cols-12 gap-x-6">
+          <div class="col-span-12 md:col-span-2">
+            <span class="section-num" aria-hidden="true">§ 03 / Zero friction</span>
+          </div>
+          <div class="col-span-12 md:col-span-10">
+            <span class="annotation annotation-blueprint">Zero-friction design policy</span>
+            <h2
+              class="font-display mt-5 max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
+            >
+              Software operators will actually want to open.
+            </h2>
+            <p class="mt-5 max-w-2xl text-lg leading-relaxed text-[var(--color-ink-soft)]">
+              Utility software fails when field crews hate fighting with it. Every screen in CityWater
+              is built to cut taps, remove typing, and respect cold weather and dirty gloves.
+            </p>
+
+            <!-- 4 Zero-Friction Crew Adoption Principles -->
+            <div class="mt-12 grid grid-cols-1 gap-6 md:grid-cols-2">
+              <article class="spec-card p-6 md:p-7">
+                <span class="pillar-num" aria-hidden="true">01</span>
+                <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
+                  1 to 2 taps, 3 taps max.
+                </h3>
+                <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
+                  Every routine job (isolating a main, bagging a hydrant, logging a chlorine residual,
+                  or closing a stop) takes 1 to 2 taps and never more than 3. Fast actions undo cleanly
+                  instead of burying operators in confirmation popups.
+                </p>
+              </article>
+
+              <article class="spec-card p-6 md:p-7">
+                <span class="pillar-num" aria-hidden="true">02</span>
+                <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
+                  Remembers your truck, CBA rules, and GPS zone.
+                </h3>
+                <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
+                  CityWater remembers each operator's assigned vehicle (with a 1-tap spare-truck swap),
+                  Collective Bargaining Agreement shift and call-in rules, and current service area as
+                  you drive from district to district.
+                </p>
+              </article>
+
+              <article class="spec-card p-6 md:p-7">
+                <span class="pillar-num" aria-hidden="true">03</span>
+                <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
+                  Zero-typing field notes from SOP steps.
+                </h3>
+                <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
+                  Tap your completed SOP checkboxes, tap truck-stock material chips (curb boxes, repair
+                  clamps, manhole frames), and snap before/after photos. CityWater assembles clean,
+                  editable field notes automatically, with voice dictation when you want to add detail.
+                </p>
+              </article>
+
+              <article class="spec-card p-6 md:p-7">
+                <span class="pillar-num" aria-hidden="true">04</span>
+                <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
+                  Built for the screen in your hand.
+                </h3>
+                <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
+                  Dense multi-pane Desktop layout for planners and supervisors, focused 2-pane Laptop
+                  view for investigators, and a gloved-hand iPad Field Mode with 48px to 56px thumb
+                  targets and full offline sync when cell service drops.
+                </p>
+              </article>
+            </div>
+
+            <!-- Core Municipal Toolkit Strip -->
+            <div class="mt-12 border-t border-dotted border-[var(--color-rule-strong)] pt-10">
+              <p class="section-num">Included municipal toolkit</p>
+              <div class="mt-6 grid grid-cols-1 gap-x-10 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <h4 class="font-medium text-[var(--color-ink)]">Water distribution</h4>
+                  <p class="mt-1.5 text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                    ORO valve isolation, seized-valve bypass, NFPA 291 hydrant flow, hydrant bagging,
+                    and O. Reg. 170/03 residual logs.
+                  </p>
+                </div>
+                <div>
+                  <h4 class="font-medium text-[var(--color-ink)]">Wastewater &amp; storm</h4>
+                  <p class="mt-1.5 text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                    Gravity-flow jetting manhole traces, PACP CCTV defect analytics and XML export,
+                    manhole, catch basin, and lift-station inspections.
+                  </p>
+                </div>
+                <div>
+                  <h4 class="font-medium text-[var(--color-ink)]">Assets &amp; GIS maps</h4>
+                  <p class="mt-1.5 text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                    PostGIS vector tiles, Shapefile and GeoPackage import, per-house water and sewer
+                    laterals, and editable digital tie notes.
+                  </p>
+                </div>
+                <div>
+                  <h4 class="font-medium text-[var(--color-ink)]">Intake &amp; safety</h4>
+                  <p class="mt-1.5 text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                    Public citizen reporting portal with GPS pin drop, Ontario One Call / 811 locate
+                    clearance gating, and contractor work packets.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <hr class="rule-dotted mx-auto max-w-6xl" />
+
+      <!-- § 03B / 3 Concrete Shift Stories -->
+      <section id="stories" class="section-band">
+        <div class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
+          <div class="grid grid-cols-12 gap-x-6">
+            <div class="col-span-12 md:col-span-2">
+              <span class="section-num" aria-hidden="true">§ 03B / Shifts</span>
+            </div>
+            <div class="col-span-12 md:col-span-10">
+              <h2
+                class="font-display max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
+              >
+                Three real shifts, end to end.
+              </h2>
+              <p class="mt-5 max-w-2xl text-lg leading-relaxed text-[var(--color-ink-soft)]">
+                Here is what a shift looks like when the map, the work order, the SOPs, and the
+                reporting templates all live in one place.
+              </p>
+
+              <div class="mt-12 space-y-6">
+                <!-- Story 01 -->
+                <article class="spec-card p-6 md:p-8">
+                  <div class="flex flex-wrap items-baseline justify-between gap-3 border-b border-dotted border-[var(--color-rule-strong)] pb-4">
+                    <div class="flex items-center gap-3">
+                      <span class="section-num">Shift 01</span>
+                      <span class="annotation">Watermain Break · ORO Isolation</span>
+                    </div>
+                    <span class="font-mono text-xs text-[var(--color-ink-faint)]">02:15 EST · ALGONQUIN BLVD E</span>
+                  </div>
+                  <h3 class="font-display mt-5 text-2xl font-medium leading-snug md:text-3xl">
+                    Break at 2:15 a.m., seized valve bypassed, break report and spring paving queued before dawn.
+                  </h3>
+                  <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
+                    The on-call operator taps the 200mm main on Algonquin Blvd. CityWater traces the
+                    valves to close, skips seized gate valve V-118, recalculates the expanded shutoff
+                    block, counts 18 affected buildings and 1 clinic, and prints the door-hanger
+                    checklist. One tap bags hydrant HYD-042 (logging Fire Dept notification time) and
+                    auto-fills an Ontario One Call / 811 emergency locate packet.
+                  </p>
+                  <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
+                    After the repair clamp goes on and free chlorine residual is logged, one click
+                    produces the Watermain Break Report PDF with embedded before/after photos. Another
+                    click spawns a Spring Restoration Work Order (asphalt, curb, sod) assigned to a
+                    local paving contractor with a printable work packet, with no extra contractor user
+                    seat required.
+                  </p>
+                </article>
+
+                <!-- Story 02 -->
+                <article class="spec-card p-6 md:p-8">
+                  <div class="flex flex-wrap items-baseline justify-between gap-3 border-b border-dotted border-[var(--color-rule-strong)] pb-4">
+                    <div class="flex items-center gap-3">
+                      <span class="section-num">Shift 02</span>
+                      <span class="annotation">Sewer Backup · Jetting Manhole Trace</span>
+                    </div>
+                    <span class="font-mono text-xs text-[var(--color-ink-faint)]">09:40 EST · SCHUMACHER</span>
+                  </div>
+                  <h3 class="font-display mt-5 text-2xl font-medium leading-snug md:text-3xl">
+                    Basement backup call to vac-truck setup manhole in two taps.
+                  </h3>
+                  <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
+                    Dispatch logs a resident backup call. The investigator pulls up the civic address on
+                    a laptop, checks the parallel water and sewer laterals with digital cleanout tie
+                    notes, and runs the gravity-flow trace. CityWater immediately highlights the
+                    Downstream Setup Manhole for the jetter/vac truck, the Upstream Check Manhole to
+                    verify flow, upstream surcharge-risk homes, and the latest PACP CCTV defect grades
+                    on that run.
+                  </p>
+                  <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
+                    Once the blockage clears, the crew checks off the SOP steps and closes out with a
+                    1-click Sewer Backup Report PDF that documents private lateral vs. municipal main
+                    responsibility, setup and check manholes, and optional 1-click CCTV follow-up.
+                  </p>
+                </article>
+
+                <!-- Story 03 -->
+                <article class="spec-card p-6 md:p-8">
+                  <div class="flex flex-wrap items-baseline justify-between gap-3 border-b border-dotted border-[var(--color-rule-strong)] pb-4">
+                    <div class="flex items-center gap-3">
+                      <span class="section-num">Shift 03</span>
+                      <span class="annotation">iPad Field Mode · CBA Shift Timesheet</span>
+                    </div>
+                    <span class="font-mono text-xs text-[var(--color-ink-faint)]">07:30 TO 16:00 EST · SOUTH PORCUPINE</span>
+                  </div>
+                  <h3 class="font-display mt-5 text-2xl font-medium leading-snug md:text-3xl">
+                    Full shift on an iPad in the cab, shift timesheet exported at 4:00 p.m. with zero re-typing.
+                  </h3>
+                  <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
+                    An operator opens the cab iPad in gloved-hand Field Mode. The shift bar already
+                    shows their assigned truck (TRK-412, or 1 tap to swap to a spare) and their CBA
+                    shift rules. Driving into South Porcupine triggers a 1-tap GPS district switch, and
+                    dispatched service requests automatically attach to their Daily System Work Order.
+                  </p>
+                  <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
+                    At each stop they tap truck-stock material chips, snap timestamped photos offline if
+                    signal drops, and let the checked SOP steps draft the work note. At 4:00 p.m., one
+                    tap exports the Shift Timesheet PDF/CSV with operator hours, truck hours, and
+                    calculated CBA call-in or sewer premiums ready for payroll review.
+                  </p>
+                </article>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <hr class="rule-dotted mx-auto max-w-6xl" />
+
+      <!-- § 04 / Setup: Safe, Practical Reporting & Cost Savings -->
+      <section id="setup" class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
+        <div class="grid grid-cols-12 gap-x-6">
+          <div class="col-span-12 md:col-span-2">
+            <span class="section-num" aria-hidden="true">§ 04 / Setup</span>
+          </div>
+          <div class="col-span-12 md:col-span-10">
+            <h2
+              class="font-display max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
+            >
+              Send us your SOPs, reporting templates, and CBA rules. We configure your utility around them.
             </h2>
 
             <div class="mt-10 grid grid-cols-1 gap-x-12 gap-y-6 md:grid-cols-2">
               <p class="text-lg leading-relaxed text-[var(--color-ink-soft)]">
-                If your utility is too small for an enterprise CMMS but too big for a spreadsheet,
-                you've probably tried both. The spreadsheet gets out of sync within a month. The
-                enterprise quotes start at six figures, take a year to deploy, and require a GIS team
-                you don't have.
+                This is practical white-glove setup, not an enterprise consulting contract. Send over
+                your work types, GIS layers, provincial reporting templates (such as MECP watermain
+                break forms and O. Reg. 170/03 residual logs), and Collective Bargaining Agreement
+                shift rules. We set up your tenant to match how your shop actually runs, then tune it
+                with you in plain conversation.
               </p>
               <p class="text-lg leading-relaxed text-[var(--color-ink-soft)]">
-                That's the gap CityWater fills. It's a modern, opinionated work-management tool that
-                already knows what a hydrant flush is, what a PACP code means, and what a maintenance
-                district is — without making you configure any of it.
+                The payoff shows up in the first month: audit-ready records tied directly to assets
+                and photos, hours saved every week for supervisors and operators who no longer re-key
+                clipboards and timecards, and noticeably less end-of-shift burnout.
+              </p>
+            </div>
+
+            <!-- Practical, grounded compliance boundary (no legal guarantees) -->
+            <div class="mt-10 border-l-2 border-[var(--color-blueprint)] bg-[var(--color-paper-2)] px-6 py-5">
+              <p class="section-num">Practical reporting, honest boundaries</p>
+              <p class="mt-2.5 text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                CityWater organizes your field logs, photos, residuals, and work history into clean,
+                audit-ready templates built around provincial reporting workflows. Software does not
+                replace professional judgment or guarantee legal compliance: your licensed operators,
+                supervisors, and ORO always review and approve every report before submission.
               </p>
             </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- Hero figure / screenshot -->
-    <section class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
-      <div class="grid grid-cols-12 gap-x-6">
-        <div class="col-span-12 md:col-span-2">
-          <span class="section-num" aria-hidden="true">Fig. 01</span>
-        </div>
-        <div class="col-span-12 md:col-span-10">
-          <div class="figure-frame aspect-video w-full">
-            <div class="h-full w-full overflow-hidden rounded-sm">
-              <!-- Inline SVG mockup of the supervisor dashboard. Lightweight,
-                   retina-sharp, no external asset dependency. Replace with a
-                   PNG screenshot once the demo tenant's UI stabilises. -->
-              <svg
-              viewBox="0 0 1200 675"
-              xmlns="http://www.w3.org/2000/svg"
-              role="img"
-              aria-label="CityWater supervisor dashboard mockup: sidebar nav, three KPI tiles (open work orders, overdue, new service requests), a service-areas list, and a 7-day throughput chart"
-              class="h-full w-full"
-              preserveAspectRatio="xMidYMid slice"
-            >
-              <defs>
-                <linearGradient id="bgGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#0f172a" />
-                  <stop offset="100%" stop-color="#020617" />
-                </linearGradient>
-              </defs>
-              <rect width="1200" height="675" fill="url(#bgGrad)" />
-              <!-- Sidebar -->
-              <rect x="0" y="0" width="220" height="675" fill="#0f172a" />
-              <rect x="0" y="0" width="220" height="675" fill="none" stroke="#1e293b" stroke-width="1" />
-              <circle cx="32" cy="36" r="10" fill="#67e8f9" />
-              <rect x="50" y="28" width="100" height="8" rx="2" fill="#e2e8f0" />
-              <rect x="50" y="42" width="60" height="6" rx="2" fill="#67e8f9" />
-              <rect x="20" y="80" width="180" height="28" rx="4" fill="#155e75" opacity="0.45" />
-              <rect x="32" y="92" width="50" height="6" rx="2" fill="#67e8f9" />
-              <rect x="32" y="116" width="60" height="6" rx="2" fill="#94a3b8" />
-              <rect x="32" y="138" width="70" height="6" rx="2" fill="#94a3b8" />
-              <rect x="32" y="160" width="80" height="6" rx="2" fill="#94a3b8" />
-              <rect x="32" y="182" width="90" height="6" rx="2" fill="#94a3b8" />
-              <rect x="32" y="204" width="120" height="6" rx="2" fill="#94a3b8" />
-              <rect x="32" y="226" width="60" height="6" rx="2" fill="#94a3b8" />
-              <rect x="32" y="248" width="70" height="6" rx="2" fill="#94a3b8" />
-              <!-- Main content header -->
-              <rect x="240" y="32" width="200" height="14" rx="2" fill="#e2e8f0" />
-              <rect x="240" y="54" width="120" height="8" rx="2" fill="#94a3b8" />
-              <!-- 3 KPI tiles -->
-              <g>
-                <rect x="240" y="90" width="280" height="120" rx="6" fill="#0f172a" stroke="#1e293b" />
-                <rect x="240" y="90" width="4" height="120" fill="#67e8f9" />
-                <rect x="260" y="108" width="100" height="6" rx="2" fill="#94a3b8" />
-                <text x="260" y="160" font-family="ui-sans-serif,system-ui" font-size="44" font-weight="600" fill="#f1f5f9">42</text>
-                <rect x="260" y="178" width="120" height="6" rx="2" fill="#64748b" />
-              </g>
-              <g>
-                <rect x="540" y="90" width="280" height="120" rx="6" fill="#0f172a" stroke="#1e293b" />
-                <rect x="540" y="90" width="4" height="120" fill="#f43f5e" />
-                <rect x="560" y="108" width="80" height="6" rx="2" fill="#94a3b8" />
-                <text x="560" y="160" font-family="ui-sans-serif,system-ui" font-size="44" font-weight="600" fill="#fecdd3">7</text>
-                <rect x="560" y="178" width="100" height="6" rx="2" fill="#64748b" />
-              </g>
-              <g>
-                <rect x="840" y="90" width="320" height="120" rx="6" fill="#0f172a" stroke="#1e293b" />
-                <rect x="840" y="90" width="4" height="120" fill="#f59e0b" />
-                <rect x="860" y="108" width="140" height="6" rx="2" fill="#94a3b8" />
-                <text x="860" y="160" font-family="ui-sans-serif,system-ui" font-size="44" font-weight="600" fill="#fde68a">12</text>
-                <rect x="860" y="178" width="160" height="6" rx="2" fill="#64748b" />
-              </g>
-              <!-- Summary strip -->
-              <rect x="240" y="225" width="920" height="44" rx="6" fill="#0f172a" stroke="#1e293b" />
-              <circle cx="270" cy="247" r="5" fill="#10b981" />
-              <rect x="285" y="237" width="60" height="6" rx="2" fill="#94a3b8" />
-              <rect x="285" y="250" width="40" height="8" rx="2" fill="#e2e8f0" />
-              <circle cx="430" cy="247" r="5" fill="#94a3b8" />
-              <rect x="445" y="237" width="60" height="6" rx="2" fill="#94a3b8" />
-              <rect x="445" y="250" width="40" height="8" rx="2" fill="#e2e8f0" />
-              <circle cx="600" cy="247" r="5" fill="#67e8f9" />
-              <rect x="615" y="237" width="80" height="6" rx="2" fill="#94a3b8" />
-              <rect x="615" y="250" width="50" height="8" rx="2" fill="#e2e8f0" />
-              <circle cx="800" cy="247" r="5" fill="#f59e0b" />
-              <rect x="815" y="237" width="100" height="6" rx="2" fill="#94a3b8" />
-              <rect x="815" y="250" width="60" height="8" rx="2" fill="#e2e8f0" />
-              <!-- Left column: Service areas -->
-              <rect x="240" y="290" width="600" height="350" rx="6" fill="#0f172a" stroke="#1e293b" />
-              <rect x="260" y="310" width="100" height="8" rx="2" fill="#cbd5e1" />
-              <g font-family="ui-sans-serif,system-ui" font-size="12" fill="#cbd5e1">
-                <circle cx="270" cy="350" r="4" fill="#f59e0b" />
-                <rect x="285" y="343" width="120" height="8" rx="2" fill="#94a3b8" />
-                <rect x="700" y="343" width="36" height="14" rx="3" fill="#1e293b" stroke="#334155" />
-                <rect x="745" y="343" width="44" height="14" rx="3" fill="#881337" opacity="0.55" />
-                <circle cx="270" cy="385" r="4" fill="#22d3ee" />
-                <rect x="285" y="378" width="160" height="8" rx="2" fill="#94a3b8" />
-                <rect x="700" y="378" width="36" height="14" rx="3" fill="#1e293b" stroke="#334155" />
-                <rect x="745" y="378" width="40" height="14" rx="3" fill="#78350f" opacity="0.45" />
-                <circle cx="270" cy="420" r="4" fill="#34d399" />
-                <rect x="285" y="413" width="140" height="8" rx="2" fill="#94a3b8" />
-                <rect x="700" y="413" width="36" height="14" rx="3" fill="#1e293b" stroke="#334155" />
-                <circle cx="270" cy="455" r="4" fill="#a78bfa" />
-                <rect x="285" y="448" width="170" height="8" rx="2" fill="#94a3b8" />
-                <rect x="700" y="448" width="36" height="14" rx="3" fill="#1e293b" stroke="#334155" />
-                <rect x="745" y="448" width="36" height="14" rx="3" fill="#78350f" opacity="0.45" />
-                <circle cx="270" cy="490" r="4" fill="#22d3ee" />
-                <rect x="285" y="483" width="130" height="8" rx="2" fill="#94a3b8" />
-                <rect x="700" y="483" width="36" height="14" rx="3" fill="#1e293b" stroke="#334155" />
-                <circle cx="270" cy="525" r="4" fill="#34d399" />
-                <rect x="285" y="518" width="150" height="8" rx="2" fill="#94a3b8" />
-                <rect x="700" y="518" width="36" height="14" rx="3" fill="#1e293b" stroke="#334155" />
-              </g>
-              <!-- Right column: Throughput sparkline + activity -->
-              <rect x="860" y="290" width="300" height="170" rx="6" fill="#0f172a" stroke="#1e293b" />
-              <rect x="880" y="310" width="120" height="8" rx="2" fill="#cbd5e1" />
-              <g>
-                <rect x="880" y="370" width="22" height="50" rx="2" fill="#67e8f9" opacity="0.55" />
-                <rect x="908" y="350" width="22" height="70" rx="2" fill="#67e8f9" opacity="0.55" />
-                <rect x="936" y="385" width="22" height="35" rx="2" fill="#67e8f9" opacity="0.55" />
-                <rect x="964" y="340" width="22" height="80" rx="2" fill="#67e8f9" opacity="0.75" />
-                <rect x="992" y="365" width="22" height="55" rx="2" fill="#67e8f9" opacity="0.55" />
-                <rect x="1020" y="320" width="22" height="100" rx="2" fill="#67e8f9" opacity="0.75" />
-                <rect x="1048" y="358" width="22" height="62" rx="2" fill="#67e8f9" opacity="0.55" />
-                <rect x="1076" y="380" width="22" height="40" rx="2" fill="#67e8f9" opacity="0.55" />
-                <rect x="1104" y="370" width="22" height="50" rx="2" fill="#67e8f9" opacity="0.55" />
-                <rect x="1132" y="345" width="22" height="75" rx="2" fill="#67e8f9" opacity="0.55" />
-              </g>
-              <rect x="860" y="475" width="300" height="165" rx="6" fill="#0f172a" stroke="#1e293b" />
-              <rect x="880" y="495" width="120" height="8" rx="2" fill="#cbd5e1" />
-              <g>
-                <rect x="880" y="525" width="32" height="14" rx="3" fill="#155e75" opacity="0.5" />
-                <rect x="922" y="528" width="180" height="8" rx="2" fill="#cbd5e1" />
-                <rect x="922" y="544" width="100" height="6" rx="2" fill="#64748b" />
-                <rect x="880" y="565" width="32" height="14" rx="3" fill="#881337" opacity="0.5" />
-                <rect x="922" y="568" width="200" height="8" rx="2" fill="#cbd5e1" />
-                <rect x="922" y="584" width="120" height="6" rx="2" fill="#64748b" />
-                <rect x="880" y="605" width="32" height="14" rx="3" fill="#065f46" opacity="0.5" />
-                <rect x="922" y="608" width="170" height="8" rx="2" fill="#cbd5e1" />
-                <rect x="922" y="624" width="90" height="6" rx="2" fill="#64748b" />
-              </g>
-            </svg>
+      <hr class="rule-dotted mx-auto max-w-6xl" />
+
+      <!-- § 05 / Pricing & Audience -->
+      <section id="pricing" class="section-band">
+        <div class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
+          <div class="grid grid-cols-12 gap-x-6">
+            <div class="col-span-12 md:col-span-2">
+              <span class="section-num" aria-hidden="true">§ 05 / Pricing</span>
             </div>
-          </div>
-          <p class="mt-4 max-w-2xl text-sm italic text-[var(--color-ink-soft)]">
-            Fig. 01 — A supervisor's view of today: open work, by area, with the KPIs utilities
-            actually report up.
-          </p>
-        </div>
-      </div>
-    </section>
+            <div class="col-span-12 md:col-span-10">
+              <span class="annotation annotation-blueprint">Simple municipal pricing</span>
+              <h2
+                class="font-display mt-5 max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
+              >
+                One flat, affordable price. Everything included.
+              </h2>
+              <p class="mt-5 max-w-2xl text-lg leading-relaxed text-[var(--color-ink-soft)]">
+                No tiers. No paid add-on modules. No per-seat fees. Every operator, investigator,
+                dispatcher, supervisor, and ORO gets full access from day one so nobody shares a
+                login or waits on a budget amendment to turn on CCTV, valve isolation, or reporting.
+              </p>
 
-    <hr class="rule-dotted mx-auto max-w-6xl" />
+              <div class="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
+                <div class="spec-card p-6">
+                  <p class="section-num">No tiers</p>
+                  <p class="mt-3 text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                    Every utility gets the same complete platform: maps, isolation traces, sewer
+                    clearing, PACP, 811 locate gating, contractor packets, and shift timesheets.
+                  </p>
+                </div>
+                <div class="spec-card p-6">
+                  <p class="section-num">No add-on modules</p>
+                  <p class="mt-3 text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                    Citizen intake, GIS Shapefile/GeoPackage import, offline iPad mode, and 1-click
+                    PDF reports are built into the core product, never upsold later.
+                  </p>
+                </div>
+                <div class="spec-card p-6">
+                  <p class="section-num">No per-seat fees</p>
+                  <p class="mt-3 text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                    Put every truck operator, summer student, supervisor, and ORO on their own audited
+                    account without watching the invoice climb.
+                  </p>
+                </div>
+              </div>
 
-    <!-- What's in the box -->
-    <section id="what" class="section-band">
-      <div class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
-        <div class="grid grid-cols-12 gap-x-6">
-          <div class="col-span-12 md:col-span-2">
-            <span class="section-num" aria-hidden="true">§ 03 / Features</span>
-          </div>
-          <div class="col-span-12 md:col-span-10">
-            <h2
-              class="font-display text-3xl font-medium leading-tight tracking-tight md:text-5xl"
-            >
-              What's in the box.
-            </h2>
+              <!-- Who it's for / Not for you -->
+              <div
+                id="who"
+                class="mt-12 grid grid-cols-1 gap-x-12 gap-y-8 border-t border-dotted border-[var(--color-rule-strong)] pt-10 md:grid-cols-2"
+              >
+                <div class="border-l-2 border-[var(--color-blueprint)] pl-6">
+                  <span class="annotation annotation-blueprint">Built for you</span>
+                  <p class="mt-4 text-lg leading-relaxed text-[var(--color-ink)]">
+                    You run water, wastewater, or storm operations for a municipality of 5,000 to
+                    50,000 people, and you want paper and Excel out of the shop without signing a
+                    six-figure enterprise contract.
+                  </p>
+                </div>
 
-            <div class="mt-12 grid grid-cols-1 gap-x-12 gap-y-12 md:grid-cols-2">
-              <article>
-                <span class="pillar-num" aria-hidden="true">01</span>
-                <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
-                  Work orders that match how crews actually work.
-                </h3>
-                <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
-                  Recurring schedules for the things you do every month. Daily groupings that bundle
-                  service requests into a tomorrow-morning run. Checklist-driven drafts so nobody
-                  starts from a blank page.
-                </p>
-              </article>
-
-              <article>
-                <span class="pillar-num" aria-hidden="true">02</span>
-                <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
-                  Inspections with the codes you already use.
-                </h3>
-                <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
-                  PACP for sewer CCTV, hydrant flow tests, valve exercising — preloaded, not
-                  something you build out of a generic form-builder.
-                </p>
-              </article>
-
-              <article>
-                <span class="pillar-num" aria-hidden="true">03</span>
-                <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
-                  A map that knows your service areas.
-                </h3>
-                <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
-                  Maintenance districts, water/sewer/storm systems, open work, and active requests —
-                  all visible at once, color-coded by area.
-                </p>
-              </article>
-
-              <article>
-                <span class="pillar-num" aria-hidden="true">04</span>
-                <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
-                  A dashboard your supervisor will actually open.
-                </h3>
-                <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
-                  Daily KPIs, by-area workload, pass/fail trends, and a daily-WO view that turns
-                  yesterday's service requests into tomorrow's plan.
-                </p>
-              </article>
+                <div class="border-l-2 border-[var(--color-rule-strong)] pl-6">
+                  <span class="annotation annotation-muted">Not for you</span>
+                  <p class="mt-4 text-lg leading-relaxed text-[var(--color-ink-soft)]">
+                    You already run a heavily customized enterprise CMMS backed by a dedicated GIS and
+                    IT department. If that works for your city, keep it.
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <hr class="rule-dotted mx-auto max-w-6xl" />
+      <hr class="rule-dotted mx-auto max-w-6xl" />
 
-    <!-- Setup -->
-    <section id="setup" class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
-      <div class="grid grid-cols-12 gap-x-6">
-        <div class="col-span-12 md:col-span-2">
-          <span class="section-num" aria-hidden="true">§ 04 / Setup</span>
-        </div>
-        <div class="col-span-12 md:col-span-10">
-          <h2
-            class="font-display max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
-          >
-            Send us your SOPs. Get a tenant that matches them.
-          </h2>
-
-          <div class="mt-10 grid grid-cols-1 gap-x-12 gap-y-6 md:grid-cols-2">
-            <p class="text-lg leading-relaxed text-[var(--color-ink-soft)]">
-              Email me your top procedures — work types, inspection forms, anything specific to how
-              your department operates. I'll set up your tenant to match: your workflows, your
-              forms, your service areas, your reporting cadences. We refine together as you use it.
-            </p>
-            <p class="text-lg leading-relaxed text-[var(--color-ink-soft)]">
-              This is white-glove setup, not enterprise consulting. No statement of work, no
-              implementation phases, no Gantt chart. We figure out what you need in conversation,
-              and adjust as you use it.
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <hr class="rule-dotted mx-auto max-w-6xl" />
-
-    <!-- Who it's for -->
-    <section id="who" class="section-band">
-      <div class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
+      <!-- § 06 / Honest beta note -->
+      <section class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
         <div class="grid grid-cols-12 gap-x-6">
           <div class="col-span-12 md:col-span-2">
-            <span class="section-num" aria-hidden="true">§ 05 / Audience</span>
+            <span class="section-num" aria-hidden="true">§ 06 / Beta</span>
           </div>
           <div class="col-span-12 md:col-span-10">
             <h2
               class="font-display max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
             >
-              Who it's for.
+              Built in Ontario, currently in early beta.
             </h2>
 
-            <div class="mt-10 grid grid-cols-1 gap-x-12 gap-y-8 md:grid-cols-2">
-              <div class="border-l-2 border-[var(--color-blueprint)] pl-6">
-                <span class="annotation">For you</span>
-                <p class="mt-4 text-lg leading-relaxed text-[var(--color-ink)]">
-                  If you run public works for a town between 5,000 and 50,000 people and Excel is
-                  starting to crack under the load, this is for you.
-                </p>
-              </div>
+            <p class="mt-8 max-w-3xl text-lg leading-relaxed text-[var(--color-ink-soft)]">
+              A few straight facts up front: CityWater is free during beta, you will occasionally spot
+              rough edges, and when you send an email it lands directly with the engineer building the
+              platform (no ticket queue, no sales script). If you run a utility and want software
+              shaped around how your crews actually work, write directly and we will set up a walkthrough.
+            </p>
+          </div>
+        </div>
+      </section>
 
-              <div class="border-l-2 border-[var(--color-rule-strong)] pl-6">
-                <span class="annotation annotation-muted">Not for you</span>
-                <p class="mt-4 text-lg leading-relaxed text-[var(--color-ink-soft)]">
-                  If you've got a six-figure CMMS deployment with a dedicated GIS team to run it,
-                  you're not the target — and that's fine.
+      <!-- § 07 / Final Live Sandbox CTA -->
+      <section class="section-band">
+        <div class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
+          <div class="grid grid-cols-12 gap-x-6">
+            <div class="col-span-12 md:col-span-2">
+              <span class="section-num" aria-hidden="true">§ 07 / Run it</span>
+            </div>
+            <div class="col-span-12 md:col-span-10">
+              <div
+                class="border border-[var(--color-rule-strong)] bg-[var(--color-paper)] p-8 md:p-14"
+              >
+                <span class="annotation annotation-blueprint">No signup required · Resets nightly</span>
+                <h2 class="font-display mt-5 text-3xl font-medium tracking-tight md:text-4xl">
+                  Test it on a populated Timmins utility right now.
+                </h2>
+                <p class="mt-4 max-w-2xl leading-relaxed text-[var(--color-ink-soft)]">
+                  The live sandbox runs twelve months of Northern Ontario utility activity. Try
+                  isolating a watermain break on Algonquin Blvd, tracing a sewer jetting setup manhole,
+                  or exporting a Break Report PDF, with no account or sales call required.
                 </p>
+                <div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
+                  <a href="https://app.citywater.ca/try-demo" class="btn-primary"
+                    >Open the live Timmins demo <span class="arrow" aria-hidden="true">&rarr;</span></a
+                  >
+                  <!--email_off--><a href="mailto:contact@citywater.ca" class="btn-secondary"
+                    >or email directly: contact@citywater.ca</a
+                  ><!--/email_off-->
+                </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
-    </section>
-
-    <hr class="rule-dotted mx-auto max-w-6xl" />
-
-    <!-- Honest beta note -->
-    <section class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
-      <div class="grid grid-cols-12 gap-x-6">
-        <div class="col-span-12 md:col-span-2">
-          <span class="section-num" aria-hidden="true">§ 06 / Honest beta note</span>
-        </div>
-        <div class="col-span-12 md:col-span-10">
-          <h2
-            class="font-display max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
-          >
-            CityWater is built solo and currently in early beta.
-          </h2>
-
-          <p
-            class="mt-8 max-w-3xl text-lg leading-relaxed text-[var(--color-ink-soft)]"
-          >
-            A few things to know up front: data may be migrated or reset before general
-            availability, you'll find rough edges, and there's no support contract — just a real
-            human reading every email. If you run a utility and want to help shape what this
-            becomes, that's exactly who I'm looking for.
-          </p>
-        </div>
-      </div>
-    </section>
-
-    <!-- Final CTA -->
-    <section class="section-band">
-      <div class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
-        <div class="grid grid-cols-12 gap-x-6">
-          <div class="col-span-12 md:col-span-2">
-            <span class="section-num" aria-hidden="true">§ 07 / Run it</span>
-          </div>
-          <div class="col-span-12 md:col-span-10">
-            <div
-              class="border border-[var(--color-rule-strong)] bg-[var(--color-paper)] p-10 md:p-16"
-            >
-              <h2 class="font-display text-3xl font-medium tracking-tight md:text-4xl">
-                Want to see it run?
-              </h2>
-              <p class="mt-4 max-w-xl text-[var(--color-ink-soft)]">
-                The demo is a populated tenant with twelve months of synthetic activity. Click around
-                for as long as you like.
-              </p>
-              <div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
-                <a href="https://app.citywater.ca/try-demo" class="btn-primary"
-                  >Try the demo <span class="arrow" aria-hidden="true">→</span></a
-                >
-                <a href="mailto:contact@citywater.ca" class="btn-secondary"
-                  >or email me directly: contact@citywater.ca</a
-                >
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
+      </section>
     </main>
 
     <!-- Footer -->
@@ -605,9 +1342,9 @@
             <a href="https://app.citywater.ca/login" class="hover:text-[var(--color-ink)]"
               >Sign in</a
             >
-            <a href="mailto:contact@citywater.ca" class="hover:text-[var(--color-ink)]"
+            <!--email_off--><a href="mailto:contact@citywater.ca" class="hover:text-[var(--color-ink)]"
               >contact@citywater.ca</a
-            >
+            ><!--/email_off-->
           </nav>
         </div>
         <p class="mt-6 border-t border-[var(--color-rule)] pt-4 text-xs">

@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f6f2ea" />
-    <title>Privacy — CityWater</title>
+    <title>Privacy | CityWater</title>
     <meta
       name="description"
       content="What CityWater collects, why, and what you can do about it."
@@ -13,7 +13,7 @@
     <meta name="robots" content="index,follow" />
 
     <!-- Open Graph / social -->
-    <meta property="og:title" content="Privacy — CityWater" />
+    <meta property="og:title" content="Privacy | CityWater" />
     <meta
       property="og:description"
       content="What CityWater collects, why, and what you can do about it."
@@ -26,10 +26,10 @@
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="CityWater — public-works software for small water utilities" />
+    <meta property="og:image:alt" content="CityWater: public-works software for small water utilities" />
 
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Privacy — CityWater" />
+    <meta name="twitter:title" content="Privacy | CityWater" />
     <meta
       name="twitter:description"
       content="What CityWater collects, why, and what you can do about it."
@@ -52,7 +52,7 @@
     <a href="#main" class="skip-link">Skip to content</a>
 
     <header class="border-b border-[var(--color-rule)]">
-      <div class="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-6 sm:py-5 md:px-10">
+      <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8 xl:px-10">
         <a href="/" class="flex shrink-0 items-center gap-2">
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -70,34 +70,44 @@
           <span class="font-display text-2xl font-semibold tracking-tight">CityWater</span>
           <span class="section-num">CA</span>
         </a>
-        <nav aria-label="Primary" class="flex items-center gap-3 md:gap-7">
+        <nav aria-label="Primary" class="flex min-w-0 items-center gap-3 lg:gap-5 xl:gap-7">
+          <a
+            href="/#compare"
+            class="hidden whitespace-nowrap text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] lg:inline"
+            >Compare</a
+          >
           <a
             href="/#what"
-            class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
-            >What's in the box</a
+            class="hidden whitespace-nowrap text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] lg:inline"
+            >Features</a
+          >
+          <a
+            href="/#stories"
+            class="hidden whitespace-nowrap text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] lg:inline"
+            >Shift stories</a
           >
           <a
             href="/#setup"
-            class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
+            class="hidden whitespace-nowrap text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] lg:inline"
             >Setup</a
           >
           <a
-            href="/#who"
-            class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
-            >Who it's for</a
+            href="/#pricing"
+            class="hidden whitespace-nowrap text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] lg:inline"
+            >Pricing</a
           >
           <a
             href="https://app.citywater.ca/login"
-            class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
+            class="hidden whitespace-nowrap text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] lg:inline"
             >Sign in</a
           >
           <a
             href="https://app.citywater.ca/try-demo"
-            class="btn-primary hidden text-sm sm:inline-flex"
+            class="btn-primary btn-primary-sm hidden shrink-0 sm:inline-flex"
             >Try the demo
-            <span class="arrow" aria-hidden="true">→</span></a
+            <span class="arrow" aria-hidden="true">&rarr;</span></a
           >
-          <details class="mobile-menu relative md:hidden">
+          <details class="mobile-menu relative lg:hidden">
             <summary
               aria-label="Navigation menu"
               class="inline-flex min-h-[44px] cursor-pointer items-center rounded-sm border border-[var(--color-rule-strong)] px-3 py-2 font-mono text-xs uppercase tracking-wider text-[var(--color-ink)]"
@@ -108,9 +118,19 @@
               class="absolute right-0 top-full z-20 mt-2 w-56 border border-[var(--color-rule-strong)] bg-[var(--color-paper)] py-2"
             >
               <a
+                href="/#compare"
+                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                >Compare</a
+              >
+              <a
                 href="/#what"
                 class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
-                >What's in the box</a
+                >Features</a
+              >
+              <a
+                href="/#stories"
+                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                >Shift stories</a
               >
               <a
                 href="/#setup"
@@ -118,15 +138,15 @@
                 >Setup</a
               >
               <a
-                href="/#who"
+                href="/#pricing"
                 class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
-                >Who it's for</a
+                >Pricing</a
               >
               <hr class="rule-dotted my-1" />
               <a
                 href="https://app.citywater.ca/try-demo"
                 class="block px-4 py-3 text-sm font-medium text-[var(--color-blueprint)] hover:bg-[var(--color-paper-2)]"
-                >Try the demo →</a
+                >Try the demo &rarr;</a
               >
               <a
                 href="https://app.citywater.ca/login"
@@ -178,7 +198,7 @@
       </p>
 
       <section class="mt-12">
-        <p class="section-num">§ 01 — Who we are</p>
+        <p class="section-num">§ 01 / Who we are</p>
         <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
           The party responsible for your data.
         </h2>
@@ -191,11 +211,11 @@
           >, based in Ontario, Canada. We are the controller of personal information collected
           through our website and the processor of tenant operational data created in our
           application. Privacy questions and requests should go to
-          <a
+          <!--email_off--><a
             href="mailto:contact@citywater.ca"
             class="underline decoration-[var(--color-ochre)] decoration-2 underline-offset-2"
             >contact@citywater.ca</a
-          >. A mailing address for written privacy requests is available on request from the
+          ><!--/email_off-->. A mailing address for written privacy requests is available on request from the
           same email.
         </p>
       </section>
@@ -203,27 +223,27 @@
       <hr class="rule-dotted mt-12" />
 
       <section class="mt-12">
-        <p class="section-num">§ 02 — What we collect</p>
+        <p class="section-num">§ 02 / What we collect</p>
         <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
           Account info, operational data, and standard web logs.
         </h2>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
           <strong class="font-medium text-[var(--color-ink)]">Account information.</strong>
           When you or your employer creates a user account, we store your name, work email,
-          password (hashed with Argon2 — never in plaintext), assigned roles, and the tenant you
+          password (hashed with Argon2, never in plaintext), assigned roles, and the tenant you
           belong to.
         </p>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
           <strong class="font-medium text-[var(--color-ink)]">Operational data.</strong>
           When your utility uses the platform, we store the records you create: assets (water
           mains, hydrants, manholes), work orders, inspections, service requests, photos, and
-          the geometries that locate them on a map. This data belongs to your tenant — we act
+          the geometries that locate them on a map. This data belongs to your tenant. We act
           as a processor on your behalf.
         </p>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
           <strong class="font-medium text-[var(--color-ink)]">Activity logs.</strong>
-          Every state-changing action — creating, updating, or deleting records, signing in,
-          sending invitations — is recorded in an internal audit log so administrators can
+          Every state-changing action (creating, updating, or deleting records, signing in,
+          sending invitations) is recorded in an internal audit log so administrators can
           answer "who did what, when." Logs include user ID, timestamp, and a summary of the
           change.
         </p>
@@ -241,20 +261,20 @@
       <hr class="rule-dotted mt-12" />
 
       <section class="mt-12">
-        <p class="section-num">§ 03 — How we use it</p>
+        <p class="section-num">§ 03 / How we use it</p>
         <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
           To run the service. Not to profile you.
         </h2>
-        <ul class="mt-4 space-y-2 leading-relaxed text-[var(--color-ink-soft)]">
-          <li>— Operate, maintain, and secure the service.</li>
-          <li>— Authenticate users and authorize access to tenant data.</li>
-          <li>— Investigate incidents and respond to support requests.</li>
+        <ul class="list-spec mt-4 space-y-2 leading-relaxed text-[var(--color-ink-soft)]">
+          <li>Operate, maintain, and secure the service.</li>
+          <li>Authenticate users and authorize access to tenant data.</li>
+          <li>Investigate incidents and respond to support requests.</li>
           <li>
-            — Communicate about your account: security alerts, service changes, and (once
+            Communicate about your account: security alerts, service changes, and (once
             commercial pricing begins) billing.
           </li>
           <li>
-            — Improve the product in aggregate. We do not analyze individual tenant data for
+            Improve the product in aggregate. We do not analyze individual tenant data for
             product purposes, and we do not use tenant data to train machine-learning models.
           </li>
         </ul>
@@ -266,7 +286,7 @@
       <hr class="rule-dotted mt-12" />
 
       <section class="mt-12">
-        <p class="section-num">§ 04 — Sub-processors</p>
+        <p class="section-num">§ 04 / Sub-processors</p>
         <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
           The vendors who help us run the service.
         </h2>
@@ -330,7 +350,7 @@
       <hr class="rule-dotted mt-12" />
 
       <section class="mt-12">
-        <p class="section-num">§ 05 — Where your data lives</p>
+        <p class="section-num">§ 05 / Where your data lives</p>
         <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
           Hosted in the United States.
         </h2>
@@ -345,7 +365,7 @@
       <hr class="rule-dotted mt-12" />
 
       <section class="mt-12">
-        <p class="section-num">§ 06 — Retention</p>
+        <p class="section-num">§ 06 / Retention</p>
         <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
           Kept while you're a customer; deleted on request.
         </h2>
@@ -360,39 +380,39 @@
       <hr class="rule-dotted mt-12" />
 
       <section class="mt-12">
-        <p class="section-num">§ 07 — Security</p>
+        <p class="section-num">§ 07 / Security</p>
         <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
           What we do, and what we don't promise.
         </h2>
-        <ul class="mt-4 space-y-2 leading-relaxed text-[var(--color-ink-soft)]">
-          <li>— Passwords are hashed with Argon2 — never stored in plaintext or recoverable form.</li>
-          <li>— Application traffic is served over HTTPS with HSTS.</li>
+        <ul class="list-spec mt-4 space-y-2 leading-relaxed text-[var(--color-ink-soft)]">
+          <li>Passwords are hashed with Argon2 and never stored in plaintext or recoverable form.</li>
+          <li>Application traffic is served over HTTPS with HSTS.</li>
           <li>
-            — Tenant data is logically separated. Database queries are scoped to the
+            Tenant data is logically separated. Database queries are scoped to the
             authenticated user's tenant at the session level; cross-tenant access is treated as
             a P0 incident.
           </li>
-          <li>— Access to production systems is restricted to operations staff and audited.</li>
+          <li>Access to production systems is restricted to operations staff and audited.</li>
           <li>
-            — Session cookies are marked <code>Secure</code>, <code>HttpOnly</code>, and
+            Session cookies are marked <code>Secure</code>, <code>HttpOnly</code>, and
             <code>SameSite=Lax</code>. State-changing requests are CSRF-protected.
           </li>
         </ul>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
           No system is perfectly secure. If you believe an account is compromised, contact us
           immediately at
-          <a
+          <!--email_off--><a
             href="mailto:contact@citywater.ca"
             class="underline decoration-[var(--color-ochre)] decoration-2 underline-offset-2"
             >contact@citywater.ca</a
-          >.
+          ><!--/email_off-->.
         </p>
       </section>
 
       <hr class="rule-dotted mt-12" />
 
       <section class="mt-12">
-        <p class="section-num">§ 08 — Your rights</p>
+        <p class="section-num">§ 08 / Your rights</p>
         <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
           Access, correct, delete.
         </h2>
@@ -409,21 +429,21 @@
         </p>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
           To exercise any of these, write to
-          <a
+          <!--email_off--><a
             href="mailto:contact@citywater.ca"
             class="underline decoration-[var(--color-ochre)] decoration-2 underline-offset-2"
             >contact@citywater.ca</a
-          >. We respond within 30 days.
+          ><!--/email_off-->. We respond within 30 days.
         </p>
       </section>
 
       <hr class="rule-dotted mt-12" />
 
       <section class="mt-12">
-        <p class="section-num">§ 09 — Cookies</p>
+        <p class="section-num">§ 09 / Cookies</p>
         <h2 class="font-display mt-2 text-2xl font-medium leading-snug">One cookie. No tracking.</h2>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
-          We set one cookie — a session cookie — required to keep you signed in. It is removed
+          We set one cookie (a session cookie) required to keep you signed in. It is removed
           when you sign out or your session expires. We do not use analytics cookies, tracking
           pixels, or third-party advertising cookies.
         </p>
@@ -432,7 +452,7 @@
       <hr class="rule-dotted mt-12" />
 
       <section class="mt-12">
-        <p class="section-num">§ 10 — Changes</p>
+        <p class="section-num">§ 10 / Changes</p>
         <h2 class="font-display mt-2 text-2xl font-medium leading-snug">If we change this, we'll tell you.</h2>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
           If we materially change this policy, we will notify tenant administrators by email
@@ -444,15 +464,15 @@
       <hr class="rule-dotted mt-12" />
 
       <section class="mt-12">
-        <p class="section-num">§ 11 — Contact</p>
+        <p class="section-num">§ 11 / Contact</p>
         <h2 class="font-display mt-2 text-2xl font-medium leading-snug">Reach a human.</h2>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
           Questions, requests, or concerns:
-          <a
+          <!--email_off--><a
             href="mailto:contact@citywater.ca"
             class="underline decoration-[var(--color-ochre)] decoration-2 underline-offset-2"
             >contact@citywater.ca</a
-          >.
+          ><!--/email_off-->.
         </p>
       </section>
     </main>
@@ -477,9 +497,9 @@
             <a href="https://app.citywater.ca/login" class="hover:text-[var(--color-ink)]"
               >Sign in</a
             >
-            <a href="mailto:contact@citywater.ca" class="hover:text-[var(--color-ink)]"
+            <!--email_off--><a href="mailto:contact@citywater.ca" class="hover:text-[var(--color-ink)]"
               >contact@citywater.ca</a
-            >
+            ><!--/email_off-->
           </nav>
         </div>
         <p class="mt-6 border-t border-[var(--color-rule)] pt-4 text-xs">
