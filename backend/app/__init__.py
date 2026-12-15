@@ -26,6 +26,7 @@ from app.api.field_ops import field_ops_bp, material_presets_bp
 from app.api.gis import gis_bp
 from app.api.health import health_bp
 from app.api.history import history_bp
+from app.api.incident_reports import incident_reports_bp
 from app.api.inspections import inspections_bp
 from app.api.invitations import invitations_bp
 from app.api.links import links_bp
@@ -177,6 +178,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     app.register_blueprint(history_bp)
     app.register_blueprint(links_bp)
     app.register_blueprint(reports_bp)
+    app.register_blueprint(incident_reports_bp)
     app.register_blueprint(resolved_bp)
     app.register_blueprint(schedules_bp)
     app.register_blueprint(search_bp)

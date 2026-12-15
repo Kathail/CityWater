@@ -17,6 +17,11 @@ from app.models.entity_link import (
 )
 from app.models.geocode_queue import GeocodeQueue
 from app.models.gis import VALID_LATERAL_SERVICE_TYPES, GisAddress, GisServiceLateral, GisStreet
+from app.models.incident_report import (
+    VALID_INCIDENT_REPORT_STATUSES,
+    VALID_INCIDENT_REPORT_TYPES,
+    IncidentReport,
+)
 from app.models.inspection import VALID_KINDS as INSPECTION_VALID_KINDS
 from app.models.inspection import Inspection
 from app.models.invitation import Invitation
@@ -64,6 +69,8 @@ __all__ = [
     "SERVICE_AREA_VALID_KINDS",
     "VALID_ATTACHMENT_KINDS",
     "VALID_CATEGORIES",
+    "VALID_INCIDENT_REPORT_STATUSES",
+    "VALID_INCIDENT_REPORT_TYPES",
     "VALID_LATERAL_SERVICE_TYPES",
     "VALID_PRIORITIES",
     "VALID_STATUSES",
@@ -84,6 +91,7 @@ __all__ = [
     "GisAddress",
     "GisServiceLateral",
     "GisStreet",
+    "IncidentReport",
     "Inspection",
     "Invitation",
     "MaterialPreset",
