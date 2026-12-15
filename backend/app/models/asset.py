@@ -77,6 +77,7 @@ class Asset(Base, TenantScopedMixin, TimestampMixin, SoftDeleteMixin, AuditableM
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active", server_default="active")
     attrs: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tie_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Cached reverse-geocoded address. Refreshed by the geocode-tick worker
     # whenever the trigger enqueues a job (asset insert / geom update).

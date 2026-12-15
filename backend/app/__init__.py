@@ -186,11 +186,13 @@ def create_app(settings: Settings | None = None) -> Flask:
     from app.cli.seed_demo import register as register_seed_demo
     from app.cli.simulate_year import register as register_simulate_year
     from app.cli.timmins_gis import register as register_timmins_gis
+    from app.cli.timmins_network import register as register_timmins_network
 
     register_seed_demo(app)
     register_schedules_tick(app)
     register_geocode_tick(app)
     register_simulate_year(app)
     register_timmins_gis(app)
+    register_timmins_network(app)
 
     return app

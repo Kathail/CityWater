@@ -48,10 +48,10 @@ Multi-tenant municipal asset and work management platform for water distribution
 - [x] Redis-cached `/api/v1/gis/autocomplete`, `/api/v1/gis/reverse`, public Citizen Portal GIS endpoints, local `geocode-tick` resolution, `CommandPalette` location matches, and `/api/v1/tiles/streets` MVT endpoint
 
 ### Phase 1B: Static Timmins Infrastructure, Per-House Laterals, Digital Tie Notes & Base Map
-- [ ] Reversible migration for tenant-scoped `gis_service_laterals` (parallel water/sewer laterals, curb stops, cleanouts, `tie_notes`) plus `tie_notes` on valves, hydrants, and manholes
-- [ ] CLI `seed-timmins-network`: creates real Timmins Service Areas (Timmins Central, Schumacher, South Porcupine, Porcupine, Mountjoy, Connaught), snaps 1,800 to 2,500+ static water/sewer/storm mains, valves, hydrants, manholes, catch basins, and lift stations onto `gis_streets`, builds connected `asset_link` topology (undirected water isolation + directed gravity sewer flow), and generates parallel house water/sewer laterals via `ST_ClosestPoint` with realistic `tie_notes`
-- [ ] Authenticated `/api/v1/tiles/services/{z}/{x}/{y}.pbf` MVT endpoint (`minzoom: 15`)
-- [ ] Center operations and portal maps on Timmins (`[-81.3305, 48.4758]`), add dark-console street & house/lateral layers, and ship the `AddressLookup` component
+- [x] Reversible migration for tenant-scoped `gis_service_laterals` (parallel water/sewer laterals, curb stops, cleanouts, `tie_notes`) plus `tie_notes` on valves, hydrants, and manholes
+- [x] CLI `seed-timmins-network`: creates real Timmins Service Areas (Timmins Central, Schumacher, South Porcupine, Porcupine, Mountjoy, Connaught), snaps 1,800 to 2,500+ static water/sewer/storm mains, valves, hydrants, manholes, catch basins, and lift stations onto `gis_streets`, builds connected `asset_link` topology (undirected water isolation + directed gravity sewer flow), and generates parallel house water/sewer laterals via `ST_ClosestPoint` with realistic `tie_notes`
+- [x] Authenticated `/api/v1/tiles/services/{z}/{x}/{y}.pbf` MVT endpoint (`minzoom: 15`)
+- [x] Center operations and portal maps on Timmins (`[-81.3305, 48.4758]`), add dark-console street & house/lateral layers, and ship the `AddressLookup` component
 
 ### Phase 2: ORO Valve Isolation, Sewer Clearing Manhole Trace, Hydrant Bagging & Residuals (Backend)
 - [ ] **ORO Valve Isolation Upgrade:** Skip `seized` / `inoperable` valves in BFS and report expanded blast-radius delta; join isolated mains to house laterals for estimated people affected, buildings/units, out-of-service hydrants, critical facility alerts, sorted affected civic addresses, and 1-click isolation WO dispatch

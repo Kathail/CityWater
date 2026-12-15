@@ -39,7 +39,13 @@ export const MAP_PRESETS: MapPreset[] = [
 ];
 
 /** Primary trunk lines visible at city/regional zoom. */
-export const PRIMARY_TRUNK_CLASSES = new Set(["WAT_MAIN", "SAN_MAIN", "SAN_FM", "STR_MAIN"]);
+export const PRIMARY_TRUNK_CLASSES = new Set([
+  "WAT_MAIN",
+  "SAN_MAIN",
+  "SAN_FM",
+  "STM_MAIN",
+  "STR_MAIN",
+]);
 
 /** Major pump/station/facility assets visible at regional zoom. */
 export const MAJOR_FACILITY_CLASSES = new Set([
@@ -139,6 +145,91 @@ export function detectActivePreset(
     if (same) return preset.id;
   }
   return null;
+}
+
+/** Layer IDs rendered from the `timmins-services` MVT source (minzoom 15). */
+export const TIMMINS_SERVICES_LAYER_IDS = [
+  "timmins-laterals-water",
+  "timmins-laterals-sewer",
+  "timmins-shutoffs-points",
+  "timmins-addresses-points",
+] as const;
+
+/** Dark-console MapLibre specs for per-house water/sewer laterals, curb stops /
+ * cleanouts, and civic address points (minzoom 15 so city-wide zoom stays clean). */
+export function buildTimminsServiceLayerSpecs(): maplibregl.AddLayerObject[] {
+  return [
+    {
+      id: "timmins-laterals-water",
+      type: "line",
+      source: "timmins-services",
+      "source-layer": "laterals",
+      minzoom: 15,
+      filter: ["==", ["get", "service_type"], "water"],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": "#38bdf8",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 15, 1, 17, 1.75, 19, 2.5],
+        "line-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0.45, 16.5, 0.85],
+      },
+    },
+    {
+      id: "timmins-laterals-sewer",
+      type: "line",
+      source: "timmins-services",
+      "source-layer": "laterals",
+      minzoom: 15,
+      filter: ["==", ["get", "service_type"], "sewer"],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": "#34d399",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 15, 1, 17, 1.75, 19, 2.5],
+        "line-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0.45, 16.5, 0.85],
+        "line-dasharray": [2, 1.5],
+      },
+    },
+    {
+      id: "timmins-shutoffs-points",
+      type: "circle",
+      source: "timmins-services",
+      "source-layer": "shutoffs",
+      minzoom: 16,
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 16, 2.4, 18, 4.2],
+        "circle-color": [
+          "match",
+          ["get", "service_type"],
+          "water",
+          "#67e8f9",
+          "sewer",
+          "#34d399",
+          "#94a3b8",
+        ],
+        "circle-stroke-width": 1.25,
+        "circle-stroke-color": "#020617",
+        "circle-opacity": ["interpolate", ["linear"], ["zoom"], 16, 0.55, 17, 0.95],
+      },
+    },
+    {
+      id: "timmins-addresses-points",
+      type: "circle",
+      source: "timmins-services",
+      "source-layer": "addresses",
+      minzoom: 15,
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 15, 2.4, 17, 4.2, 19, 5.8],
+        "circle-color": [
+          "case",
+          ["!=", ["coalesce", ["get", "critical_facility_tag"], ""], ""],
+          "#f59e0b",
+          "#cbd5e1",
+        ],
+        "circle-stroke-width": 1.25,
+        "circle-stroke-color": "#020617",
+        "circle-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0.4, 16.5, 0.9],
+      },
+    },
+  ];
 }
 
 /** Companion outline layer ID for polygon asset classes. */

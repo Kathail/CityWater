@@ -12,9 +12,11 @@ interface Props {
   showWos?: boolean;
   showSrs?: boolean;
   showHydrantFlow?: boolean;
+  showServices?: boolean;
   onToggleWos?: (v: boolean) => void;
   onToggleSrs?: (v: boolean) => void;
   onToggleHydrantFlow?: (v: boolean) => void;
+  onToggleServices?: (v: boolean) => void;
   woCount?: number;
   srCount?: number;
   hydrantFlowCount?: number;
@@ -42,9 +44,11 @@ export function LayerPanel({
   showWos = true,
   showSrs = true,
   showHydrantFlow = false,
+  showServices = true,
   onToggleWos,
   onToggleSrs,
   onToggleHydrantFlow,
+  onToggleServices,
   woCount = 0,
   srCount = 0,
   hydrantFlowCount = 0,
@@ -287,6 +291,25 @@ export function LayerPanel({
                   </li>
                 )}
               </>
+            )}
+            {onToggleServices && (
+              <ToggleRow
+                checked={showServices}
+                onChange={(v) => onToggleServices(v)}
+                label="House laterals & civic points"
+                tail={
+                  <span className="rounded border border-slate-800 px-1 py-0.5 text-[9px] uppercase text-slate-400">
+                    z15+
+                  </span>
+                }
+                ariaLabel="Toggle house laterals and civic address points"
+                swatch={
+                  <span
+                    aria-hidden
+                    className="inline-block h-2.5 w-2.5 rounded-full border border-emerald-400 bg-sky-400"
+                  />
+                }
+              />
             )}
           </ul>
         </Section>

@@ -37,6 +37,7 @@ export interface AssetOut {
   status: "active" | "abandoned" | "removed" | "proposed";
   attrs: Record<string, unknown>;
   notes: string | null;
+  tie_notes?: string | null;
   created_at: string;
   updated_at: string;
   /** Containing service areas — only populated on the detail (GET single)
@@ -76,6 +77,7 @@ export interface AssetCreateInput {
   status?: "active" | "abandoned" | "removed" | "proposed";
   attrs?: Record<string, unknown>;
   notes?: string | null;
+  tie_notes?: string | null;
 }
 
 export type AssetUpdateInput = Partial<AssetCreateInput> & {
