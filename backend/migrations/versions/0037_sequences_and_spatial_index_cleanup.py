@@ -1,6 +1,6 @@
 """sequences table + duplicate spatial index cleanup + SR geography index
 
-Revision ID: 0037_sequences_and_spatial_index_cleanup
+Revision ID: 0037_sequences_spatial_cleanup
 Revises: 0036_audit_perf_indexes_and_mvt
 Create Date: 2026-12-15 02:00:00.000000
 
@@ -17,7 +17,7 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0037_sequences_and_spatial_index_cleanup"
+revision = "0037_sequences_spatial_cleanup"
 down_revision = "0036_audit_perf_indexes_and_mvt"
 branch_labels = None
 depends_on = None
