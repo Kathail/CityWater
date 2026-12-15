@@ -27,6 +27,7 @@ from app.models import (
     AssetLink,
     AuditLog,
     Comment,
+    Contractor,
     Crew,
     CrewMember,
     DailyAssignment,
@@ -35,8 +36,10 @@ from app.models import (
     GisAddress,
     GisServiceLateral,
     GisStreet,
+    IncidentReport,
     Inspection,
     Invitation,
+    MaterialPreset,
     Role,
     Schedule,
     ServiceArea,
@@ -46,6 +49,7 @@ from app.models import (
     TenantSequence,
     User,
     UserRole,
+    WaterQualityReading,
     WorkOrder,
     WorkOrderAsset,
     WorkOrderAttachment,
@@ -155,8 +159,8 @@ def wipe_tenant_operational_data(tenant: Tenant, *, keep_email: str | None = Non
         res = db.session.execute(stmt)
         counts[label] = int(res.rowcount or 0)
 
-    # Clear user default_area_id so service_area rows can be deleted cleanly.
-    db.session.execute(update(User).where(User.tenant_id == tid).values(default_area_id=None))
+    # Clear user default_area_id and shift_profile so service_area/crew rows can be deleted cleanly.
+    db.session.execute(update(User).where(User.tenant_id == tid).values(default_area_id=None, shift_profile={}))
 
     wo_ids_subq = select(WorkOrder.id).where(WorkOrder.tenant_id == tid)
     asset_ids_subq = select(Asset.id).where(Asset.tenant_id == tid)
@@ -164,6 +168,8 @@ def wipe_tenant_operational_data(tenant: Tenant, *, keep_email: str | None = Non
 
     _del("entity_link", delete(EntityLink).where(EntityLink.tenant_id == tid))
     _del("comment", delete(Comment).where(Comment.tenant_id == tid))
+    _del("incident_report", delete(IncidentReport).where(IncidentReport.tenant_id == tid))
+    _del("water_quality_reading", delete(WaterQualityReading).where(WaterQualityReading.tenant_id == tid))
     _del("geocode_queue", delete(GeocodeQueue).where(GeocodeQueue.asset_id.in_(asset_ids_subq)))
     _del("work_order_attachment", delete(WorkOrderAttachment).where(WorkOrderAttachment.work_order_id.in_(wo_ids_subq)))
     _del("work_order_material", delete(WorkOrderMaterial).where(WorkOrderMaterial.work_order_id.in_(wo_ids_subq)))
@@ -172,7 +178,7 @@ def wipe_tenant_operational_data(tenant: Tenant, *, keep_email: str | None = Non
     _del("work_order_asset", delete(WorkOrderAsset).where(WorkOrderAsset.tenant_id == tid))
     _del("inspection", delete(Inspection).where(Inspection.tenant_id == tid))
 
-    # Break self-referencing SR duplicate links and WO links before deleting SRs/WOs.
+    # Break self-referencing SR duplicate links and WO links before deleting SRs/WOs/Contractors.
     db.session.execute(
         update(ServiceRequest)
         .where(ServiceRequest.tenant_id == tid)
@@ -181,10 +187,19 @@ def wipe_tenant_operational_data(tenant: Tenant, *, keep_email: str | None = Non
     db.session.execute(
         update(WorkOrder)
         .where(WorkOrder.tenant_id == tid)
-        .values(service_request_id=None, schedule_id=None, template_id=None, asset_id=None)
+        .values(
+            service_request_id=None,
+            schedule_id=None,
+            template_id=None,
+            asset_id=None,
+            contractor_id=None,
+            contractor_signed_off_by=None,
+        )
     )
     _del("service_request", delete(ServiceRequest).where(ServiceRequest.tenant_id == tid))
     _del("work_order", delete(WorkOrder).where(WorkOrder.tenant_id == tid))
+    _del("contractor", delete(Contractor).where(Contractor.tenant_id == tid))
+    _del("material_presets", delete(MaterialPreset).where(MaterialPreset.tenant_id == tid))
     _del("schedule", delete(Schedule).where(Schedule.tenant_id == tid))
     _del("daily_assignment", delete(DailyAssignment).where(DailyAssignment.tenant_id == tid))
     _del("asset_link", delete(AssetLink).where(AssetLink.tenant_id == tid))
@@ -209,9 +224,10 @@ def wipe_tenant_operational_data(tenant: Tenant, *, keep_email: str | None = Non
     _del("audit_log", delete(AuditLog).where(AuditLog.tenant_id == tid))
     _del("tenant_sequence", delete(TenantSequence).where(TenantSequence.tenant_id == tid))
 
-    # Clear any tenant-level asset class overrides so simulator starts clean.
+    # Clear any tenant-level overrides/CBA config so simulator starts clean.
     settings = dict(tenant.settings or {})
     settings.pop("asset_class_overrides", None)
+    settings.pop("cba_rules", None)
     tenant.settings = settings
 
     db.session.commit()
