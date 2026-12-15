@@ -56,6 +56,11 @@ Each cron service builds from the same `/backend` root directory and `backend/Do
 - [ ] S3 object storage (`S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`) configured for Backblaze B2 or Cloudflare R2
 - [ ] `EMAIL_PROVIDER=resend` + `RESEND_API_KEY` + verified `EMAIL_FROM` when invitation emails are enabled
 
+### Cloudflare Edge Configuration (`citywater.ca`)
+- [ ] **Analytics & Logs -> Web Analytics:** Disable automatic JS injection (`static.cloudflareinsights.com/beacon.min.js`) so `script-src 'none'` never logs browser CSP errors.
+- [ ] **Scrape Shield -> Email Address Obfuscation:** Keep `OFF`.
+- [ ] **Speed -> Rocket Loader:** Keep `OFF`.
+
 ### Database Connection Pool Sizing
 `backend/app/__init__.py` configures SQLAlchemy with `pool_pre_ping=True`, `pool_recycle=1800` (30 min), `pool_timeout=30`, `pool_size=5`, and `max_overflow=10` (all tunable via `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `DB_POOL_RECYCLE`, `DB_POOL_TIMEOUT`).
 

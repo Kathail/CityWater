@@ -144,6 +144,14 @@ The marketing site at `citywater.ca` lives in `marketing/` in this repository an
 
 Configure DNS so `citywater.ca` (apex + `www`) points to the Railway **`marketing`** service, and `app.citywater.ca` points to the Railway **`frontend`** service. "Sign in" and "Try demo" links in the brochure navigate to `https://app.citywater.ca/login` and `https://app.citywater.ca/try-demo`.
 
+### Cloudflare Edge Configuration (`citywater.ca`)
+
+When proxying `citywater.ca` through Cloudflare, keep these dashboard toggles disabled so `script-src 'none'` never logs browser CSP errors:
+
+- [ ] **Analytics & Logs -> Web Analytics:** Disable automatic JS injection (`static.cloudflareinsights.com/beacon.min.js`).
+- [ ] **Scrape Shield -> Email Address Obfuscation:** Keep `OFF`.
+- [ ] **Speed -> Rocket Loader:** Keep `OFF`.
+
 ---
 
 ## Operational notes

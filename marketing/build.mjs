@@ -46,8 +46,39 @@ const hashedName = `output.${hash}.css`;
 copyFileSync(cssOut, resolve(distDir, hashedName));
 
 const pages = ["index.html", "privacy.html", "terms.html", "404.html"];
+const forbiddenDashPattern = /\u2014|\u2013|&mdash;|&ndash;|&#8212;|&#8211;/i;
+const forbiddenEmailPattern = /email-protection|\[email\s+protected\]/i;
+const fontHrefPattern =
+  /href="(https:\/\/fonts\.googleapis\.com\/css2\?[^"]+)"/;
+
+let expectedFontHref = null;
+
 for (const page of pages) {
   const html = readFileSync(resolve(root, page), "utf8");
+
+  if (forbiddenDashPattern.test(html)) {
+    throw new Error(
+      `${page} contains forbidden em/en dash or dash HTML entity.`,
+    );
+  }
+  if (forbiddenEmailPattern.test(html)) {
+    throw new Error(
+      `${page} contains forbidden email-protection / [email protected] markup.`,
+    );
+  }
+
+  const fontMatch = html.match(fontHrefPattern);
+  if (!fontMatch) {
+    throw new Error(`${page} is missing Google Fonts stylesheet <link>.`);
+  }
+  if (expectedFontHref === null) {
+    expectedFontHref = fontMatch[1];
+  } else if (fontMatch[1] !== expectedFontHref) {
+    throw new Error(
+      `${page} Google Fonts href (${fontMatch[1]}) differs from index.html (${expectedFontHref}).`,
+    );
+  }
+
   const rewritten = html.replaceAll("./dist/output.css", `/${hashedName}`);
   writeFileSync(resolve(distDir, page), rewritten, "utf8");
 }

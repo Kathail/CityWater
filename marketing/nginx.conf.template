@@ -54,6 +54,21 @@ server {
         add_header Cache-Control "no-cache" always;
     }
 
+    location = /index.html {
+        include /etc/nginx/snippets/security-headers.conf;
+        return 301 /;
+    }
+
+    location = /privacy.html {
+        include /etc/nginx/snippets/security-headers.conf;
+        return 301 /privacy;
+    }
+
+    location = /terms.html {
+        include /etc/nginx/snippets/security-headers.conf;
+        return 301 /terms;
+    }
+
     # Brochure pages are real files; unknown paths get a proper 404
     # instead of silently serving index.html (SEO + clearer errors).
     # `$uri.html` lets us link to clean /privacy and /terms while the

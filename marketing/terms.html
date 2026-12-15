@@ -43,7 +43,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500..600&family=JetBrains+Mono:wght@400;500&family=Public+Sans:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,WONK@0,9..144,500..600,0..1;1,9..144,500,1&family=JetBrains+Mono:wght@400;500&family=Public+Sans:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="./dist/output.css" />
@@ -106,8 +106,9 @@
           </div>
           <a
             href="https://app.citywater.ca/try-demo"
-            class="btn-primary btn-primary-sm hidden shrink-0 sm:inline-flex"
-            >Try the demo
+            class="btn-primary btn-primary-sm inline-flex shrink-0"
+            ><span class="sm:hidden">Demo</span
+            ><span class="hidden sm:inline">Try the demo</span>
             <span class="arrow" aria-hidden="true">&rarr;</span></a
           >
           <details class="mobile-menu relative shrink-0 lg:hidden">
@@ -170,7 +171,7 @@
         Terms of service.
       </h1>
       <p class="mt-3 text-sm text-[var(--color-ink-faint)]">
-        Last updated <time datetime="2026-05-07">2026-05-07</time>.
+        Last updated <time datetime="2026-12-15">2026-12-15</time>.
       </p>
       <nav aria-label="Legal" class="mt-4 flex gap-5 text-sm">
         <a href="/privacy" class="text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]"
@@ -214,8 +215,12 @@
         </h2>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
           CityWater is software for managing water, sewer, and storm utility assets, work
-          orders, inspections, and service requests. We provide it on a software-as-a-service
-          basis to municipal utilities and authorized users acting on their behalf.
+          orders, inspections, and service requests. It also supports GIS street, address, and
+          service-lateral tie-note records, auto-populated incident, locate, and contractor report
+          packets, shift and CBA timesheet exports, and one-way read-only SCADA/AMI telemetry
+          ingestion (subject to licensed operator and ORO validation as described in § 09). We
+          provide it on a software-as-a-service basis to municipal utilities and authorized users
+          acting on their behalf.
         </p>
       </section>
 

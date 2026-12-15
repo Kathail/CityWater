@@ -366,6 +366,16 @@
   .mobile-menu > summary::-webkit-details-marker {
     display: none;
   }
+  .mobile-menu[open] > summary {
+    border-color: var(--color-blueprint);
+    background-color: var(--color-blueprint-tint);
+    color: var(--color-blueprint-deep);
+  }
+  .mobile-menu[open] > summary::after {
+    content: " \00d7";
+    margin-left: 0.35rem;
+    font-weight: 600;
+  }
 }
 
 @media (pointer: coarse) {
