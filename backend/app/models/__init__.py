@@ -1,6 +1,7 @@
 from app.models.asset import VALID_STATUSES as ASSET_VALID_STATUSES
 from app.models.asset import Asset
 from app.models.asset_class import AssetClass
+from app.models.asset_link import ASSET_LINK_TYPES, AssetLink
 from app.models.audit import AuditLog
 from app.models.comment import ENTITY_TYPES as COMMENT_ENTITY_TYPES
 from app.models.comment import Comment
@@ -48,6 +49,7 @@ from app.models.work_order import (
 from app.models.work_order_asset import WO_ASSET_ROLES, WorkOrderAsset
 
 __all__ = [
+    "ASSET_LINK_TYPES",
     "ASSET_VALID_STATUSES",
     "COMMENT_ENTITY_TYPES",
     "INSPECTION_VALID_KINDS",
@@ -63,6 +65,7 @@ __all__ = [
     "WO_ASSET_ROLES",
     "Asset",
     "AssetClass",
+    "AssetLink",
     "AuditLog",
     "AuditableMixin",
     "Comment",

@@ -159,6 +159,15 @@ export function InspectionDetailPage() {
                 {ins.pass ? "Pass" : "Fail"}
               </StatusPill>
             )}
+            {ins.kind === "cctv" && (
+              <a
+                href={`/api/v1/inspections/${encodeURIComponent(ins.inspection_number)}/pacp.xml`}
+                download
+                className="btn-secondary text-xs"
+              >
+                Export PACP XML
+              </a>
+            )}
             {canWrite && ins.asset_uid && (
               <Link
                 to={

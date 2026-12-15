@@ -29,6 +29,7 @@ import {
   type AssetUpdateInput,
 } from "./api";
 import { useAsset, useAssetClasses } from "./hooks";
+import { IsolationTraceModal, NetworkConnectivitySection } from "./NetworkConnectivitySection";
 
 const STATUSES = ["active", "abandoned", "removed", "proposed"] as const;
 
@@ -116,6 +117,7 @@ export function AssetDetailPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [createWoOpen, setCreateWoOpen] = useState(false);
+  const [isolationOpen, setIsolationOpen] = useState(false);
 
   useEffect(() => {
     if (assetQuery.data) setForm(toFormState(assetQuery.data));
@@ -239,6 +241,11 @@ export function AssetDetailPage() {
             >
               Show on map
             </Link>
+            {asset.class_code.startsWith("WAT_") && (
+              <Button variant="secondary" onClick={() => setIsolationOpen(true)}>
+                Trace valve isolation
+              </Button>
+            )}
             {canWrite && <Button onClick={() => setCreateWoOpen(true)}>Create work order</Button>}
             {canDelete && (
               <Button
@@ -262,6 +269,15 @@ export function AssetDetailPage() {
         <CreateWorkOrderDialog
           onClose={() => setCreateWoOpen(false)}
           defaults={{ asset_uid: asset.asset_uid }}
+        />
+      )}
+
+      {isolationOpen && (
+        <IsolationTraceModal
+          assetUid={asset.asset_uid}
+          encSlug={encSlug}
+          canWrite={canWrite}
+          onClose={() => setIsolationOpen(false)}
         />
       )}
 
@@ -491,6 +507,13 @@ export function AssetDetailPage() {
           </Button>
         )}
       </form>
+
+      <NetworkConnectivitySection
+        assetUid={asset.asset_uid}
+        encSlug={encSlug}
+        canWrite={canWrite}
+        canDelete={canDelete}
+      />
 
       <section className="rounded-md border border-slate-800 bg-slate-900 p-4 space-y-3">
         <div className="flex items-baseline justify-between border-b border-dashed border-slate-800 pb-2">

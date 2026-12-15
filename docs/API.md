@@ -23,10 +23,10 @@ High-level catalog of CityWater HTTP endpoints and conventions.
 | Health | `/healthz`, `/healthz/deep` | Liveness probe + deep readiness (Postgres, PostGIS, Redis) |
 | Dashboard | `/dashboard` | `GET` visibility-scoped operational KPIs, status breakdowns, and overdue counts |
 | Global Search | `/search` | `GET` visibility-scoped cross-entity search across Assets, Work Orders, Service Requests, and Inspections (`?q=`, `?limit=`, `?types=`) |
-| Assets | `/assets`, `/asset-classes` | CRUD on assets, list/edit asset class catalog (catalog edits gated by `ALLOW_ASSET_CLASS_EDITS` env) |
+| Assets | `/assets`, `/asset-classes` | CRUD on assets, network connectivity (`GET/POST/DELETE /<uid>/connections`), main-break valve isolation trace (`GET /<uid>/isolation`), list/edit asset class catalog (catalog edits gated by `ALLOW_ASSET_CLASS_EDITS` env) |
 | Work Orders | `/work-orders` | CRUD, `POST /bulk` batch updates/transitions, transitions, asset attachments/route stops, tasks, time logs, materials, file attachments (`POST /<wo_number>/attachments`, `GET /<wo_number>/attachments/<id>/download`, `DELETE /<wo_number>/attachments/<id>`), kanban view |
 | WO Templates | `/wo-templates` | `GET`, `GET /<id>`, `POST`, `PATCH /<id>`, `DELETE /<id>` reusable work-order blueprints (used by schedules and quick-create) |
-| Inspections | `/inspections` | CRUD, status transitions, per-kind structured payload (hydrant flow, valve exercise, manhole, catch basin, lift station, CCTV/PACP), CSV export, PACP XML import |
+| Inspections | `/inspections` | CRUD, status transitions, per-kind structured payload (hydrant flow, valve exercise, manhole, catch basin, lift station, CCTV/PACP), CSV export, PACP XML import & export (`GET /<n>/pacp.xml`) |
 | PACP Codes | `/pacp-codes` | `GET` NASSCO PACP defect code reference catalog |
 | Service Requests | `/service-requests` | CRUD, dispatch as WO, intake form, duplicate detection |
 | Resolved | `/work-orders/<wo_number>/resolved`, `/service-requests/<sr_number>/resolved`, `/inspections/<inspection_number>/resolved` | Visibility-checked resolved task-definition schemas & computed entity views |

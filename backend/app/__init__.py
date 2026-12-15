@@ -14,6 +14,7 @@ from app import (
 )
 from app.api.admin_audit import admin_audit_bp
 from app.api.asset_classes import asset_classes_bp
+from app.api.asset_links import asset_links_bp
 from app.api.assets import assets_bp
 from app.api.auth import auth_bp
 from app.api.comments import comments_bp
@@ -151,6 +152,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     app.register_blueprint(tenant_bp)
     app.register_blueprint(users_bp)
     app.register_blueprint(asset_classes_bp)
+    app.register_blueprint(asset_links_bp)
     app.register_blueprint(assets_bp)
     app.register_blueprint(tiles_bp)
     app.register_blueprint(crews_bp)

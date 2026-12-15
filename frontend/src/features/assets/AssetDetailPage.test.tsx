@@ -79,7 +79,10 @@ describe("AssetDetailPage", () => {
             { status: 200, headers: { "Content-Type": "application/json" } },
           );
         }
-        if (u.startsWith("/api/v1/assets/WAT-001/history")) {
+        if (
+          u.startsWith("/api/v1/assets/WAT-001/history") ||
+          u.startsWith("/api/v1/assets/WAT-001/connections")
+        ) {
           return new Response(JSON.stringify({ items: [] }), {
             status: 200,
             headers: { "Content-Type": "application/json" },

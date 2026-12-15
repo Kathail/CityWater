@@ -195,3 +195,88 @@ export function exportAssetsUrl(
   }
   return `/api/v1/assets/export?${params.toString()}`;
 }
+
+export type AssetLinkType = "connected_to" | "feeds" | "isolates" | "drains_to";
+
+export interface AssetConnectionRead {
+  id: number;
+  direction: "outgoing" | "incoming";
+  link_type: AssetLinkType;
+  notes: string | null;
+  asset_uid: string;
+  class_code: string;
+  status: string;
+  address_cached: string | null;
+  created_at: string;
+}
+
+export interface AssetConnectionsResponse {
+  items: AssetConnectionRead[];
+}
+
+export interface IsolationAssetSummary {
+  id: number;
+  asset_uid: string;
+  class_code: string;
+  status: string;
+  address_cached: string | null;
+  condition: number | null;
+  criticality: number | null;
+  diameter_mm: number | null;
+  distance_m?: number;
+}
+
+export interface IsolationTraceResponse {
+  mode: "topology" | "spatial_fallback";
+  radius_m: number | null;
+  target: IsolationAssetSummary;
+  isolation_valves: IsolationAssetSummary[];
+  affected_hydrants: IsolationAssetSummary[];
+  affected_mains: IsolationAssetSummary[];
+  other_affected: IsolationAssetSummary[];
+  truncated: boolean;
+  summary: {
+    valves_to_close: number;
+    affected_hydrants: number;
+    affected_mains: number;
+    other_affected: number;
+  };
+}
+
+export function listAssetConnections(asset_uid: string): Promise<AssetConnectionsResponse> {
+  return apiJson<AssetConnectionsResponse>(
+    `/api/v1/assets/${encodeURIComponent(asset_uid)}/connections`,
+  );
+}
+
+export function createAssetConnection(
+  asset_uid: string,
+  input: { target_asset_uid: string; link_type: AssetLinkType; notes?: string },
+): Promise<AssetConnectionRead> {
+  return apiJson<AssetConnectionRead>(
+    `/api/v1/assets/${encodeURIComponent(asset_uid)}/connections`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function deleteAssetConnection(asset_uid: string, link_id: number): Promise<void> {
+  return apiJson<void>(`/api/v1/assets/${encodeURIComponent(asset_uid)}/connections/${link_id}`, {
+    method: "DELETE",
+  });
+}
+
+export function getIsolationTrace(
+  asset_uid: string,
+  options?: { spatial_fallback?: boolean; radius_m?: number },
+): Promise<IsolationTraceResponse> {
+  const params = new URLSearchParams();
+  if (options?.spatial_fallback === false) params.set("spatial_fallback", "false");
+  if (options?.radius_m) params.set("radius_m", String(options.radius_m));
+  const qs = params.toString();
+  return apiJson<IsolationTraceResponse>(
+    `/api/v1/assets/${encodeURIComponent(asset_uid)}/isolation${qs ? `?${qs}` : ""}`,
+  );
+}

@@ -584,3 +584,31 @@ def import_pacp():
         "could not generate unique inspection_number after retries",
         code="number_collision",
     ) from last_error
+
+
+@inspections_bp.get("/<string:n>/pacp.xml")
+@login_required
+def export_pacp_xml_route(n: str):
+    """Download a CCTV inspection as a NASSCO PACP / WinCAN exchange XML document."""
+    ins = _get_inspection(n)
+    if ins.kind != "cctv":
+        raise ValidationError("PACP XML export is only available for CCTV inspections", code="not_cctv")
+
+    from app.services.pacp_export import export_pacp_xml, safe_pacp_filename
+
+    asset_uid = ins.asset_obj.asset_uid if ins.asset_obj else None
+    xml_bytes = export_pacp_xml(
+        inspection_number=ins.inspection_number,
+        performed_at=ins.performed_at,
+        asset_uid=asset_uid,
+        data=ins.data,
+    )
+    filename = safe_pacp_filename(ins.inspection_number)
+    return Response(
+        xml_bytes,
+        mimetype="application/xml",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "private, no-store",
+        },
+    )
