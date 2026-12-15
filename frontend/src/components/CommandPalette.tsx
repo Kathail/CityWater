@@ -32,6 +32,7 @@ interface CommandPaletteProps {
   isAdmin: boolean;
   canPlan: boolean;
   canViewReports: boolean;
+  canViewDispatch?: boolean;
 }
 
 const VERB_CHIPS: Array<{
@@ -78,7 +79,8 @@ function isWaterClass(classCode: string): boolean {
 }
 
 function isSewerClass(classCode: string): boolean {
-  return classCode.toUpperCase().startsWith("SAN_");
+  const upper = classCode.toUpperCase();
+  return upper.startsWith("SAN_") || upper.startsWith("SEW_");
 }
 
 export function CommandPalette({
@@ -88,6 +90,7 @@ export function CommandPalette({
   isAdmin,
   canPlan,
   canViewReports,
+  canViewDispatch = true,
 }: CommandPaletteProps) {
   const navigate = useNavigate();
   const [rawQuery, setRawQuery] = useState("");
@@ -122,6 +125,17 @@ export function CommandPalette({
     const base = `/${encodedSlug}`;
     const pages: CommandItem[] = [
       { id: "nav-home", group: "Pages", code: "HOME", label: "Dashboard", to: `${base}/` },
+      ...(canViewDispatch
+        ? [
+            {
+              id: "nav-dispatch",
+              group: "Pages" as const,
+              code: "DSP",
+              label: "Dispatch",
+              to: `${base}/dispatch`,
+            },
+          ]
+        : []),
       { id: "nav-map", group: "Pages", code: "MAP", label: "Live Map", to: `${base}/map` },
       {
         id: "nav-wo",
@@ -145,6 +159,13 @@ export function CommandPalette({
         to: `${base}/inspections`,
       },
       { id: "nav-assets", group: "Pages", code: "AST", label: "Assets", to: `${base}/assets` },
+      {
+        id: "nav-planner",
+        group: "Pages",
+        code: "PLN",
+        label: "Planner",
+        to: `${base}/planner`,
+      },
       {
         id: "nav-schedules",
         group: "Pages",
@@ -227,7 +248,7 @@ export function CommandPalette({
       );
     }
     return pages;
-  }, [encodedSlug, isAdmin, canPlan, canViewReports]);
+  }, [encodedSlug, isAdmin, canPlan, canViewReports, canViewDispatch]);
 
   const items = useMemo<CommandItem[]>(() => {
     const qLower = rawQuery.trim().toLowerCase();
@@ -480,7 +501,7 @@ export function CommandPalette({
                 title={chip.hint}
                 aria-pressed={active}
                 onClick={() => handleVerbChipClick(chip.id)}
-                className={`rounded border px-2 py-0.5 font-mono text-[11px] font-medium uppercase tracking-wider transition-colors ${
+                className={`field-target inline-flex items-center justify-center rounded border px-2 py-0.5 font-mono text-[11px] font-medium uppercase tracking-wider transition-colors ${
                   active
                     ? "border-signal/60 bg-signal/20 text-signal"
                     : "border-slate-700 bg-slate-950 text-slate-300 hover:border-signal/40 hover:text-signal"
@@ -494,7 +515,7 @@ export function CommandPalette({
             <button
               type="button"
               onClick={() => setVerbMode("default")}
-              className="ml-auto font-mono text-[10px] uppercase tracking-wider text-slate-400 hover:text-slate-100"
+              className="field-target ml-auto inline-flex items-center justify-center rounded px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-slate-400 hover:text-slate-100"
             >
               Reset mode
             </button>
@@ -506,7 +527,7 @@ export function CommandPalette({
             {searchQuery.isFetching
               ? "Searching…"
               : searchQuery.isError
-                ? "Search failed — check connection."
+                ? "Search failed. Check connection."
                 : debouncedQuery
                   ? `${items.length} result${items.length === 1 ? "" : "s"}`
                   : verbMode === "isolate"
@@ -555,7 +576,7 @@ export function CommandPalette({
                         role="option"
                         aria-selected={selected}
                         onClick={() => selectItem(item)}
-                        className="flex min-w-0 flex-1 items-center gap-3 text-left text-sm"
+                        className="field-target flex min-w-0 flex-1 items-center gap-3 text-left text-sm"
                       >
                         <span className="shrink-0 font-mono text-xs text-signal">{item.code}</span>
                         <span className="min-w-0 flex-1">
@@ -580,7 +601,7 @@ export function CommandPalette({
                               type="button"
                               aria-label={act.ariaLabel}
                               onClick={() => navigateTo(act.to)}
-                              className={`rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider transition-colors ${
+                              className={`field-target inline-flex items-center justify-center rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider transition-colors ${
                                 act.accent
                                   ? "border-signal/50 bg-signal/15 text-signal hover:bg-signal/25"
                                   : "border-slate-700 bg-slate-950/80 text-slate-300 hover:border-slate-500 hover:text-slate-100"

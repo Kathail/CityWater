@@ -313,9 +313,7 @@
   }
   .input {
     @apply mt-1 block w-full rounded border border-slate-700 bg-slate-900
-      px-2 py-1 text-sm text-slate-100 placeholder-slate-400
-      focus:border-signal focus:outline-2 focus:outline-offset-2 focus:outline-transparent
-      focus:ring-1 focus:ring-signal/40;
+      px-2 py-1 text-sm text-slate-100 placeholder-slate-400;
   }
 
   /* Faint dot grid backdrop — fixed-positioned, sits behind page
@@ -369,38 +367,61 @@
   font-family: "IBM Plex Sans", system-ui, sans-serif;
 }
 
-.maplibregl-ctrl-group {
+.maplibregl-map .maplibregl-ctrl-group {
   background: rgba(2, 6, 23, 0.85) !important;
   border: 1px solid theme("colors.slate.800") !important;
   box-shadow: none !important;
   backdrop-filter: blur(6px);
 }
 
-.maplibregl-ctrl-group button {
+.maplibregl-map .maplibregl-ctrl-group button {
   background: transparent !important;
   border-bottom: 1px dashed theme("colors.slate.800") !important;
 }
-.maplibregl-ctrl-group button:last-child {
+.maplibregl-map .maplibregl-ctrl-group button:last-child {
   border-bottom: none !important;
 }
-.maplibregl-ctrl-group button:hover {
+.maplibregl-map .maplibregl-ctrl-group button:hover {
   background: rgba(103, 232, 249, 0.08) !important;
 }
-.maplibregl-ctrl-group button:focus {
-  box-shadow: inset 0 0 0 1px theme("colors.signal.DEFAULT") !important;
+.maplibregl-map .maplibregl-ctrl-group button:focus,
+.maplibregl-map .maplibregl-ctrl-attrib-button:focus {
+  box-shadow: none !important;
+}
+.maplibregl-map .maplibregl-ctrl-group button:focus-visible,
+.maplibregl-map .maplibregl-ctrl-attrib-button:focus-visible {
+  outline: 2px solid theme("colors.signal.DEFAULT") !important;
+  outline-offset: -2px;
+  box-shadow: none !important;
 }
 
-/* maplibre's default icons are black SVGs — invert + tint cyan so they
- * read as light glyphs on the dark control. */
-.maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+/* MapLibre's default icons are dark SVGs — invert so they read as light
+ * glyphs on dark chrome, while leaving semantic active/error Geolocate
+ * icons (cyan/red) un-inverted and deferring to MapLibre in forced-colors. */
+.maplibregl-map
+  .maplibregl-ctrl-group
+  button:not(.maplibregl-ctrl-geolocate-active):not(.maplibregl-ctrl-geolocate-active-error):not(
+    .maplibregl-ctrl-geolocate-background
+  ):not(.maplibregl-ctrl-geolocate-background-error)
+  .maplibregl-ctrl-icon {
   filter: invert(1) hue-rotate(180deg) saturate(0.6) brightness(0.85);
 }
-.maplibregl-ctrl-group button:hover .maplibregl-ctrl-icon {
+.maplibregl-map
+  .maplibregl-ctrl-group
+  button:not(.maplibregl-ctrl-geolocate-active):not(.maplibregl-ctrl-geolocate-active-error):not(
+    .maplibregl-ctrl-geolocate-background
+  ):not(.maplibregl-ctrl-geolocate-background-error):hover
+  .maplibregl-ctrl-icon {
   filter: invert(1) hue-rotate(180deg) saturate(1) brightness(1);
+}
+@media (forced-colors: active) {
+  .maplibregl-map .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+    filter: none !important;
+  }
 }
 
 /* Scale bar — light background by default. Make it match. */
-.maplibregl-ctrl-scale {
+.maplibregl-map .maplibregl-ctrl-scale {
   background: rgba(2, 6, 23, 0.7) !important;
   border: 1px solid theme("colors.slate.800") !important;
   border-top: none !important;
@@ -411,24 +432,36 @@
   padding: 2px 6px !important;
 }
 
-/* Attribution text — minor, but the default white bg flashes against
- * the dark map. */
-.maplibregl-ctrl-attrib {
-  background: rgba(2, 6, 23, 0.7) !important;
+/* Attribution text & compact mobile toggle — dark chrome instead of default white. */
+.maplibregl-map .maplibregl-ctrl-attrib,
+.maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact {
+  background: rgba(2, 6, 23, 0.8) !important;
+  border: 1px solid theme("colors.slate.800");
   color: theme("colors.slate.400") !important;
   font-family: "IBM Plex Mono", monospace !important;
   font-size: 10px !important;
 }
-.maplibregl-ctrl-attrib a {
+.maplibregl-map .maplibregl-ctrl-attrib-button {
+  background-color: transparent !important;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='%23cbd5e1' fill-rule='evenodd' viewBox='0 0 20 20'%3E%3Cpath d='M4 10a6 6 0 1 0 12 0 6 6 0 1 0-12 0m5-3a1 1 0 1 0 2 0 1 1 0 1 0-2 0m0 3a1 1 0 1 1 2 0v3a1 1 0 1 1-2 0'/%3E%3C/svg%3E") !important;
+}
+.maplibregl-map .maplibregl-ctrl-attrib-button:hover {
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='%2367e8f9' fill-rule='evenodd' viewBox='0 0 20 20'%3E%3Cpath d='M4 10a6 6 0 1 0 12 0 6 6 0 1 0-12 0m5-3a1 1 0 1 0 2 0 1 1 0 1 0-2 0m0 3a1 1 0 1 1 2 0v3a1 1 0 1 1-2 0'/%3E%3C/svg%3E") !important;
+}
+.maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
+  background-color: rgba(103, 232, 249, 0.1) !important;
+}
+.maplibregl-map .maplibregl-ctrl-attrib a {
   color: theme("colors.slate.400") !important;
 }
-.maplibregl-ctrl-attrib a:hover {
+.maplibregl-map .maplibregl-ctrl-attrib a:hover {
   color: theme("colors.signal.DEFAULT") !important;
 }
 
 /* Popup chrome — flat border instead of drop shadow to stay consistent
- * with the operations-console surface rules. */
-.maplibregl-popup-content {
+ * with the operations-console surface rules. Scope tip colors per anchor
+ * so MapLibre's CSS border triangle stays a triangle (not a 20x20 square). */
+.maplibregl-map .maplibregl-popup-content {
   background: rgba(2, 6, 23, 0.95) !important;
   border: 1px solid theme("colors.slate.700") !important;
   color: theme("colors.slate.100") !important;
@@ -436,102 +469,70 @@
   padding: 10px 12px !important;
   box-shadow: none !important;
 }
-.maplibregl-popup-tip {
-  border-top-color: rgba(2, 6, 23, 0.95) !important;
+.maplibregl-map .maplibregl-popup-anchor-top .maplibregl-popup-tip,
+.maplibregl-map .maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
+.maplibregl-map .maplibregl-popup-anchor-top-right .maplibregl-popup-tip {
   border-bottom-color: rgba(2, 6, 23, 0.95) !important;
-  border-left-color: rgba(2, 6, 23, 0.95) !important;
+}
+.maplibregl-map .maplibregl-popup-anchor-bottom .maplibregl-popup-tip,
+.maplibregl-map .maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
+.maplibregl-map .maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip {
+  border-top-color: rgba(2, 6, 23, 0.95) !important;
+}
+.maplibregl-map .maplibregl-popup-anchor-left .maplibregl-popup-tip {
   border-right-color: rgba(2, 6, 23, 0.95) !important;
 }
-.maplibregl-popup-close-button {
+.maplibregl-map .maplibregl-popup-anchor-right .maplibregl-popup-tip {
+  border-left-color: rgba(2, 6, 23, 0.95) !important;
+}
+.maplibregl-map .maplibregl-popup-close-button {
   color: theme("colors.slate.400") !important;
   padding: 2px 6px !important;
 }
-.maplibregl-popup-close-button:hover {
+.maplibregl-map .maplibregl-popup-close-button:hover {
   background: transparent !important;
   color: theme("colors.signal.DEFAULT") !important;
 }
 
-/* Gloved field crews / coarse touch pointers: enforce 44px–56px minimum target heights. */
+/* Gloved field crews / coarse touch pointers: enforce 44px–52px minimum target sizes. */
 @media (pointer: coarse) {
   .btn-primary,
   .btn-secondary,
   .btn-danger,
   .btn-ghost,
+  .btn-sm,
   .input,
   .field-target {
     min-height: 44px;
   }
 
-  .field-target-lg {
-    min-height: 52px;
+  .field-target {
+    min-width: 44px;
   }
 
-  .field-hover-reveal {
-    opacity: 1 !important;
-    visibility: visible !important;
-    pointer-events: auto !important;
+  .field-target-lg {
+    min-height: 52px;
   }
 }
 
 /* -------------------------------------------------------------------
- * Three-Device Ergonomics (Phase 5B):
- *  - Desktop (>=1280px): dense multi-column console for planners/dispatchers
- *  - Laptop (1024px–1279px): 2-pane investigator workspace
- *  - iPad / Field Mode ([data-field-mode="true"]): 48px–56px gloved-hand
- *    targets, bottom thumb-zone dock, zero hover-only controls
+ * Field Mode ([data-field-mode="true"]): 48px–56px gloved-hand targets,
+ * bottom thumb-zone dock clearance, and larger native check/radio controls.
  * ----------------------------------------------------------------- */
-:root {
-  --cw-target-min: 36px;
-  --cw-pane-cols: 3;
-}
-
-@media (min-width: 1024px) and (max-width: 1279px) {
-  :root:not([data-field-mode="true"]) {
-    --cw-target-min: 40px;
-    --cw-pane-cols: 2;
-  }
-}
-
-@media (min-width: 1280px) {
-  :root:not([data-field-mode="true"]) {
-    --cw-target-min: 36px;
-    --cw-pane-cols: 3;
-  }
-}
-
-.ergonomic-pane-grid {
-  display: grid;
-  gap: 1rem;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-@media (min-width: 1024px) and (max-width: 1279px) {
-  :root:not([data-field-mode="true"]) .ergonomic-pane-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 1280px) {
-  :root:not([data-field-mode="true"]) .ergonomic-pane-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-[data-field-mode="true"] {
-  --cw-target-min: 48px;
-  --cw-pane-cols: 1;
-}
-
 [data-field-mode="true"] .btn-primary,
 [data-field-mode="true"] .btn-secondary,
 [data-field-mode="true"] .btn-danger,
 [data-field-mode="true"] .btn-ghost,
 [data-field-mode="true"] .btn-sm,
-[data-field-mode="true"] .input,
-[data-field-mode="true"] .field-target {
+[data-field-mode="true"] .input {
   min-height: 48px;
   padding-left: 0.875rem;
   padding-right: 0.875rem;
+}
+
+[data-field-mode="true"] .field-target {
+  min-height: 48px;
+  min-width: 48px;
 }
 
 [data-field-mode="true"] .field-target-lg {
@@ -544,19 +545,9 @@
   height: 1.5rem;
 }
 
-/* Zero hover-only controls in Field Mode or touch devices. */
-[data-field-mode="true"] .field-hover-reveal {
-  opacity: 1 !important;
-  visibility: visible !important;
-  pointer-events: auto !important;
-}
-
-@media (hover: none) {
-  .field-hover-reveal {
-    opacity: 1 !important;
-    visibility: visible !important;
-    pointer-events: auto !important;
-  }
+/* Lift toast stack above the fixed bottom field-thumb-dock in Field Mode. */
+[data-field-mode="true"] .toast-host {
+  bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
 }
 
 .field-main-pad {
@@ -614,6 +605,20 @@
     overflow: visible !important;
   }
 
+  /* Isolate printable modals (e.g. Door-Hanger Truck Sheet) so underlying
+     page chrome & detail sections never print above the modal sheet. */
+  body[data-print-modal="true"] > :not([data-cw-modal-root="true"]) {
+    display: none !important;
+  }
+
+  body[data-print-modal="true"] > [data-cw-modal-root="true"] {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    background: #fff !important;
+    padding: 0 !important;
+  }
+
   [role="dialog"],
   [role="alertdialog"] {
     max-height: none !important;
@@ -640,13 +645,19 @@
 
   * {
     color: #0f172a !important;
-    border-color: #cbd5e1 !important;
     box-shadow: none !important;
     text-shadow: none !important;
   }
 
+  /* Soften dark-theme borders on paper without clobbering explicit
+     print:border-* or border-black classes (checkboxes, critical alerts). */
+  *:not([class*="print:border-"]):not(.border-black) {
+    border-color: #cbd5e1;
+  }
+
   .console-panel,
   .surface,
+  .overflow-auto,
   .overflow-x-auto,
   .overflow-y-auto,
   .overflow-hidden {
@@ -662,8 +673,7 @@
     display: table-header-group;
   }
 
-  tr,
-  .console-panel {
+  tr {
     break-inside: avoid;
   }
 }

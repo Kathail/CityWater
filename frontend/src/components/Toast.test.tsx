@@ -71,4 +71,20 @@ describe("ToastHost & toast store", () => {
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(undo).toHaveBeenCalledTimes(1);
   });
+
+  it("applies field-mode dock offset hook and field-target classes to Undo and Dismiss controls", () => {
+    const { unmount } = render(<ToastHost />);
+
+    act(() => {
+      showToast({
+        message: "Valve closed.",
+        action: { label: "Undo", onClick: vi.fn() },
+      });
+    });
+
+    expect(screen.getByRole("status").className).toContain("toast-host");
+    expect(screen.getByRole("button", { name: "Undo" }).className).toContain("field-target");
+    expect(screen.getByRole("button", { name: "Dismiss" }).className).toContain("field-target");
+    unmount();
+  });
 });

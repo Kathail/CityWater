@@ -1,4 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
+import { createPortal } from "react-dom";
+
+let openModalCount = 0;
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -61,6 +64,8 @@ export function Modal({
 
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    openModalCount += 1;
+    document.body.setAttribute("data-print-modal", "true");
 
     // Move focus inside dialog on mount (prefer [data-autofocus] or first focusable).
     const container = containerRef.current;
@@ -108,6 +113,10 @@ export function Modal({
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
       document.body.style.overflow = prevOverflow;
+      openModalCount = Math.max(0, openModalCount - 1);
+      if (openModalCount === 0) {
+        document.body.removeAttribute("data-print-modal");
+      }
       const prev = previousFocusRef.current;
       if (prev && prev.isConnected) {
         prev.focus();
@@ -119,9 +128,10 @@ export function Modal({
 
   const isDrawer = variant === "drawer";
 
-  return (
+  const modalContent = (
     <div
-      className={`fixed inset-0 ${zIndexClass} flex ${
+      data-cw-modal-root="true"
+      className={`cw-print-modal-root fixed inset-0 ${zIndexClass} flex ${
         isDrawer ? "justify-end" : "items-center justify-center p-4"
       } bg-slate-950/75 backdrop-blur-sm print:static print:inset-auto print:block print:bg-white print:p-0`}
       onMouseDown={(e) => {
@@ -182,4 +192,6 @@ export function Modal({
       </div>
     </div>
   );
+
+  return createPortal(modalContent, document.body);
 }

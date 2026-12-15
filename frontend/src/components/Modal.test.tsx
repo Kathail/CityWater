@@ -155,4 +155,39 @@ describe("Modal", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(trigger).toHaveFocus();
   });
+
+  it("portals to document.body with print isolation markers and cleans up after nested modals close", () => {
+    const { rerender, unmount } = render(
+      <>
+        <Modal open={true} onClose={vi.fn()} title="Primary modal">
+          <p>Sheet content</p>
+        </Modal>
+        <Modal open={true} onClose={vi.fn()} title="Nested modal">
+          <p>Confirm</p>
+        </Modal>
+      </>,
+    );
+
+    expect(document.body.getAttribute("data-print-modal")).toBe("true");
+    const roots = document.body.querySelectorAll('[data-cw-modal-root="true"]');
+    expect(roots).toHaveLength(2);
+    expect(roots[0].parentElement).toBe(document.body);
+
+    // Closing one modal keeps data-print-modal active while the other remains open
+    rerender(
+      <>
+        <Modal open={true} onClose={vi.fn()} title="Primary modal">
+          <p>Sheet content</p>
+        </Modal>
+        <Modal open={false} onClose={vi.fn()} title="Nested modal">
+          <p>Confirm</p>
+        </Modal>
+      </>,
+    );
+    expect(document.body.getAttribute("data-print-modal")).toBe("true");
+
+    // Closing the final modal removes data-print-modal
+    unmount();
+    expect(document.body.hasAttribute("data-print-modal")).toBe(false);
+  });
 });

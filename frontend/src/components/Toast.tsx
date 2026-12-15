@@ -20,7 +20,7 @@ export function ToastHost() {
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed bottom-4 left-4 right-4 z-50 flex flex-col gap-2 sm:bottom-6 sm:left-auto sm:right-6 sm:w-full sm:max-w-sm"
+      className="toast-host pointer-events-none fixed bottom-4 left-4 right-4 z-50 flex flex-col gap-2 sm:bottom-6 sm:left-auto sm:right-6 sm:w-full sm:max-w-sm"
     >
       {items.map((t) => {
         const tone = t.tone ?? "info";
@@ -38,7 +38,7 @@ export function ToastHost() {
                   action.onClick();
                   dismissToast(t.id);
                 }}
-                className={`shrink-0 rounded border px-2 py-1 font-mono text-xs font-medium uppercase tracking-wider transition-colors ${ACTION_CLASSES[tone]}`}
+                className={`field-target inline-flex shrink-0 items-center justify-center rounded border px-2.5 py-1 font-mono text-xs font-medium uppercase tracking-wider transition-colors ${ACTION_CLASSES[tone]}`}
               >
                 {action.label}
               </button>

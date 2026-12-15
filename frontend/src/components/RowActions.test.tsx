@@ -27,6 +27,7 @@ describe("RowActions", () => {
     renderActions();
 
     const trigger = screen.getByRole("button", { name: "Asset HYD-001 actions" });
+    expect(trigger.className).toContain("field-target");
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(trigger).toHaveAttribute("aria-haspopup", "menu");
     expect(screen.queryByRole("menu")).toBeNull();
@@ -39,6 +40,8 @@ describe("RowActions", () => {
     expect(menu.parentElement).toBe(document.body);
     expect(container.contains(menu)).toBe(false);
     expect(menu.style.position).toBe("fixed");
+    expect(screen.getByRole("menuitem", { name: "View" }).className).toContain("field-target");
+    expect(screen.getByRole("menuitem", { name: "Edit" }).className).toContain("field-target");
   });
 
   it("supports keyboard navigation (ArrowDown, ArrowUp, Home, End) and Escape focus return", async () => {

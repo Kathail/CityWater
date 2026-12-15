@@ -81,6 +81,7 @@ function TenantShellContent() {
   const dash = useQuery<DashboardResponse, Error>({
     queryKey: ["dashboard"],
     queryFn: getDashboard,
+    staleTime: 30_000,
     refetchInterval: 60_000,
     refetchIntervalInBackground: false,
     retry: false,
@@ -534,7 +535,7 @@ function TenantShellContent() {
         </nav>
       )}
 
-      <AppFooter user={user} tenant={tenant} />
+      <AppFooter user={user} tenant={tenant} fieldMode={fieldMode} />
 
       {conflictsOpen && <ConflictDrawer onClose={() => setConflictsOpen(false)} />}
       <CommandPalette
@@ -544,6 +545,7 @@ function TenantShellContent() {
         isAdmin={isAdmin}
         canPlan={canPlan}
         canViewReports={canViewReports}
+        canViewDispatch={canViewDispatch}
       />
     </div>
   );

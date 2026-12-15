@@ -16,6 +16,7 @@ function renderPalette(props?: {
   isAdmin?: boolean;
   canPlan?: boolean;
   canViewReports?: boolean;
+  canViewDispatch?: boolean;
 }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClose = props?.onClose ?? vi.fn();
@@ -37,6 +38,7 @@ function renderPalette(props?: {
                     isAdmin={props?.isAdmin ?? true}
                     canPlan={props?.canPlan ?? true}
                     canViewReports={props?.canViewReports ?? true}
+                    canViewDispatch={props?.canViewDispatch ?? true}
                   />
                 </>
               }
@@ -146,5 +148,60 @@ describe("CommandPalette", () => {
     await user.click(screen.getByRole("button", { name: /^new wo$/i }));
     expect(onClose).toHaveBeenCalled();
     expect(screen.getByTestId("location")).toHaveTextContent("/acme/work-orders?new=1");
+  });
+
+  it("includes Dispatch and Planner in quick navigation and respects canViewDispatch", async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderPalette({ canViewDispatch: true });
+
+    expect(screen.getByRole("option", { name: /Dispatch/i })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Planner/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("option", { name: /Planner/i }));
+    expect(screen.getByTestId("location")).toHaveTextContent("/acme/planner");
+
+    unmount();
+    renderPalette({ canViewDispatch: false });
+    expect(screen.queryByRole("option", { name: /Dispatch/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Planner/i })).toBeInTheDocument();
+  });
+
+  it("matches SEW_* sewer assets for Backup verb mode and inline trace actions", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        return new Response(
+          JSON.stringify({
+            query: "SEW",
+            assets: [
+              {
+                asset_uid: "SM-404",
+                class_code: "SEW_MAIN",
+                status: "active",
+                address_cached: "404 Birch St",
+              },
+            ],
+            work_orders: [],
+            service_requests: [],
+            inspections: [],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+
+    const user = userEvent.setup();
+    const { onClose } = renderPalette();
+
+    await user.click(screen.getByRole("button", { name: /^backup$/i }));
+    await user.type(screen.getByRole("combobox"), "SEW");
+
+    await waitFor(() => {
+      expect(screen.getByText("SM-404")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: /run sewer clearing trace for SM-404/i }));
+    expect(onClose).toHaveBeenCalled();
+    expect(screen.getByTestId("location")).toHaveTextContent("/acme/map?sewer_trace=SM-404");
   });
 });

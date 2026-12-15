@@ -144,7 +144,7 @@ function Root({ label, children }: RootProps) {
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label={label}
-        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-100 sm:min-h-7 sm:min-w-7"
+        className="field-target inline-flex min-h-11 min-w-11 items-center justify-center rounded text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-100 sm:min-h-7 sm:min-w-7"
       >
         <span aria-hidden="true" className="text-lg leading-none">
           ⋯
@@ -172,7 +172,7 @@ function MenuLink({ to, children }: { to: string; children: ReactNode }) {
     <Link
       to={to}
       role="menuitem"
-      className="block rounded px-2 py-1.5 text-sm text-slate-200 hover:bg-slate-800 hover:text-slate-100"
+      className="field-target flex items-center rounded px-2 py-1.5 text-sm text-slate-200 hover:bg-slate-800 hover:text-slate-100"
     >
       {children}
     </Link>
@@ -196,7 +196,7 @@ function MenuAction({
       type="button"
       role="menuitem"
       onClick={onClick}
-      className={`block w-full rounded px-2 py-1.5 text-left text-sm hover:text-slate-100 ${cls}`}
+      className={`field-target flex w-full items-center rounded px-2 py-1.5 text-left text-sm hover:text-slate-100 ${cls}`}
     >
       {children}
     </button>

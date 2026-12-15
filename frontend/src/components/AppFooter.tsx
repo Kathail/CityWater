@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useRef } from "react";
 import type { TenantOut, UserOut } from "../features/auth/api";
 import { reportNetworkSuccess } from "../lib/offline/networkStatus";
 
@@ -20,6 +21,7 @@ import { reportNetworkSuccess } from "../lib/offline/networkStatus";
 interface Props {
   user: UserOut;
   tenant: TenantOut;
+  fieldMode?: boolean;
 }
 
 interface Healthz {
@@ -28,7 +30,7 @@ interface Healthz {
   environment: string;
 }
 
-export function AppFooter({ user, tenant }: Props) {
+export function AppFooter({ user, tenant, fieldMode = false }: Props) {
   const health = useHealthz();
   const year = new Date().getFullYear();
   const role = user.roles[0]?.code ?? "user";
@@ -36,7 +38,9 @@ export function AppFooter({ user, tenant }: Props) {
   return (
     <footer
       role="contentinfo"
-      className="border-t border-dashed border-slate-800 bg-slate-950/60 px-4 py-2"
+      className={`border-t border-dashed border-slate-800 bg-slate-950/60 px-4 py-2 ${
+        fieldMode ? "field-main-pad print:pb-2" : ""
+      }`}
     >
       <div className="mx-auto flex max-w-[1600px] flex-wrap items-baseline justify-between gap-x-6 gap-y-1 font-mono text-[11px] uppercase tracking-[0.18em]">
         {/* Left — operator context. */}
@@ -120,41 +124,34 @@ function HealthPulse({ status }: { status: "ok" | "error" | "loading" }) {
 }
 
 /**
- * Lightweight `/healthz` poller. 30s cadence — frequent enough that
- * a backend outage shows up within "I just noticed" time, infrequent
- * enough that idle tabs don't burn cycles. Falls silent on the first
- * fetch failure (status="error") rather than spamming retries.
+ * Lightweight `/healthz` poller via TanStack Query. Polls every 30s only
+ * while the tab is foregrounded (`refetchIntervalInBackground: false`) so
+ * idle background tabs generate zero health traffic. Preserves last-known
+ * build metadata and flips `db` to `"error"` if the backend stops responding.
  */
 function useHealthz(): Healthz | null {
-  const [data, setData] = useState<Healthz | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    async function tick() {
+  const lastKnownRef = useRef<Healthz | null>(null);
+  const query = useQuery<Healthz | null>({
+    queryKey: ["healthz"],
+    queryFn: async () => {
       try {
         // Same-origin via the SPA proxy. No credentials needed for /healthz.
         const r = await fetch("/healthz", { credentials: "omit" });
-        if (cancelled) return;
         reportNetworkSuccess();
         if (!r.ok) {
-          // Backend reachable but unhealthy — keep version/env if we
-          // already had them, flip db to error.
-          setData((prev) => (prev ? { ...prev, db: "error" } : null));
-          return;
+          return lastKnownRef.current ? { ...lastKnownRef.current, db: "error" } : null;
         }
         const j = (await r.json()) as Healthz;
-        if (cancelled) return;
-        setData(j);
+        lastKnownRef.current = j;
+        return j;
       } catch {
-        if (cancelled) return;
-        setData((prev) => (prev ? { ...prev, db: "error" } : null));
+        return lastKnownRef.current ? { ...lastKnownRef.current, db: "error" } : null;
       }
-    }
-    void tick();
-    const id = window.setInterval(tick, 30_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
-  }, []);
-  return data;
+    },
+    staleTime: 25_000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    retry: false,
+  });
+  return query.data ?? null;
 }
