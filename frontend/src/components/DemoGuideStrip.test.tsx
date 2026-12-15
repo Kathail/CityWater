@@ -87,6 +87,13 @@ describe("DemoGuideStrip", () => {
       </MemoryRouter>,
     );
 
+    expect(screen.getByText("DEMO")).toBeInTheDocument();
+    expect(screen.getByText("Resets nightly")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /citywater\.ca/i })).toHaveAttribute(
+      "href",
+      "https://citywater.ca",
+    );
+
     fireEvent.click(screen.getByRole("button", { name: /Try: Preview a Break Report PDF/i }));
 
     await waitFor(() => {

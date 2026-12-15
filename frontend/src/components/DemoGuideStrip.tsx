@@ -10,7 +10,7 @@ interface AssetLookupPage {
   items: Array<{ asset_uid: string }>;
 }
 
-function readDismissed(): boolean {
+function readDemoTourDismissed(): boolean {
   try {
     return window.sessionStorage.getItem(DISMISS_STORAGE_KEY) === "1";
   } catch {
@@ -18,9 +18,13 @@ function readDismissed(): boolean {
   }
 }
 
-function writeDismissed(): void {
+function writeDemoTourDismissed(dismissed: boolean): void {
   try {
-    window.sessionStorage.setItem(DISMISS_STORAGE_KEY, "1");
+    if (dismissed) {
+      window.sessionStorage.setItem(DISMISS_STORAGE_KEY, "1");
+    } else {
+      window.sessionStorage.removeItem(DISMISS_STORAGE_KEY);
+    }
   } catch {
     // Ignore storage errors in private browsing or restricted contexts.
   }
@@ -28,17 +32,22 @@ function writeDismissed(): void {
 
 export interface DemoGuideStripProps {
   slug: string;
+  dismissed?: boolean;
+  onDismiss?: () => void;
 }
 
 /**
- * Slim, dismissible 3-button self-guided strip shown ONLY on the public
- * `/try-demo` sandbox tenant (`slug === "demo"`), giving unattended visitors
- * 1-click entry points into the flagship Timmins workflows.
+ * Slim, dismissible demo bar shown ONLY on the public `/try-demo` sandbox
+ * tenant (`slug === "demo"`), combining the sandbox notice (`DEMO · Resets
+ * nightly`), 1-click Quick Tour entry points into flagship Timmins
+ * workflows, and a return link to `citywater.ca`.
  */
-export function DemoGuideStrip({ slug }: DemoGuideStripProps) {
+export function DemoGuideStrip({ slug, dismissed: controlledDismissed, onDismiss }: DemoGuideStripProps) {
   const navigate = useNavigate();
-  const [dismissed, setDismissed] = useState<boolean>(readDismissed);
+  const [internalDismissed, setInternalDismissed] = useState<boolean>(readDemoTourDismissed);
   const [busyAction, setBusyAction] = useState<"isolate" | "sewer" | "pdf" | null>(null);
+
+  const dismissed = controlledDismissed ?? internalDismissed;
 
   if (dismissed) {
     return null;
@@ -113,17 +122,28 @@ export function DemoGuideStrip({ slug }: DemoGuideStripProps) {
   };
 
   const handleDismiss = () => {
-    writeDismissed();
-    setDismissed(true);
+    writeDemoTourDismissed(true);
+    setInternalDismissed(true);
+    onDismiss?.();
   };
 
   return (
     <div
       role="region"
       aria-label="Guided demo workflows"
-      className="console-panel flex flex-wrap items-center justify-between gap-2 border-x-0 border-t-0 border-b border-slate-800 bg-slate-900/90 px-4 py-2 text-xs print:hidden"
+      className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-4 py-2 text-xs print:hidden"
     >
       <div className="flex flex-wrap items-center gap-2">
+        <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-signal">
+          <span>DEMO</span>
+          <span aria-hidden="true" className="text-slate-600">
+            ·
+          </span>
+          <span className="text-slate-300">Resets nightly</span>
+        </span>
+        <span aria-hidden="true" className="hidden text-slate-700 sm:inline">
+          |
+        </span>
         <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-slate-400">
           Quick Tour
         </span>
@@ -152,14 +172,22 @@ export function DemoGuideStrip({ slug }: DemoGuideStripProps) {
           {busyAction === "pdf" ? "Opening PDF…" : "Try: Preview a Break Report PDF"}
         </button>
       </div>
-      <button
-        type="button"
-        onClick={handleDismiss}
-        aria-label="Dismiss guided tour"
-        className="field-target inline-flex min-h-8 items-center rounded px-2 py-1 text-xs text-slate-300 transition-colors hover:bg-slate-800 hover:text-slate-100"
-      >
-        Dismiss
-      </button>
+      <div className="flex items-center gap-3">
+        <a
+          href="https://citywater.ca"
+          className="font-mono text-[10px] uppercase tracking-[0.18em] text-signal hover:text-cyan-100 hover:underline"
+        >
+          ← citywater.ca
+        </a>
+        <button
+          type="button"
+          onClick={handleDismiss}
+          aria-label="Dismiss guided tour"
+          className="field-target inline-flex min-h-8 items-center rounded px-2 py-1 text-xs text-slate-300 transition-colors hover:bg-slate-800 hover:text-slate-100"
+        >
+          Dismiss
+        </button>
+      </div>
     </div>
   );
 }

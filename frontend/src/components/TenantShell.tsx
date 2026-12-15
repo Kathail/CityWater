@@ -22,10 +22,66 @@ import { clearSessionCaches } from "../lib/offline/sessionCleanup";
 import { AppFooter } from "./AppFooter";
 import { CommandPalette } from "./CommandPalette";
 import { ConflictDrawer } from "./ConflictDrawer";
-import { DemoBanner } from "./DemoBanner";
 import { DemoGuideStrip } from "./DemoGuideStrip";
 import { Logo } from "./Logo";
 import { OfflineBanner } from "./OfflineBanner";
+
+const OPERATIONAL_FIELD_PREFIXES = [
+  "/dispatch",
+  "/map",
+  "/work-orders",
+  "/service-requests",
+  "/inspections",
+  "/assets",
+];
+
+function stripTenantPrefix(pathname: string, encodedSlug: string): string {
+  const prefix = `/${encodedSlug}`;
+  if (pathname === prefix || pathname === `${prefix}/`) return "/";
+  return pathname.startsWith(`${prefix}/`) ? pathname.slice(prefix.length) : pathname;
+}
+
+function matchesRoutePrefix(rest: string, prefix: string): boolean {
+  return rest === prefix || rest.startsWith(`${prefix}/`);
+}
+
+function isOperationalFieldRoute(pathname: string, encodedSlug: string): boolean {
+  const rest = stripTenantPrefix(pathname, encodedSlug);
+  if (rest === "/") return true;
+  return OPERATIONAL_FIELD_PREFIXES.some((prefix) => matchesRoutePrefix(rest, prefix));
+}
+
+function isMapWorkspaceRoute(pathname: string, encodedSlug: string): boolean {
+  const rest = stripTenantPrefix(pathname, encodedSlug);
+  return matchesRoutePrefix(rest, "/map") || matchesRoutePrefix(rest, "/dispatch");
+}
+
+function detectApplePlatform(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+}
+
+const DEMO_TOUR_DISMISS_KEY = "citywater.demoGuide.dismissed";
+
+function readDemoTourDismissed(): boolean {
+  try {
+    return window.sessionStorage.getItem(DEMO_TOUR_DISMISS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeDemoTourDismissed(dismissed: boolean): void {
+  try {
+    if (dismissed) {
+      window.sessionStorage.setItem(DEMO_TOUR_DISMISS_KEY, "1");
+    } else {
+      window.sessionStorage.removeItem(DEMO_TOUR_DISMISS_KEY);
+    }
+  } catch {
+    // Ignore storage errors in private browsing or restricted contexts.
+  }
+}
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -67,6 +123,7 @@ function TenantShellContent() {
   const [navOpen, setNavOpen] = useState(false);
   const [gpsCheckNonce, setGpsCheckNonce] = useState(0);
   const [gpsLoading, setGpsLoading] = useState(false);
+  const [demoDismissed, setDemoDismissed] = useState<boolean>(readDemoTourDismissed);
   const mobileNavId = useId();
   const hamburgerRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
@@ -186,22 +243,34 @@ function TenantShellContent() {
     return <Navigate to={`/${encodedSlug}/`} replace />;
   }
   const isAdmin = user.roles.some((r) => r.code === "admin");
+  const isReadonly = user.roles.some((r) => r.code === "readonly");
   // Supervisors + admins see the planning surface (Operators, Day
   // roster). Tech/intake/readonly hit a 403 on the backend if they
   // open those pages, so we hide them from the nav.
   const canPlan = isAdmin || user.roles.some((r) => r.code === "supervisor");
   // Reports endpoints allow admin, supervisor, and readonly (matches
   // backend reports.py). Hide from tech/intake roles.
-  const canViewReports =
-    isAdmin || user.roles.some((r) => r.code === "supervisor" || r.code === "readonly");
+  const canViewReports = isAdmin || user.roles.some((r) => r.code === "supervisor") || isReadonly;
   const canViewDispatch =
-    isAdmin ||
-    user.roles.some((r) => ["supervisor", "dispatcher", "tech", "readonly"].includes(r.code));
+    isAdmin || user.roles.some((r) => r.code === "supervisor" || r.code === "tech") || isReadonly;
   const canMutateField =
     isAdmin || user.roles.some((r) => r.code === "supervisor" || r.code === "tech");
   const canExportTimesheet =
-    isAdmin ||
-    user.roles.some((r) => r.code === "supervisor" || r.code === "tech" || r.code === "readonly");
+    isAdmin || user.roles.some((r) => r.code === "supervisor" || r.code === "tech") || isReadonly;
+
+  const showFieldChrome = isOperationalFieldRoute(location.pathname, encodedSlug);
+  const isMapWorkspace = isMapWorkspaceRoute(location.pathname, encodedSlug);
+  const shortcutLabel = detectApplePlatform() ? "⌘K" : "Ctrl K";
+
+  const handleDismissDemo = () => {
+    writeDemoTourDismissed(true);
+    setDemoDismissed(true);
+  };
+
+  const handleReopenDemo = () => {
+    writeDemoTourDismissed(false);
+    setDemoDismissed(false);
+  };
 
   const woOpen = dash.data?.wo_kpis.open ?? null;
   const srNew = dash.data?.sr_kpis.new ?? null;
@@ -281,9 +350,27 @@ function TenantShellContent() {
       >
         <span className="truncate">Search…</span>
         <kbd className="rounded border border-slate-800 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-          ⌘K
+          {shortcutLabel}
         </kbd>
       </button>
+
+      {isDemo && demoDismissed && (
+        <button
+          type="button"
+          onClick={() => {
+            setNavOpen(false);
+            handleReopenDemo();
+          }}
+          aria-label="Reopen demo tour"
+          className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded border border-signal/40 bg-signal/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.18em] text-signal transition-colors hover:bg-signal/20"
+        >
+          <span>DEMO</span>
+          <span aria-hidden="true" className="text-slate-500">
+            ·
+          </span>
+          <span>Tour</span>
+        </button>
+      )}
 
       <p className="section-label mb-1.5 mt-4 px-3">Operations</p>
       <nav aria-label="Operations" className="flex flex-col gap-0">
@@ -298,7 +385,7 @@ function TenantShellContent() {
 
       <p className="section-label mb-1.5 mt-4 px-3">Plan</p>
       <nav aria-label="Planning" className="flex flex-col gap-0">
-        {navLink(`/${encodedSlug}/planner`, "Planner")}
+        {(canPlan || isReadonly) && navLink(`/${encodedSlug}/planner`, "Planner")}
         {canPlan && navLink(`/${encodedSlug}/operators`, "Operators")}
         {canPlan && navLink(`/${encodedSlug}/planning`, "Day roster")}
         {navLink(`/${encodedSlug}/schedules`, "Schedules")}
@@ -329,8 +416,13 @@ function TenantShellContent() {
       >
         Skip to main content
       </a>
-      {isDemo && <DemoBanner />}
-      {isDemo && tenant && <DemoGuideStrip slug={tenant.slug} />}
+      {isDemo && tenant && (
+        <DemoGuideStrip
+          slug={tenant.slug}
+          dismissed={demoDismissed}
+          onDismiss={handleDismissDemo}
+        />
+      )}
 
       {/* Mobile / Field Mode top bar — always shown in Field Mode or below md breakpoint. */}
       <header
@@ -365,25 +457,41 @@ function TenantShellContent() {
           <Logo size={26} className="shrink-0" />
           <span className="truncate text-sm font-semibold text-slate-100">{tenant.name}</span>
         </Link>
-        <button
-          type="button"
-          onClick={() => setSearchOpen(true)}
-          aria-label="Open quick search"
-          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded p-2 text-slate-300 transition-colors hover:bg-slate-800 hover:text-slate-100"
-        >
-          <svg
-            aria-hidden="true"
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            className="h-5 w-5"
+        <div className="flex items-center gap-1">
+          {isDemo && demoDismissed && (
+            <button
+              type="button"
+              onClick={handleReopenDemo}
+              aria-label="Reopen demo tour"
+              className="inline-flex min-h-9 items-center gap-1 rounded border border-signal/40 bg-signal/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.18em] text-signal transition-colors hover:bg-signal/20"
+            >
+              <span>DEMO</span>
+              <span aria-hidden="true" className="text-slate-500">
+                ·
+              </span>
+              <span>Tour</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            aria-label="Open quick search"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded p-2 text-slate-300 transition-colors hover:bg-slate-800 hover:text-slate-100"
           >
-            <circle cx="11" cy="11" r="7" />
-            <line x1="20" y1="20" x2="16.65" y2="16.65" />
-          </svg>
-        </button>
+            <svg
+              aria-hidden="true"
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              className="h-5 w-5"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <line x1="20" y1="20" x2="16.65" y2="16.65" />
+            </svg>
+          </button>
+        </div>
       </header>
 
       <div className="flex flex-1 min-h-0">
@@ -449,13 +557,17 @@ function TenantShellContent() {
             fieldMode ? "field-main-pad print:pb-0" : ""
           }`}
         >
-          <ShiftHeaderBar
-            canMutateProfile={canMutateField}
-            canExportTimesheet={canExportTimesheet}
-            onRequestGpsCheck={() => setGpsCheckNonce((n) => n + 1)}
-            gpsLoading={gpsLoading}
-          />
-          <GpsDistrictBanner checkNonce={gpsCheckNonce} onLoadingChange={setGpsLoading} />
+          {showFieldChrome && (
+            <>
+              <ShiftHeaderBar
+                canMutateProfile={canMutateField}
+                canExportTimesheet={canExportTimesheet}
+                onRequestGpsCheck={() => setGpsCheckNonce((n) => n + 1)}
+                gpsLoading={gpsLoading}
+              />
+              <GpsDistrictBanner checkNonce={gpsCheckNonce} onLoadingChange={setGpsLoading} />
+            </>
+          )}
           <OfflineBanner onOpenConflicts={() => setConflictsOpen(true)} />
           <div className="relative flex flex-1 min-h-0 flex-col">
             <Outlet />
@@ -535,7 +647,7 @@ function TenantShellContent() {
         </nav>
       )}
 
-      <AppFooter user={user} tenant={tenant} fieldMode={fieldMode} />
+      {!fieldMode && !isMapWorkspace && <AppFooter user={user} tenant={tenant} fieldMode={fieldMode} />}
 
       {conflictsOpen && <ConflictDrawer onClose={() => setConflictsOpen(false)} />}
       <CommandPalette

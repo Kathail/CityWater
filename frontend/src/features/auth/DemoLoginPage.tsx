@@ -5,6 +5,7 @@ import { ApiError } from "../../lib/apiClient";
 import { clearSessionCaches, setActiveSessionOwner } from "../../lib/offline";
 import { translateApiError } from "../../lib/translateApiError";
 import { Alert } from "../../components/Alert";
+import { Button } from "../../components/Button";
 import { Logo } from "../../components/Logo";
 import { login } from "./api";
 import { ME_QUERY_KEY } from "./useAuth";
@@ -150,7 +151,7 @@ export function DemoLoginPage() {
               <div
                 role="status"
                 aria-label="Loading"
-                className="h-6 w-6 animate-spin rounded-full border-2 border-slate-700 border-t-emerald-400"
+                className="h-6 w-6 animate-spin rounded-full border-2 border-slate-700 border-t-signal"
               />
               <span className="text-xs uppercase tracking-wider text-slate-400">
                 {STEP_LABEL[phase.step]}
@@ -163,20 +164,17 @@ export function DemoLoginPage() {
                   version. Try:
                 </p>
                 <div className="flex flex-col gap-2 sm:flex-row">
-                  <button
-                    type="button"
-                    onClick={retry}
-                    className="flex-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 font-medium text-emerald-100 hover:bg-emerald-500/20"
-                  >
+                  <Button variant="primary" size="sm" onClick={retry} className="flex-1">
                     Try again
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     onClick={() => void hardReset()}
-                    className="flex-1 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 font-medium text-amber-100 hover:bg-amber-500/20"
+                    className="flex-1"
                   >
                     Reset cache & reload
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -187,13 +185,9 @@ export function DemoLoginPage() {
           <div className="space-y-3 text-left">
             <Alert>{phase.message}</Alert>
             <div className="flex flex-col gap-2 sm:flex-row">
-              <button
-                type="button"
-                onClick={retry}
-                className="flex-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-sm font-medium text-emerald-100 transition-colors hover:border-emerald-400 hover:bg-emerald-500/20"
-              >
+              <Button variant="primary" onClick={retry} className="flex-1">
                 Try again
-              </button>
+              </Button>
               <Link
                 to="/login"
                 className="flex-1 rounded-md border border-slate-700 bg-slate-800/40 px-4 py-2 text-center text-sm font-medium text-slate-200 transition-colors hover:border-slate-600 hover:bg-slate-800"

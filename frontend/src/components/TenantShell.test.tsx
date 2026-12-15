@@ -5,14 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { TenantShell } from "./TenantShell";
 
-function renderShell() {
+function renderShell(initialPath = "/acme/") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/acme/"]}>
+      <MemoryRouter initialEntries={[initialPath]}>
         <Routes>
           <Route path="/:slug" element={<TenantShell />}>
             <Route index element={<div data-testid="home">home content</div>} />
+            <Route path="map" element={<div data-testid="map">map content</div>} />
+            <Route path="planner" element={<div data-testid="planner">planner content</div>} />
+            <Route path="admin" element={<div data-testid="admin">admin content</div>} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -111,6 +114,7 @@ describe("TenantShell", () => {
       expect(screen.getByText("Terry Tech")).toBeInTheDocument();
     });
     expect(screen.queryByText(/^Reports$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Planner$/)).not.toBeInTheDocument();
   });
 
   it("renders ShiftHeaderBar and opens the bottom thumb-zone dock when Field Mode is toggled", async () => {
@@ -148,5 +152,72 @@ describe("TenantShell", () => {
 
     store.clear();
     document.documentElement.removeAttribute("data-field-mode");
+  });
+
+  it("omits ShiftHeaderBar on back-office routes", async () => {
+    renderShell("/acme/planner");
+    await waitFor(() => {
+      expect(screen.getByTestId("planner")).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("region", { name: "Shift operations bar" })).not.toBeInTheDocument();
+    expect(screen.getByRole("contentinfo")).toBeInTheDocument();
+  });
+
+  it("hides AppFooter on /map while keeping ShiftHeaderBar", async () => {
+    renderShell("/acme/map");
+    await waitFor(() => {
+      expect(screen.getByTestId("map")).toBeInTheDocument();
+    });
+    expect(screen.getByRole("region", { name: "Shift operations bar" })).toBeInTheDocument();
+    expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
+  });
+
+  it("shows DEMO Tour pill when demo tour is dismissed and reopens it on click", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            user: {
+              id: 1,
+              user_uid: "u1",
+              email: "a@demo.io",
+              full_name: "Demo Admin",
+              phone: null,
+              is_active: true,
+              last_login_at: null,
+              created_at: "",
+              updated_at: "",
+              roles: [{ code: "admin", name: "Administrator" }],
+            },
+            tenant: {
+              id: 1,
+              name: "City of Timmins (Demo)",
+              slug: "demo",
+              settings: {},
+              created_at: "",
+              updated_at: "",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
+    );
+
+    const user = userEvent.setup();
+    renderShell("/demo/");
+    await waitFor(() => {
+      expect(screen.getByRole("region", { name: "Guided demo workflows" })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: /Dismiss guided tour/i }));
+    expect(screen.queryByRole("region", { name: "Guided demo workflows" })).not.toBeInTheDocument();
+
+    const reopenButtons = screen.getAllByRole("button", { name: /Reopen demo tour/i });
+    expect(reopenButtons.length).toBeGreaterThan(0);
+
+    await user.click(reopenButtons[0]);
+    expect(screen.getByRole("region", { name: "Guided demo workflows" })).toBeInTheDocument();
+    window.sessionStorage.clear();
   });
 });
