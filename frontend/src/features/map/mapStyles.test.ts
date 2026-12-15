@@ -3,8 +3,10 @@ import type { SewerTraceResponse } from "../../lib/oroApi";
 import type { IsolationTraceResponse } from "../assets/api";
 import type { TileLayerDescriptor } from "./api";
 import {
+  assetSymbolLayerId,
   buildAssetLayerSpecs,
   buildTimminsServiceLayerSpecs,
+  companionAssetLayerIds,
   detectActivePreset,
   getLayerMinZoom,
   getLayerZoomHint,
@@ -115,6 +117,34 @@ describe("mapStyles", () => {
     expect(specs[0].type).toBe("fill");
     expect(specs[1].id).toBe(polygonOutlineLayerId(resLayer.id));
     expect(specs[1].type).toBe("line");
+  });
+
+  it("builds standout high-contrast circle + custom icon symbol specs for hydrants and valves", () => {
+    const hydLayer = SAMPLE_LAYERS.find((l) => l.class_code === "WAT_HYD")!;
+    const hydSpecs = buildAssetLayerSpecs(hydLayer);
+    expect(hydSpecs).toHaveLength(2);
+    expect(hydSpecs[0].type).toBe("circle");
+    expect(hydSpecs[1].id).toBe(assetSymbolLayerId(hydLayer.id));
+    expect(hydSpecs[1].type).toBe("symbol");
+    expect(companionAssetLayerIds(hydLayer.id)).toContain(assetSymbolLayerId(hydLayer.id));
+
+    const vlvLayer: TileLayerDescriptor = {
+      id: "assets-wat-vlv",
+      class_code: "WAT_VLV",
+      domain: "water",
+      name: "Water valve",
+      geometry_type: "Point",
+      color: "#0284c7",
+      icon: null,
+      source: "assets",
+      source_layer: "assets",
+      filter: ["==", ["get", "class_code"], "WAT_VLV"],
+    };
+    const vlvSpecs = buildAssetLayerSpecs(vlvLayer);
+    expect(vlvSpecs).toHaveLength(2);
+    expect(vlvSpecs[0].type).toBe("circle");
+    expect(vlvSpecs[1].id).toBe(assetSymbolLayerId(vlvLayer.id));
+    expect(vlvSpecs[1].type).toBe("symbol");
   });
 
   it("builds minzoom-15 dark-console layers for Timmins house services and civic addresses", () => {

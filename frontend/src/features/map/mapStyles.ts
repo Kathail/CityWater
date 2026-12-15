@@ -6,6 +6,7 @@ import type {
 } from "../../lib/oroApi";
 import type { IsolationTraceResponse } from "../assets/api";
 import type { TileLayerDescriptor } from "./api";
+import { MAP_ICON_IDS } from "./mapIcons";
 
 export type MapPresetId = "operations" | "water" | "sewer" | "storm" | "all";
 
@@ -259,6 +260,16 @@ export function polygonOutlineLayerId(layerId: string): string {
   return `${layerId}-outline`;
 }
 
+/** Companion symbol layer ID for standout point fixtures (hydrants, valves). */
+export function assetSymbolLayerId(layerId: string): string {
+  return `${layerId}-symbol`;
+}
+
+/** All companion sub-layer IDs that toggle visibility in lockstep with a primary asset layer. */
+export function companionAssetLayerIds(layerId: string): string[] {
+  return [polygonOutlineLayerId(layerId), assetSymbolLayerId(layerId)];
+}
+
 /** Build MapLibre style layer specification(s) with zoom-tiered cartography. */
 export function buildAssetLayerSpecs(layer: TileLayerDescriptor): maplibregl.AddLayerObject[] {
   const color = layer.color ?? "#64748b";
@@ -266,6 +277,116 @@ export function buildAssetLayerSpecs(layer: TileLayerDescriptor): maplibregl.Add
   const minzoom = getLayerMinZoom(layer.class_code, layer.geometry_type);
   const isFine = FINE_FIXTURE_CLASSES.has(layer.class_code);
   const isMajor = MAJOR_FACILITY_CLASSES.has(layer.class_code);
+
+  if (layer.geometry_type === "Point" && layer.class_code === "WAT_HYD") {
+    return [
+      {
+        id: layer.id,
+        type: "circle",
+        source: "assets",
+        "source-layer": layer.source_layer,
+        filter,
+        minzoom,
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 13.5, 5.5, 15.5, 7.5, 18, 10],
+          "circle-color": [
+            "case",
+            ["==", ["get", "status"], "out_of_service"],
+            "#881337",
+            "#dc2626",
+          ],
+          "circle-opacity": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            minzoom,
+            0.75,
+            minzoom + 0.75,
+            0.98,
+          ],
+          "circle-stroke-width": 2,
+          "circle-stroke-color": [
+            "case",
+            ["==", ["get", "status"], "out_of_service"],
+            "#fb7185",
+            "#fecaca",
+          ],
+        },
+      },
+      {
+        id: assetSymbolLayerId(layer.id),
+        type: "symbol",
+        source: "assets",
+        "source-layer": layer.source_layer,
+        filter,
+        minzoom,
+        layout: {
+          "icon-image": [
+            "case",
+            ["==", ["get", "status"], "out_of_service"],
+            MAP_ICON_IDS.hydrantOos,
+            MAP_ICON_IDS.hydrant,
+          ],
+          "icon-size": ["interpolate", ["linear"], ["zoom"], 13.5, 0.62, 15.5, 0.82, 18, 1.02],
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+        },
+        paint: {
+          "icon-opacity": ["interpolate", ["linear"], ["zoom"], minzoom, 0.82, minzoom + 0.75, 1],
+        },
+      },
+    ];
+  }
+
+  if (layer.geometry_type === "Point" && layer.class_code === "WAT_VLV") {
+    const isSeizedExpr: maplibregl.ExpressionSpecification = [
+      "in",
+      ["coalesce", ["get", "status"], ""],
+      ["literal", ["seized", "inoperable", "out_of_service"]],
+    ];
+    return [
+      {
+        id: layer.id,
+        type: "circle",
+        source: "assets",
+        "source-layer": layer.source_layer,
+        filter,
+        minzoom,
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 13.5, 5, 15.5, 7, 18, 9.5],
+          "circle-color": ["case", isSeizedExpr, "#451a03", "#082f49"],
+          "circle-opacity": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            minzoom,
+            0.75,
+            minzoom + 0.75,
+            0.98,
+          ],
+          "circle-stroke-width": 2.25,
+          "circle-stroke-color": ["case", isSeizedExpr, "#f59e0b", "#67e8f9"],
+        },
+      },
+      {
+        id: assetSymbolLayerId(layer.id),
+        type: "symbol",
+        source: "assets",
+        "source-layer": layer.source_layer,
+        filter,
+        minzoom,
+        layout: {
+          "icon-image": ["case", isSeizedExpr, MAP_ICON_IDS.valveSeized, MAP_ICON_IDS.valve],
+          "icon-size": ["interpolate", ["linear"], ["zoom"], 13.5, 0.6, 15.5, 0.8, 18, 1.0],
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+        },
+        paint: {
+          "icon-opacity": ["interpolate", ["linear"], ["zoom"], minzoom, 0.82, minzoom + 0.75, 1],
+        },
+      },
+    ];
+  }
 
   if (layer.geometry_type === "Point") {
     return [

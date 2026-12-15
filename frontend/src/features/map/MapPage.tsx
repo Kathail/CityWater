@@ -42,16 +42,17 @@ import { IntakeDialog } from "../service-requests/IntakeDialog";
 import { scopedStorageKey, setSerde, usePersistedState } from "../../lib/persistedState";
 import { TONE_HEX } from "../../lib/theme";
 import { DEFAULT_BASEMAP, HAS_SATELLITE_BASEMAP } from "./basemap";
+import { MAP_ICON_IDS, registerAssetMapIcons } from "./mapIcons";
 import {
   buildAssetLayerSpecs,
   buildTimminsServiceLayerSpecs,
+  companionAssetLayerIds,
   detectActivePreset,
   getPresetConfig,
   isolationBounds,
   isolationToFeatureCollection,
   MAP_PRESETS,
   type MapPresetId,
-  polygonOutlineLayerId,
   sewerTraceBounds,
   sewerTraceToFeatureCollection,
   TIMMINS_SERVICES_LAYER_IDS,
@@ -1314,6 +1315,8 @@ export function MapPage() {
           "line-opacity": ["case", ["boolean", ["feature-state", "selected"], false], 0.95, 0.85],
         },
       });
+      // Register custom Retina hydrant & valve icons before adding asset/isolation layers.
+      registerAssetMapIcons(map);
       // Street-level per-house water/sewer laterals, curb stops/cleanouts, and
       // civic address points (minzoom 15) beneath utility mains & operational pins.
       for (const spec of buildTimminsServiceLayerSpecs()) {
@@ -1601,10 +1604,27 @@ export function MapPage() {
         source: "isolation-overlay",
         filter: ["==", ["get", "role"], "hydrant"],
         paint: {
-          "circle-radius": 8,
-          "circle-color": ["case", ["==", ["get", "bagged"], true], "#881337", "#451a03"],
+          "circle-radius": 10,
+          "circle-color": ["case", ["==", ["get", "bagged"], true], "#881337", "#dc2626"],
           "circle-stroke-width": 2.5,
-          "circle-stroke-color": ["case", ["==", ["get", "bagged"], true], "#fb7185", "#f59e0b"],
+          "circle-stroke-color": ["case", ["==", ["get", "bagged"], true], "#fb7185", "#fecaca"],
+        },
+      });
+      map.addLayer({
+        id: "isolation-hydrants-symbol",
+        type: "symbol",
+        source: "isolation-overlay",
+        filter: ["==", ["get", "role"], "hydrant"],
+        layout: {
+          "icon-image": [
+            "case",
+            ["==", ["get", "bagged"], true],
+            MAP_ICON_IDS.hydrantOos,
+            MAP_ICON_IDS.hydrant,
+          ],
+          "icon-size": 1.05,
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
         },
       });
       map.addLayer({
@@ -1613,10 +1633,10 @@ export function MapPage() {
         source: "isolation-overlay",
         filter: ["==", ["get", "role"], "skipped_valve"],
         paint: {
-          "circle-radius": 18,
-          "circle-color": "rgba(245, 158, 11, 0.28)",
+          "circle-radius": 19,
+          "circle-color": "rgba(245, 158, 11, 0.3)",
           "circle-stroke-width": 1.5,
-          "circle-stroke-color": "rgba(245, 158, 11, 0.7)",
+          "circle-stroke-color": "rgba(245, 158, 11, 0.75)",
         },
       });
       map.addLayer({
@@ -1625,10 +1645,22 @@ export function MapPage() {
         source: "isolation-overlay",
         filter: ["==", ["get", "role"], "skipped_valve"],
         paint: {
-          "circle-radius": 9.5,
+          "circle-radius": 11,
           "circle-color": "#451a03",
           "circle-stroke-width": 3,
           "circle-stroke-color": "#f59e0b",
+        },
+      });
+      map.addLayer({
+        id: "isolation-skipped-valves-symbol",
+        type: "symbol",
+        source: "isolation-overlay",
+        filter: ["==", ["get", "role"], "skipped_valve"],
+        layout: {
+          "icon-image": MAP_ICON_IDS.valveSeized,
+          "icon-size": 1.15,
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
         },
       });
       map.addLayer({
@@ -1637,8 +1669,8 @@ export function MapPage() {
         source: "isolation-overlay",
         filter: ["==", ["get", "role"], "valve"],
         paint: {
-          "circle-radius": 18,
-          "circle-color": "rgba(103, 232, 249, 0.24)",
+          "circle-radius": 19,
+          "circle-color": "rgba(103, 232, 249, 0.28)",
         },
       });
       map.addLayer({
@@ -1647,10 +1679,22 @@ export function MapPage() {
         source: "isolation-overlay",
         filter: ["==", ["get", "role"], "valve"],
         paint: {
-          "circle-radius": 9,
+          "circle-radius": 10.5,
           "circle-color": "#020617",
           "circle-stroke-width": 3.5,
           "circle-stroke-color": TONE_HEX.signal,
+        },
+      });
+      map.addLayer({
+        id: "isolation-valves-symbol",
+        type: "symbol",
+        source: "isolation-overlay",
+        filter: ["==", ["get", "role"], "valve"],
+        layout: {
+          "icon-image": MAP_ICON_IDS.valve,
+          "icon-size": 1.12,
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
         },
       });
 
@@ -1766,9 +1810,10 @@ export function MapPage() {
         if (map.getLayer(l.id)) {
           map.setLayoutProperty(l.id, "visibility", vis);
         }
-        const outlineId = polygonOutlineLayerId(l.id);
-        if (map.getLayer(outlineId)) {
-          map.setLayoutProperty(outlineId, "visibility", vis);
+        for (const subId of companionAssetLayerIds(l.id)) {
+          if (map.getLayer(subId)) {
+            map.setLayoutProperty(subId, "visibility", vis);
+          }
         }
       }
       const woVis = showWosRef.current ? "visible" : "none";
@@ -1846,9 +1891,10 @@ export function MapPage() {
       if (map.getLayer(layer.id)) {
         map.setLayoutProperty(layer.id, "visibility", vis);
       }
-      const outlineId = polygonOutlineLayerId(layer.id);
-      if (map.getLayer(outlineId)) {
-        map.setLayoutProperty(outlineId, "visibility", vis);
+      for (const subId of companionAssetLayerIds(layer.id)) {
+        if (map.getLayer(subId)) {
+          map.setLayoutProperty(subId, "visibility", vis);
+        }
       }
     }
   }, [visibleClasses, tileLayersQuery.data, basemap, layersAddedTick]);
