@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+from app.cli.timmins_gis import (
+    _classify_osm_occupancy,
+    _parse_street_components,
+    _to_multilinestring_geojson,
+    infer_timmins_community,
+)
+from app.services.gis import normalize_gis_text
+
+
+def test_normalize_gis_text_accent_folds_and_normalizes():
+    assert normalize_gis_text("Thériault Blvd") == "theriault blvd"
+    assert normalize_gis_text("  220  Algonquin Blvd E. ") == "220 algonquin blvd e"
+    assert normalize_gis_text("Côté-Saint-Paul") == "cote-saint-paul"
+    assert normalize_gis_text("") == ""
+
+
+def test_infer_timmins_community_by_name_and_coords():
+    assert infer_timmins_community(48.4776, -81.3302) == ("Timmins", "P4N")
+    assert infer_timmins_community(48.4734, -81.2988) == ("Schumacher", "P0N")
+    assert infer_timmins_community(48.4812, -81.2039) == ("South Porcupine", "P0N")
+    assert infer_timmins_community(48.4754, -81.3665) == ("Mountjoy", "P4R")
+    assert infer_timmins_community(48.6224, -80.9412) == ("Connaught", "P0N")
+    assert infer_timmins_community(48.47, -81.33, "Porcupine") == ("Porcupine", "P0N")
+
+
+def test_parse_street_components():
+    assert _parse_street_components("Algonquin Blvd E") == ("Algonquin", "Blvd", "E")
+    assert _parse_street_components("Thériault Blvd") == ("Thériault", "Blvd", None)
+    assert _parse_street_components("Father Costello Dr") == ("Father Costello", "Dr", None)
+
+
+def test_classify_osm_occupancy_tags():
+    assert _classify_osm_occupancy({"amenity": "hospital"}, None) == ("institutional", 1, 250, "hospital")
+    assert _classify_osm_occupancy({"amenity": "school"}, None) == ("institutional", 1, 180, "school")
+    assert _classify_osm_occupancy({"amenity": "fire_station"}, None) == ("institutional", 1, 18, "fire_station")
+    assert _classify_osm_occupancy({"building": "apartments", "building:flats": "24"}, None) == (
+        "multi_unit",
+        24,
+        48,
+        None,
+    )
+    assert _classify_osm_occupancy({}, None) == ("residential", 1, 2, None)
+
+
+def test_to_multilinestring_geojson():
+    line = {"type": "LineString", "coordinates": [[-81.33, 48.47], [-81.32, 48.47]]}
+    assert _to_multilinestring_geojson(line) == {
+        "type": "MultiLineString",
+        "coordinates": [[[-81.33, 48.47], [-81.32, 48.47]]],
+    }
+    assert _to_multilinestring_geojson({"type": "LineString", "coordinates": [[-81.33, 48.47]]}) is None
+    assert _to_multilinestring_geojson({"type": "Point", "coordinates": [-81.33, 48.47]}) is None

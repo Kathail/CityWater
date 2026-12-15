@@ -22,6 +22,7 @@ from sqlalchemy import select
 
 from app.extensions import db
 from app.models import Asset, GeocodeQueue
+from app.services.gis import resolve_local_address
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +80,13 @@ def tick(*, batch_size: int = 100) -> dict[str, Any]:
                     failed += 1
                     continue
                 try:
-                    label = reverse_geocode_stub(*coords)
+                    local_label = resolve_local_address(
+                        tenant_id=asset.tenant_id,
+                        address_text=asset.address_cached,
+                        lat=coords[0],
+                        lng=coords[1],
+                    )
+                    label = local_label or reverse_geocode_stub(*coords)
                 except Exception as e:
                     row.attempts += 1
                     row.last_error = str(e)[:500]

@@ -4,6 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
+import { gisReverse, prefersReducedMotion, TIMMINS_CENTER, TIMMINS_ZOOM } from "../../lib/gisApi";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
 import { useAuth } from "../auth/useAuth";
@@ -120,8 +121,8 @@ const BASEMAP_STYLES: Record<BasemapId, maplibregl.StyleSpecification> = {
       },
 };
 
-const DEFAULT_CENTER: [number, number] = [-76.5, 39.3];
-const DEFAULT_ZOOM = 11;
+const DEFAULT_CENTER: [number, number] = TIMMINS_CENTER;
+const DEFAULT_ZOOM = TIMMINS_ZOOM;
 
 /** Pull a representative lon/lat out of a GeoJSON geometry. Point uses
  * its own coords; Line/Polygon use the first vertex (good enough for
@@ -276,6 +277,23 @@ export function MapPage() {
   const [isolationError, setIsolationError] = useState<string | null>(null);
   const [isolationRadiusM, setIsolationRadiusM] = useState(150);
   const [isolationWoTrace, setIsolationWoTrace] = useState<IsolationTraceResponse | null>(null);
+  const [locationPin, setLocationPin] = useState<{
+    label: string;
+    subtitle?: string | null;
+    lng: number;
+    lat: number;
+    streetId?: number | null;
+  } | null>(() => {
+    const addr = search.get("addr");
+    const ll = search.get("ll");
+    if (!addr || !ll) return null;
+    const parts = ll.split(",").map((p) => Number(p.trim()));
+    if (parts.length !== 2 || !Number.isFinite(parts[0]) || !Number.isFinite(parts[1])) return null;
+    const rawStreet = search.get("street_id");
+    const streetId = rawStreet && Number.isFinite(Number(rawStreet)) ? Number(rawStreet) : null;
+    return { label: addr, lng: parts[0], lat: parts[1], streetId };
+  });
+  const highlightedStreetIdRef = useRef<number | null>(null);
   const routeSelectModeRef = useRef(routeSelectMode);
   useEffect(() => {
     routeSelectModeRef.current = routeSelectMode;
@@ -651,6 +669,17 @@ export function MapPage() {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
       });
+      map.addSource("location-pin", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      });
+      map.addSource("timmins-streets", {
+        type: "vector",
+        tiles: [`${window.location.origin}/api/v1/tiles/streets/{z}/{x}/{y}.pbf`],
+        minzoom: 10,
+        maxzoom: 22,
+        promoteId: "id",
+      });
       map.addSource("assets", {
         type: "vector",
         tiles: [`${window.location.origin}/api/v1/tiles/assets/{z}/{x}/{y}.pbf`],
@@ -659,8 +688,7 @@ export function MapPage() {
         promoteId: "asset_uid",
       });
 
-      // Service area polygons render BEFORE asset/op layers so they
-      // sit underneath everything else and don't block clicks.
+      // Service area polygons render BEFORE streets and utility assets.
       map.addLayer({
         id: "op-areas-fill",
         type: "fill",
@@ -678,6 +706,117 @@ export function MapPage() {
           "line-color": ["coalesce", ["get", "color"], "#475569"],
           "line-width": 1.5,
           "line-dasharray": [3, 2],
+        },
+      });
+
+      // Dark-console street network (ORN MVT) beneath utility assets:
+      // quiet slate-800/slate-700 road hierarchy so water/sewer/storm assets
+      // and NFPA 291 ratings carry contrast; signal cyan (#67e8f9) highlight
+      // appears ONLY when feature-state `selected` is true.
+      map.addLayer({
+        id: "timmins-streets-casing",
+        type: "line",
+        source: "timmins-streets",
+        "source-layer": "streets",
+        minzoom: 11,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": "#020617",
+          "line-width": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            11,
+            2,
+            14,
+            [
+              "match",
+              ["get", "road_class"],
+              "Arterial",
+              5.5,
+              "Expressway / Highway",
+              6.5,
+              "Collector",
+              4.5,
+              3,
+            ],
+            17,
+            [
+              "match",
+              ["get", "road_class"],
+              "Arterial",
+              9,
+              "Expressway / Highway",
+              10,
+              "Collector",
+              7,
+              5,
+            ],
+          ],
+          "line-opacity": 0.6,
+        },
+      });
+      map.addLayer({
+        id: "timmins-streets-lines",
+        type: "line",
+        source: "timmins-streets",
+        "source-layer": "streets",
+        minzoom: 11,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": [
+            "case",
+            ["boolean", ["feature-state", "selected"], false],
+            TONE_HEX.signal,
+            [
+              "match",
+              ["get", "road_class"],
+              "Expressway / Highway",
+              "#475569",
+              "Arterial",
+              "#334155",
+              "Collector",
+              "#334155",
+              "#1e293b",
+            ],
+          ],
+          "line-width": [
+            "case",
+            ["boolean", ["feature-state", "selected"], false],
+            4.5,
+            [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              11,
+              1,
+              14,
+              [
+                "match",
+                ["get", "road_class"],
+                "Arterial",
+                3,
+                "Expressway / Highway",
+                3.5,
+                "Collector",
+                2.25,
+                1.4,
+              ],
+              17,
+              [
+                "match",
+                ["get", "road_class"],
+                "Arterial",
+                5.5,
+                "Expressway / Highway",
+                6,
+                "Collector",
+                4,
+                2.5,
+              ],
+            ],
+          ],
+          "line-opacity": ["case", ["boolean", ["feature-state", "selected"], false], 0.95, 0.85],
         },
       });
       for (const layer of layers) {
@@ -891,6 +1030,28 @@ export function MapPage() {
           "circle-stroke-color": "#fb7185",
         },
       });
+      map.addLayer({
+        id: "location-pin-halo",
+        type: "circle",
+        source: "location-pin",
+        paint: {
+          "circle-radius": 15,
+          "circle-color": "rgba(103, 232, 249, 0.22)",
+          "circle-stroke-width": 1.5,
+          "circle-stroke-color": TONE_HEX.signal,
+        },
+      });
+      map.addLayer({
+        id: "location-pin-core",
+        type: "circle",
+        source: "location-pin",
+        paint: {
+          "circle-radius": 5,
+          "circle-color": TONE_HEX.signal,
+          "circle-stroke-width": 2,
+          "circle-stroke-color": "#020617",
+        },
+      });
 
       // Apply the persisted toggle state to the freshly-added layers.
       for (const l of layers) {
@@ -1070,6 +1231,74 @@ export function MapPage() {
     };
   }, [isolationTrace, basemap, layersAddedTick]);
 
+  // Sync location pin GeoJSON + selected street feature-state highlight.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const apply = () => {
+      const src = map.getSource("location-pin") as maplibregl.GeoJSONSource | undefined;
+      if (src) {
+        src.setData(
+          locationPin
+            ? {
+                type: "FeatureCollection",
+                features: [
+                  {
+                    type: "Feature",
+                    geometry: {
+                      type: "Point",
+                      coordinates: [locationPin.lng, locationPin.lat],
+                    },
+                    properties: { label: locationPin.label },
+                  },
+                ],
+              }
+            : { type: "FeatureCollection", features: [] },
+        );
+      }
+      if (map.getSource("timmins-streets")) {
+        if (highlightedStreetIdRef.current !== null) {
+          try {
+            map.setFeatureState(
+              {
+                source: "timmins-streets",
+                sourceLayer: "streets",
+                id: highlightedStreetIdRef.current,
+              },
+              { selected: false },
+            );
+          } catch {
+            // Source tile may not be loaded yet.
+          }
+          highlightedStreetIdRef.current = null;
+        }
+        if (locationPin?.streetId != null) {
+          try {
+            map.setFeatureState(
+              {
+                source: "timmins-streets",
+                sourceLayer: "streets",
+                id: locationPin.streetId,
+              },
+              { selected: true },
+            );
+            highlightedStreetIdRef.current = locationPin.streetId;
+          } catch {
+            // Source tile may not be loaded yet.
+          }
+        }
+      }
+    };
+    if (map.isStyleLoaded() && map.getSource("location-pin")) {
+      apply();
+      return;
+    }
+    map.once("idle", apply);
+    return () => {
+      map.off("idle", apply);
+    };
+  }, [locationPin, basemap, layersAddedTick]);
+
   // Bind click + contextmenu handlers
   useEffect(() => {
     const map = mapRef.current;
@@ -1183,6 +1412,30 @@ export function MapPage() {
         });
       } else {
         setSelected(null);
+        // Reverse-geocode empty-canvas click against Timmins GIS so operators can
+        // drop a pin anywhere and read the snapped civic address / street.
+        const clickLng = e.lngLat.lng;
+        const clickLat = e.lngLat.lat;
+        void gisReverse(clickLat, clickLng)
+          .then((hit) => {
+            if (!hit) {
+              setLocationPin(null);
+              return;
+            }
+            const meta = [hit.community, hit.postal_code, `${Math.round(hit.dist_m)}m`]
+              .filter(Boolean)
+              .join(" · ");
+            setLocationPin({
+              label: hit.full_address,
+              subtitle: meta,
+              lng: clickLng,
+              lat: clickLat,
+              streetId: hit.kind === "street" ? hit.id : null,
+            });
+          })
+          .catch(() => {
+            // Non-blocking — ignore transient reverse-geocode misses.
+          });
       }
       setContextMenu(null);
     };
@@ -1274,7 +1527,29 @@ export function MapPage() {
   function flyToHit(hit: MapSearchHit) {
     const map = mapRef.current;
     if (!map) return;
-    map.flyTo({ center: [hit.lon, hit.lat], zoom: Math.max(map.getZoom(), 16) });
+    const targetZoom =
+      hit.kind === "address"
+        ? Math.max(map.getZoom(), 17)
+        : hit.kind === "street"
+          ? Math.max(map.getZoom(), 15)
+          : Math.max(map.getZoom(), 16);
+    if (prefersReducedMotion()) {
+      map.jumpTo({ center: [hit.lon, hit.lat], zoom: targetZoom });
+    } else {
+      map.flyTo({ center: [hit.lon, hit.lat], zoom: targetZoom });
+    }
+    if (hit.kind === "address" || hit.kind === "street") {
+      setSelected(null);
+      setLocationPin({
+        label: hit.uid,
+        subtitle: hit.label,
+        lng: hit.lon,
+        lat: hit.lat,
+        streetId: hit.street_id ?? null,
+      });
+      return;
+    }
+    setLocationPin(null);
     if (hit.kind === "asset") {
       setSelected({
         kind: "asset",
@@ -1597,6 +1872,24 @@ export function MapPage() {
                 Done
               </Button>
             </div>
+          </div>
+        )}
+        {locationPin && !isolationTrace && !routeSelectMode && (
+          <div
+            role="status"
+            aria-label="Selected address readout"
+            className="absolute bottom-4 left-1/2 z-20 flex w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 items-center justify-between gap-3 rounded-md border border-signal/40 bg-slate-950/95 px-3 py-2 text-xs text-slate-100 backdrop-blur"
+          >
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-medium text-slate-100">{locationPin.label}</p>
+              <p className="truncate font-mono text-[11px] uppercase tracking-wider text-slate-400">
+                {locationPin.subtitle ||
+                  `${locationPin.lat.toFixed(5)}, ${locationPin.lng.toFixed(5)}`}
+              </p>
+            </div>
+            <Button size="sm" variant="ghost" onClick={() => setLocationPin(null)}>
+              Clear
+            </Button>
           </div>
         )}
         {isolationTrace && !routeSelectMode && (

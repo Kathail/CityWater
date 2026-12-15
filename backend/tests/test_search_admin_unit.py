@@ -78,4 +78,5 @@ def test_crew_and_template_schemas_validate():
         "work_orders": [],
         "service_requests": [],
         "inspections": [],
+        "locations": [],
     }

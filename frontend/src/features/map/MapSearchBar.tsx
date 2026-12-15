@@ -1,20 +1,22 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { gisAutocomplete } from "../../lib/gisApi";
 import { listAssets, type AssetOut } from "../assets/api";
 import { useMapOverlays } from "./hooks";
 
 /**
  * Top-of-map search bar.
  *
- * Queries assets / WOs / SRs in parallel and shows up to 8 hits ranked
- * by exact-match → prefix → substring. Selecting a hit fires `onPick`,
- * which the map page wires to a `flyTo` + side-panel open.
+ * Queries civic addresses / streets (Timmins GIS), assets, WOs, and SRs
+ * in parallel and shows ranked hits. Selecting a hit fires `onPick`,
+ * which the map page wires to `flyTo` / `jumpTo` (respecting
+ * `prefers-reduced-motion`) + street highlight or side-panel open.
  *
  * Keyboard: ↑/↓ to navigate, Enter to pick the highlighted hit, Esc to
  * close. Debounced 250ms.
  */
 
 export interface MapSearchHit {
-  kind: "asset" | "work_order" | "service_request";
+  kind: "asset" | "work_order" | "service_request" | "address" | "street";
   uid: string;
   label: string;
   lon: number;
@@ -23,6 +25,9 @@ export interface MapSearchHit {
   domain: string | null;
   status: string | null;
   priority: string | null;
+  street_id?: number | null;
+  community?: string | null;
+  postal_code?: string | null;
 }
 
 type AssetItem = AssetOut & { address_cached?: string | null };
@@ -65,15 +70,35 @@ export function MapSearchBar({
     const timer = window.setTimeout(async () => {
       const wos = searchOverlay(overlays.data?.open_wos.features ?? [], trimmed, "wo");
       const srs = searchOverlay(overlays.data?.active_srs.features ?? [], trimmed, "sr");
-      let assets: MapSearchHit[] = [];
-      try {
-        const d = await listAssets({ q: trimmed, page_size: 8 });
-        assets = d.items.map((a) => assetToHit(a)).filter((h): h is MapSearchHit => h !== null);
-      } catch {
-        // Network error — keep WO/SR hits, swallow the assets miss.
-      }
+      const [assetsResult, gisResult] = await Promise.allSettled([
+        listAssets({ q: trimmed, page_size: 6 }),
+        gisAutocomplete(trimmed, 6),
+      ]);
+      const assets: MapSearchHit[] =
+        assetsResult.status === "fulfilled"
+          ? assetsResult.value.items
+              .map((a) => assetToHit(a))
+              .filter((h): h is MapSearchHit => h !== null)
+          : [];
+      const locations: MapSearchHit[] =
+        gisResult.status === "fulfilled"
+          ? gisResult.value.map((g) => ({
+              kind: g.kind,
+              uid: g.label,
+              label: [g.community, g.postal_code].filter(Boolean).join(" · ") || "Timmins GIS",
+              lon: g.lng,
+              lat: g.lat,
+              class_code: g.kind === "address" ? "ADDR" : "STREET",
+              domain: null,
+              status: null,
+              priority: null,
+              street_id: g.kind === "street" ? g.id : null,
+              community: g.community,
+              postal_code: g.postal_code,
+            }))
+          : [];
       if (cancelled) return;
-      const merged = [...wos, ...srs, ...assets].slice(0, 10);
+      const merged = [...locations, ...wos, ...srs, ...assets].slice(0, 12);
       setHits(merged);
       setActive(0);
       setOpen(merged.length > 0);
@@ -129,7 +154,7 @@ export function MapSearchBar({
             if (blurTimerRef.current !== null) window.clearTimeout(blurTimerRef.current);
             blurTimerRef.current = window.setTimeout(() => setOpen(false), 150);
           }}
-          placeholder="Search assets, work orders, service requests…"
+          placeholder="Search addresses, streets, assets, WOs, SRs…"
           className="w-full rounded border border-slate-800 bg-slate-950/90 px-3 py-2 text-sm text-slate-100 backdrop-blur placeholder:text-slate-400 focus-visible:border-signal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/40"
         />
         {isExpanded && (
@@ -176,11 +201,15 @@ function KindBadge({ kind }: { kind: MapSearchHit["kind"] }) {
     asset: "bg-slate-700 text-slate-300",
     work_order: "bg-signal/30 text-cyan-100",
     service_request: "bg-amber-500/30 text-amber-200",
+    address: "bg-signal/20 text-signal",
+    street: "bg-slate-800 text-slate-200",
   };
   const labels: Record<MapSearchHit["kind"], string> = {
     asset: "AS",
     work_order: "WO",
     service_request: "SR",
+    address: "AD",
+    street: "ST",
   };
   return (
     <span className={`mr-1.5 inline-block rounded px-1 text-[9px] font-medium ${palette[kind]}`}>

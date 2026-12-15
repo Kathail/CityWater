@@ -19,14 +19,16 @@ from app.schemas.search import (
     GlobalSearchResponse,
     SearchAssetHit,
     SearchInspectionHit,
+    SearchLocationHit,
     SearchServiceRequestHit,
     SearchWorkOrderHit,
 )
+from app.services.gis import autocomplete_gis
 from app.services.permissions import user_roles
 
 search_bp = Blueprint("search", __name__, url_prefix="/api/v1/search")
 
-VALID_TYPES: frozenset[str] = frozenset({"assets", "work_orders", "service_requests", "inspections"})
+VALID_TYPES: frozenset[str] = frozenset({"assets", "work_orders", "service_requests", "inspections", "locations"})
 MAX_QUERY_LEN = 120
 DEFAULT_LIMIT = 8
 MAX_LIMIT = 20
@@ -196,11 +198,21 @@ def global_search():
             for ins in inspections
         ]
 
+    location_hits: list[SearchLocationHit] = []
+    if "locations" in wanted_types and len(raw_q) >= 2:
+        gis_hits = autocomplete_gis(
+            tenant_id=current_user.tenant_id,
+            query=raw_q,
+            limit=min(5, limit),
+        )
+        location_hits = [SearchLocationHit(**item) for item in gis_hits]
+
     payload = GlobalSearchResponse(
         query=raw_q,
         assets=asset_hits,
         work_orders=wo_hits,
         service_requests=sr_hits,
         inspections=ins_hits,
+        locations=location_hits,
     )
     return jsonify(payload.model_dump(mode="json"))

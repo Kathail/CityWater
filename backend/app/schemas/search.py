@@ -5,7 +5,17 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-SearchEntityGroup = Literal["assets", "work_orders", "service_requests", "inspections"]
+SearchEntityGroup = Literal["assets", "work_orders", "service_requests", "inspections", "locations"]
+
+
+class SearchLocationHit(BaseModel):
+    id: int
+    kind: Literal["address", "street"]
+    label: str
+    community: str | None = None
+    postal_code: str | None = None
+    lat: float
+    lng: float
 
 
 class SearchAssetHit(BaseModel):
@@ -50,3 +60,4 @@ class GlobalSearchResponse(BaseModel):
     work_orders: list[SearchWorkOrderHit] = Field(default_factory=list)
     service_requests: list[SearchServiceRequestHit] = Field(default_factory=list)
     inspections: list[SearchInspectionHit] = Field(default_factory=list)
+    locations: list[SearchLocationHit] = Field(default_factory=list)

@@ -7,7 +7,7 @@ import { type PillTone, StatusPill } from "./StatusPill";
 
 interface CommandItem {
   id: string;
-  group: "Pages" | "Assets" | "Work orders" | "Service requests" | "Inspections";
+  group: "Pages" | "Locations" | "Assets" | "Work orders" | "Service requests" | "Inspections";
   code: string;
   label: string;
   subtitle?: string | null;
@@ -213,6 +213,23 @@ export function CommandPalette({
     const data = searchQuery.data;
     const result: CommandItem[] = [];
 
+    for (const loc of data.locations ?? []) {
+      const meta = [loc.community, loc.postal_code].filter(Boolean).join(" · ");
+      const params = new URLSearchParams({
+        ll: `${loc.lng.toFixed(6)},${loc.lat.toFixed(6)}`,
+        z: loc.kind === "address" ? "17" : "15",
+        addr: loc.label,
+      });
+      if (loc.kind === "street") params.set("street_id", String(loc.id));
+      result.push({
+        id: `loc-${loc.kind}-${loc.id}`,
+        group: "Locations",
+        code: loc.kind === "address" ? "ADDR" : "STR",
+        label: loc.label,
+        subtitle: meta || "Timmins GIS",
+        to: `${base}/map?${params.toString()}`,
+      });
+    }
     for (const a of data.assets) {
       result.push({
         id: `asset-${a.asset_uid}`,
