@@ -74,8 +74,8 @@ Linear chain `0001_postgis_extension` → `0044_incident_reports`:
 - `0038_asset_link` — `asset_link` network connectivity table
 - `0039_gis_streets_and_addresses` — `gis_streets`, `gis_addresses`, `pg_trgm`/`unaccent`, `streets_mvt`
 - `0040_gis_laterals_and_tie_notes` — `gis_service_laterals`, `asset.tie_notes`, `services_mvt`
-- `0041_contractors_and_wo_contracting` — `contractor` directory + `work_order` contracting/cost/sign-off columns
-- `0042_shift_profiles_and_material_presets` — `user.shift_profile` JSONB + `material_presets` truck-stock catalog
+- `0041_contractors_wo` — `contractor` directory + `work_order` contracting/cost/sign-off columns
+- `0042_shift_profiles_presets` — `user.shift_profile` JSONB + `material_presets` truck-stock catalog
 - `0043_water_quality_readings` — `asset.status = 'out_of_service'` + `water_quality_reading` table
 - `0044_incident_reports` — `incident_report` table with immutable finalized `report_snapshot` JSONB
 
