@@ -4,7 +4,7 @@ import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { Modal } from "../../components/Modal";
 import { translateApiError } from "../../lib/translateApiError";
-import { importAssets, type ImportResult } from "./api";
+import { importAssets, type AssetClassOut, type ImportResult } from "./api";
 
 interface Props {
   onClose: () => void;
@@ -12,16 +12,27 @@ interface Props {
 
 export function ImportDialog({ onClose }: Props) {
   const queryClient = useQueryClient();
+  const cachedClasses = queryClient.getQueryData<AssetClassOut[]>(["asset-classes"]) ?? [];
   const [file, setFile] = useState<File | null>(null);
   const [onConflict, setOnConflict] = useState<"skip" | "update">("skip");
+  const [defaultClassCode, setDefaultClassCode] = useState("");
+  const [gpkgLayer, setGpkgLayer] = useState("");
   const [dryRun, setDryRun] = useState(false);
   const [lastWasDryRun, setLastWasDryRun] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const isGpkg = !!file && file.name.toLowerCase().endsWith(".gpkg");
+
   const upload = useMutation<ImportResult, Error, boolean>({
     mutationFn: (isDryRun) => {
       if (!file) throw new Error("Pick a file first");
-      return importAssets({ file, on_conflict: onConflict, dry_run: isDryRun });
+      return importAssets({
+        file,
+        on_conflict: onConflict,
+        dry_run: isDryRun,
+        default_class_code: defaultClassCode.trim() || undefined,
+        layer: isGpkg && gpkgLayer.trim() ? gpkgLayer.trim() : undefined,
+      });
     },
     onSuccess: (_data, isDryRun) => {
       setLastWasDryRun(isDryRun);
@@ -45,18 +56,58 @@ export function ImportDialog({ onClose }: Props) {
     <Modal open onClose={onClose} title="Import assets" dismissible={!upload.isPending}>
       <form onSubmit={onSubmit} className="space-y-3">
         <p className="text-xs text-slate-400">
-          CSV (Point-only) or GeoJSON FeatureCollection. Max 10 MB.
+          CSV (Point-only), GeoJSON, zipped ESRI Shapefile (.zip), or GeoPackage (.gpkg) in WGS84
+          (EPSG:4326). Max 10 MB.
         </p>
 
         <label className="block">
           <span className="text-xs text-slate-300">File</span>
           <input
             type="file"
-            accept=".csv,.json,.geojson,application/geo+json,text/csv"
+            accept=".csv,.json,.geojson,.zip,.gpkg,application/geo+json,text/csv,application/zip,application/geopackage+sqlite3"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             className="mt-1 block w-full text-sm"
           />
         </label>
+
+        <label className="block">
+          <span className="text-xs text-slate-300">
+            Default asset class (optional — for GIS layers without a{" "}
+            <code className="font-mono">class_code</code> column)
+          </span>
+          <input
+            type="text"
+            list="import-asset-class-list"
+            value={defaultClassCode}
+            onChange={(e) => setDefaultClassCode(e.target.value)}
+            placeholder="e.g. WAT_HYD"
+            className="mt-1 block w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-sm font-mono text-slate-100"
+          />
+          {cachedClasses.length > 0 && (
+            <datalist id="import-asset-class-list">
+              {cachedClasses.map((ac) => (
+                <option key={ac.code} value={ac.code}>
+                  {ac.name} ({ac.geometry_type})
+                </option>
+              ))}
+            </datalist>
+          )}
+        </label>
+
+        {isGpkg && (
+          <label className="block">
+            <span className="text-xs text-slate-300">
+              GeoPackage layer name (optional — defaults to first feature layer)
+            </span>
+            <input
+              type="text"
+              value={gpkgLayer}
+              onChange={(e) => setGpkgLayer(e.target.value)}
+              placeholder="e.g. hydrants"
+              className="mt-1 block w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-sm font-mono text-slate-100"
+            />
+          </label>
+        )}
 
         <div className="flex flex-col gap-3 sm:flex-row sm:gap-4">
           <label className="block flex-1">

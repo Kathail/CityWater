@@ -83,6 +83,7 @@ export interface AssetClassRead {
   icon: string | null;
   color: string | null;
   is_active: boolean;
+  is_customized?: boolean;
 }
 
 export interface TenantRead {
@@ -229,15 +230,21 @@ export function updateAssetClass(
   patch: Partial<{
     name: string;
     attribute_schema: Record<string, unknown>;
-    default_criticality: number;
-    icon: string;
-    color: string;
+    default_criticality: number | null;
+    icon: string | null;
+    color: string | null;
     is_active: boolean;
   }>,
 ): Promise<AssetClassRead> {
   return apiJson<AssetClassRead>(`/api/v1/asset-classes/${encodeURIComponent(code)}`, {
     method: "PATCH",
     body: JSON.stringify(patch),
+  });
+}
+
+export function resetAssetClassOverride(code: string): Promise<AssetClassRead> {
+  return apiJson<AssetClassRead>(`/api/v1/asset-classes/${encodeURIComponent(code)}/override`, {
+    method: "DELETE",
   });
 }
 

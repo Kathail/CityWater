@@ -27,6 +27,7 @@ class AssetClassRead(BaseModel):
     icon: str | None = None
     color: str | None = None
     is_active: bool
+    is_customized: bool = False
 
 
 class AssetCreate(BaseModel):

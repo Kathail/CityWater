@@ -122,8 +122,75 @@ export function listTaskDefinitions(
   return apiJson<TaskListResponse>(`/api/v1/task-definitions${qs ? `?${qs}` : ""}`);
 }
 
-export function getTaskDefinition(code: string): Promise<TaskDefinitionRead> {
-  return apiJson<TaskDefinitionRead>(`/api/v1/task-definitions/${encodeURIComponent(code)}`);
+export function getTaskDefinition(code: string, version?: number): Promise<TaskDefinitionRead> {
+  const qs = version != null ? `?version=${encodeURIComponent(String(version))}` : "";
+  return apiJson<TaskDefinitionRead>(`/api/v1/task-definitions/${encodeURIComponent(code)}${qs}`);
+}
+
+export interface TaskDefinitionCreateInput {
+  code: string;
+  title: string;
+  summary?: string | null;
+  produces: Produces;
+  default_category?: string | null;
+  default_priority?: string | null;
+  default_domain?: "water" | "sewer" | "storm" | "any" | null;
+  applies_to_classes?: string[];
+  form?: FormField[];
+  canned_comments?: string[];
+  smart_comments?: SmartComment[];
+  procedure?: Procedure;
+}
+
+export interface TaskDefinitionUpdateInput {
+  title?: string;
+  summary?: string | null;
+  default_category?: string | null;
+  default_priority?: string | null;
+  default_domain?: "water" | "sewer" | "storm" | "any" | null;
+  applies_to_classes?: string[];
+  form?: FormField[];
+  canned_comments?: string[];
+  smart_comments?: SmartComment[];
+  procedure?: Procedure;
+}
+
+export function createTaskDefinition(
+  input: TaskDefinitionCreateInput,
+): Promise<TaskDefinitionRead> {
+  return apiJson<TaskDefinitionRead>("/api/v1/task-definitions", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateTaskDefinition(
+  id: number,
+  input: TaskDefinitionUpdateInput,
+): Promise<TaskDefinitionRead> {
+  return apiJson<TaskDefinitionRead>(`/api/v1/task-definitions/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function forkTaskDefinition(code: string): Promise<TaskDefinitionRead> {
+  return apiJson<TaskDefinitionRead>(
+    `/api/v1/task-definitions/${encodeURIComponent(code)}/new-version`,
+    { method: "POST" },
+  );
+}
+
+export function activateTaskDefinition(id: number): Promise<TaskDefinitionRead> {
+  return apiJson<TaskDefinitionRead>(`/api/v1/task-definitions/${id}/activate`, {
+    method: "POST",
+  });
+}
+
+export function deleteTaskDefinition(id: number): Promise<void> {
+  return apiJson<void>(`/api/v1/task-definitions/${id}`, {
+    method: "DELETE",
+  });
 }
 
 export function validateTaskData(

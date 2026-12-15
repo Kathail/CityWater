@@ -6,7 +6,8 @@ from sqlalchemy import bindparam, func, select
 
 from app.errors import ValidationError
 from app.extensions import db
-from app.models import AssetClass
+from app.models import AssetClass, Tenant
+from app.services.asset_classes import get_tenant_overrides, merge_asset_class
 
 tiles_bp = Blueprint("tiles", __name__, url_prefix="/api/v1")
 
@@ -25,23 +26,25 @@ def list_tile_layers():
         # justified: AssetClass is a globally shared reference taxonomy with no tenant_id
         select(AssetClass).order_by(AssetClass.domain, AssetClass.code).execution_options(skip_tenant_filter=True)
     ).all()
-    return jsonify(
-        [
+    overrides = get_tenant_overrides(db.session.get(Tenant, current_user.tenant_id))
+    layers = []
+    for c in classes:
+        eff = merge_asset_class(c, overrides.get(c.code))
+        layers.append(
             {
                 "id": _layer_id(c.code),
                 "class_code": c.code,
                 "domain": c.domain,
-                "name": c.name,
+                "name": eff["name"],
                 "geometry_type": c.geometry_type,
-                "color": c.color,
-                "icon": c.icon,
+                "color": eff["color"],
+                "icon": eff["icon"],
                 "source": "assets",
                 "source_layer": "assets",
                 "filter": ["==", ["get", "class_code"], c.code],
             }
-            for c in classes
-        ]
-    )
+        )
+    return jsonify(layers)
 
 
 @tiles_bp.get("/tiles/assets/<int:z>/<int:x>/<int:y>.pbf")

@@ -17,6 +17,7 @@ from app.services.asset_attrs import validate_attrs_against_class
 from app.services.asset_uid import next_asset_uid
 from app.services.audit import emit_event
 from app.services.geometry import geojson_to_wkb
+from app.services.gis_readers import read_geopackage, read_shapefile_zip
 
 logger = logging.getLogger(__name__)
 
@@ -180,7 +181,13 @@ def _append_error(errors: list[dict[str, Any]], entry: dict[str, Any]) -> None:
         errors.append(entry)
 
 
-def import_csv(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_run: bool = False) -> dict:
+def import_csv(
+    stream: BinaryIO,
+    *,
+    on_conflict: OnConflict = "skip",
+    dry_run: bool = False,
+    default_class_code: str | None = None,
+) -> dict:
     """Import CSV. Point classes only — Lines/Polygons rejected per row."""
     text = io.TextIOWrapper(stream, encoding="utf-8-sig", newline="")
     reader = csv.DictReader(text)
@@ -203,7 +210,7 @@ def import_csv(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_run: b
             )
         row = {(k or "").lower().strip(): (v if v is not None else "") for k, v in raw.items() if k}
 
-        class_code = (row.get("class_code") or "").strip()
+        class_code = (row.get("class_code") or default_class_code or "").strip()
         asset_uid = (row.get("asset_uid") or "").strip() or None
 
         # CSV is point-only; check class first so users learn quickly
@@ -322,21 +329,17 @@ def import_csv(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_run: b
     return {"summary": summary, "errors": errors}
 
 
-def import_geojson(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_run: bool = False) -> dict:
-    try:
-        data = json.load(stream)
-    except json.JSONDecodeError as e:
-        raise ValidationError(f"invalid JSON: {e.msg}", code="bad_json") from e
-
-    if not isinstance(data, dict) or data.get("type") != "FeatureCollection":
-        raise ValidationError("expected GeoJSON FeatureCollection", code="bad_format")
-
-    features = data.get("features") or []
-    if not isinstance(features, list):
-        raise ValidationError("'features' must be an array", code="bad_format")
+def _import_feature_list(
+    features: list[Any],
+    *,
+    format_label: str,
+    on_conflict: OnConflict = "skip",
+    dry_run: bool = False,
+    default_class_code: str | None = None,
+) -> dict:
     if len(features) > MAX_IMPORT_ROWS:
         raise ValidationError(
-            f"GeoJSON import exceeds maximum of {MAX_IMPORT_ROWS} features",
+            f"{format_label.upper()} import exceeds maximum of {MAX_IMPORT_ROWS} features",
             code="too_many_rows",
         )
 
@@ -375,7 +378,8 @@ def import_geojson(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_ru
             summary["failed"] += 1
             continue
 
-        class_code = props.get("class_code") or ""
+        raw_class = props.get("class_code")
+        class_code = (raw_class.strip() if isinstance(raw_class, str) else "") or (default_class_code or "").strip()
         asset_uid = props.get("asset_uid")
         if asset_uid is not None and not isinstance(asset_uid, str):
             asset_uid = str(asset_uid)
@@ -385,7 +389,7 @@ def import_geojson(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_ru
         savepoint = db.session.begin_nested()
         try:
             outcome, err = _process(
-                class_code=class_code if isinstance(class_code, str) else "",
+                class_code=class_code,
                 geom_dict=geom,
                 asset_uid=asset_uid,
                 props=props,
@@ -403,7 +407,7 @@ def import_geojson(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_ru
             continue
         except Exception:
             savepoint.rollback()
-            logger.exception("GeoJSON asset import feature %s failed unexpectedly", row_num)
+            logger.exception("%s asset import feature %s failed unexpectedly", format_label, row_num)
             _append_error(
                 errors,
                 {"row": row_num, "code": "row_error", "message": "Row failed to import"},
@@ -419,5 +423,70 @@ def import_geojson(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_ru
         if processed % FLUSH_BATCH == 0:
             db.session.flush()
 
-    _finalize(summary, dry_run, "geojson")
+    _finalize(summary, dry_run, format_label)
     return {"summary": summary, "errors": errors}
+
+
+def import_geojson(
+    stream: BinaryIO,
+    *,
+    on_conflict: OnConflict = "skip",
+    dry_run: bool = False,
+    default_class_code: str | None = None,
+) -> dict:
+    try:
+        data = json.load(stream)
+    except json.JSONDecodeError as e:
+        raise ValidationError(f"invalid JSON: {e.msg}", code="bad_json") from e
+
+    if not isinstance(data, dict) or data.get("type") != "FeatureCollection":
+        raise ValidationError("expected GeoJSON FeatureCollection", code="bad_format")
+
+    features = data.get("features") or []
+    if not isinstance(features, list):
+        raise ValidationError("'features' must be an array", code="bad_format")
+
+    return _import_feature_list(
+        features,
+        format_label="geojson",
+        on_conflict=on_conflict,
+        dry_run=dry_run,
+        default_class_code=default_class_code,
+    )
+
+
+def import_shapefile(
+    stream: BinaryIO,
+    *,
+    on_conflict: OnConflict = "skip",
+    dry_run: bool = False,
+    default_class_code: str | None = None,
+) -> dict:
+    """Import a zipped ESRI Shapefile (.zip containing .shp + .dbf in WGS84)."""
+    features = read_shapefile_zip(stream, max_features=MAX_IMPORT_ROWS)
+    return _import_feature_list(
+        features,
+        format_label="shapefile",
+        on_conflict=on_conflict,
+        dry_run=dry_run,
+        default_class_code=default_class_code,
+    )
+
+
+def import_geopackage(
+    stream: BinaryIO,
+    *,
+    on_conflict: OnConflict = "skip",
+    dry_run: bool = False,
+    default_class_code: str | None = None,
+    layer: str | None = None,
+) -> dict:
+    """Import an OGC GeoPackage (.gpkg) feature layer in WGS84."""
+    features = read_geopackage(stream, layer=layer, max_features=MAX_IMPORT_ROWS)
+    return _import_feature_list(
+        features,
+        format_label="geopackage",
+        on_conflict=on_conflict,
+        dry_run=dry_run,
+        default_class_code=default_class_code,
+    )

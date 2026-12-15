@@ -16,7 +16,7 @@ from app.models import Asset, AssetClass, AuditLog, User
 from app.schemas.asset import AssetCreate, AssetUpdate
 from app.services.asset_attrs import validate_attrs_against_class
 from app.services.asset_export import stream_csv, stream_geojson
-from app.services.asset_import import import_csv, import_geojson
+from app.services.asset_import import import_csv, import_geojson, import_geopackage, import_shapefile
 from app.services.asset_uid import next_asset_uid
 from app.services.geometry import geojson_to_wkb, wkb_to_geojson
 from app.services.permissions import require_roles
@@ -408,14 +408,44 @@ def import_assets():
     if on_conflict not in ("skip", "update"):
         raise ValidationError("on_conflict must be 'skip' or 'update'", code="bad_on_conflict")
     dry_run = request.form.get("dry_run", "").lower() == "true"
+    default_class_code = (request.form.get("default_class_code") or "").strip() or None
+    layer = (request.form.get("layer") or "").strip() or None
 
     filename = (file.filename or "").lower()
     if filename.endswith(".csv"):
-        result = import_csv(file.stream, on_conflict=on_conflict, dry_run=dry_run)
+        result = import_csv(
+            file.stream,
+            on_conflict=on_conflict,
+            dry_run=dry_run,
+            default_class_code=default_class_code,
+        )
     elif filename.endswith(".geojson") or filename.endswith(".json"):
-        result = import_geojson(file.stream, on_conflict=on_conflict, dry_run=dry_run)
+        result = import_geojson(
+            file.stream,
+            on_conflict=on_conflict,
+            dry_run=dry_run,
+            default_class_code=default_class_code,
+        )
+    elif filename.endswith(".zip"):
+        result = import_shapefile(
+            file.stream,
+            on_conflict=on_conflict,
+            dry_run=dry_run,
+            default_class_code=default_class_code,
+        )
+    elif filename.endswith(".gpkg"):
+        result = import_geopackage(
+            file.stream,
+            on_conflict=on_conflict,
+            dry_run=dry_run,
+            default_class_code=default_class_code,
+            layer=layer,
+        )
     else:
-        raise ValidationError("file must be .csv, .geojson, or .json", code="unsupported_format")
+        raise ValidationError(
+            "file must be .csv, .geojson, .json, .zip (Shapefile), or .gpkg (GeoPackage)",
+            code="unsupported_format",
+        )
     return jsonify(result)
 
 

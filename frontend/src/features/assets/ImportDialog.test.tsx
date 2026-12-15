@@ -82,4 +82,33 @@ describe("ImportDialog", () => {
     expect(screen.getByText(/unknown_class/)).toBeInTheDocument();
     expect(screen.getByText(/row 2/)).toBeInTheDocument();
   });
+
+  it("accepts GeoPackage files with default_class_code and layer name", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          summary: { created: 3, updated: 0, skipped: 0, failed: 0 },
+          errors: [],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderDialog();
+    const gpkg = new File([new Uint8Array([1, 2, 3])], "mains.gpkg", {
+      type: "application/geopackage+sqlite3",
+    });
+    await userEvent.upload(screen.getByLabelText(/^File$/i), gpkg);
+    await userEvent.type(screen.getByLabelText(/Default asset class/i), "WAT_MAIN");
+    await userEvent.type(screen.getByLabelText(/GeoPackage layer name/i), "water_mains");
+    await userEvent.click(screen.getByRole("button", { name: /^import$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Created: 3/)).toBeInTheDocument();
+    });
+    const fd = fetchMock.mock.calls[0][1].body as FormData;
+    expect(fd.get("default_class_code")).toBe("WAT_MAIN");
+    expect(fd.get("layer")).toBe("water_mains");
+  });
 });

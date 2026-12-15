@@ -43,7 +43,13 @@ def update_tenant():
     if data.name is not None:
         tenant.name = data.name
     if data.settings is not None:
-        tenant.settings = data.settings
+        # Preserve managed per-tenant AssetClass overrides (edited via /api/v1/asset-classes)
+        # so general tenant settings updates never clobber or bypass schema validation on them.
+        existing_overrides = (tenant.settings or {}).get("asset_class_overrides")
+        merged_settings = {k: v for k, v in data.settings.items() if k != "asset_class_overrides"}
+        if existing_overrides is not None:
+            merged_settings["asset_class_overrides"] = existing_overrides
+        tenant.settings = merged_settings
 
     db.session.commit()
     return jsonify(_tenant_payload(tenant))

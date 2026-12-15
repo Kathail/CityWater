@@ -172,6 +172,8 @@ export interface ImportInput {
   file: File;
   on_conflict?: "skip" | "update";
   dry_run?: boolean;
+  default_class_code?: string;
+  layer?: string;
 }
 
 export function importAssets(input: ImportInput): Promise<ImportResult> {
@@ -179,6 +181,8 @@ export function importAssets(input: ImportInput): Promise<ImportResult> {
   fd.append("file", input.file);
   if (input.on_conflict) fd.append("on_conflict", input.on_conflict);
   if (input.dry_run) fd.append("dry_run", "true");
+  if (input.default_class_code) fd.append("default_class_code", input.default_class_code);
+  if (input.layer) fd.append("layer", input.layer);
   return apiJson<ImportResult>("/api/v1/assets/import", {
     method: "POST",
     body: fd,
