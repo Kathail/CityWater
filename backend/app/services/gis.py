@@ -73,10 +73,18 @@ def _get_redis_client() -> Any | None:
 
 def purge_tenant_gis_cache(tenant_id: int) -> int:
     """Delete all `cw:gis:{tenant_id}:*` keys in Redis via non-blocking SCAN."""
+    return _purge_redis_pattern(f"cw:gis:{tenant_id}:*", tenant_id=tenant_id)
+
+
+def purge_tenant_services_tile_cache(tenant_id: int) -> int:
+    """Delete `cw:gis:{tenant_id}:svc:*` tile cache keys after lateral edits."""
+    return _purge_redis_pattern(f"cw:gis:{tenant_id}:svc:*", tenant_id=tenant_id)
+
+
+def _purge_redis_pattern(pattern: str, *, tenant_id: int) -> int:
     client = _get_redis_client()
     if client is None:
         return 0
-    pattern = f"cw:gis:{tenant_id}:*"
     deleted = 0
     try:
         batch: list[bytes] = []
@@ -88,7 +96,7 @@ def purge_tenant_gis_cache(tenant_id: int) -> int:
         if batch:
             deleted += int(client.delete(*batch))
     except Exception:
-        logger.warning("Failed to purge Redis GIS cache for tenant %s", tenant_id, exc_info=True)
+        logger.warning("Failed to purge Redis GIS cache (%s) for tenant %s", pattern, tenant_id, exc_info=True)
     return deleted
 
 
@@ -456,5 +464,37 @@ def get_streets_tile_pbf(*, tenant_id: int, z: int, x: int, y: int) -> bytes:
             client.setex(cache_key, MVT_TTL_SECONDS, body)
         except Exception:
             logger.debug("Redis MVT write error for %s", cache_key, exc_info=True)
+
+    return body
+
+
+def get_services_tile_pbf(*, tenant_id: int, z: int, x: int, y: int) -> bytes:
+    """Return cached or freshly generated MVT for tenant service laterals, shutoffs & addresses."""
+    cache_key = f"cw:gis:{tenant_id}:svc:{z}:{x}:{y}"
+    client = _get_redis_client()
+    if client is not None:
+        try:
+            cached = client.get(cache_key)
+            if cached is not None:
+                return bytes(cached)
+        except Exception:
+            logger.debug("Redis services MVT read error for %s", cache_key, exc_info=True)
+
+    stmt = select(
+        func.services_mvt(
+            bindparam("tenant_id", tenant_id),
+            bindparam("z", z),
+            bindparam("x", x),
+            bindparam("y", y),
+        )
+    )
+    row = db.session.execute(stmt).scalar_one()
+    body = bytes(row) if row is not None else b""
+
+    if client is not None:
+        try:
+            client.setex(cache_key, MVT_TTL_SECONDS, body)
+        except Exception:
+            logger.debug("Redis services MVT write error for %s", cache_key, exc_info=True)
 
     return body

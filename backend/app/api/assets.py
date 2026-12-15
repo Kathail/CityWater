@@ -45,6 +45,7 @@ def _payload(asset: Asset) -> dict[str, Any]:
         "status": asset.status,
         "attrs": asset.attrs,
         "notes": asset.notes,
+        "tie_notes": asset.tie_notes,
         "created_at": asset.created_at.isoformat(),
         "updated_at": asset.updated_at.isoformat(),
     }
@@ -170,6 +171,7 @@ def create_asset():
             status=data.status,
             attrs=data.attrs,
             notes=data.notes,
+            tie_notes=data.tie_notes,
         )
         db.session.add(asset)
         try:

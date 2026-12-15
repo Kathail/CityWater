@@ -28,6 +28,7 @@ import { TONE_HEX } from "../../lib/theme";
 import { DEFAULT_BASEMAP, HAS_SATELLITE_BASEMAP } from "./basemap";
 import {
   buildAssetLayerSpecs,
+  buildTimminsServiceLayerSpecs,
   detectActivePreset,
   getPresetConfig,
   isolationBounds,
@@ -35,6 +36,7 @@ import {
   MAP_PRESETS,
   type MapPresetId,
   polygonOutlineLayerId,
+  TIMMINS_SERVICES_LAYER_IDS,
 } from "./mapStyles";
 
 const SATELLITE_TILE_URL = (import.meta as { env: { VITE_SATELLITE_TILE_URL?: string } }).env
@@ -249,6 +251,12 @@ export function MapPage() {
     undefined,
     slug,
   );
+  const [showServices, setShowServices] = usePersistedState(
+    "map.showServices",
+    true,
+    undefined,
+    slug,
+  );
   const [areaKindsVisible, setAreaKindsVisible] = usePersistedState<Set<string>>(
     "map.areaKinds",
     new Set(),
@@ -309,6 +317,7 @@ export function MapPage() {
   const showWosRef = useRef(showWos);
   const showSrsRef = useRef(showSrs);
   const showHydrantFlowRef = useRef(showHydrantFlow);
+  const showServicesRef = useRef(showServices);
   const visibleClassesRef = useRef(visibleClasses);
   const areaKindsVisibleRef = useRef(areaKindsVisible);
   useEffect(() => {
@@ -320,6 +329,9 @@ export function MapPage() {
   useEffect(() => {
     showHydrantFlowRef.current = showHydrantFlow;
   }, [showHydrantFlow]);
+  useEffect(() => {
+    showServicesRef.current = showServices;
+  }, [showServices]);
   useEffect(() => {
     visibleClassesRef.current = visibleClasses;
   }, [visibleClasses]);
@@ -680,6 +692,13 @@ export function MapPage() {
         maxzoom: 22,
         promoteId: "id",
       });
+      map.addSource("timmins-services", {
+        type: "vector",
+        tiles: [`${window.location.origin}/api/v1/tiles/services/{z}/{x}/{y}.pbf`],
+        minzoom: 15,
+        maxzoom: 22,
+        promoteId: "id",
+      });
       map.addSource("assets", {
         type: "vector",
         tiles: [`${window.location.origin}/api/v1/tiles/assets/{z}/{x}/{y}.pbf`],
@@ -819,6 +838,11 @@ export function MapPage() {
           "line-opacity": ["case", ["boolean", ["feature-state", "selected"], false], 0.95, 0.85],
         },
       });
+      // Street-level per-house water/sewer laterals, curb stops/cleanouts, and
+      // civic address points (minzoom 15) beneath utility mains & operational pins.
+      for (const spec of buildTimminsServiceLayerSpecs()) {
+        map.addLayer(spec);
+      }
       for (const layer of layers) {
         for (const spec of buildAssetLayerSpecs(layer)) {
           map.addLayer(spec);
@@ -1077,6 +1101,10 @@ export function MapPage() {
         "visibility",
         showHydrantFlowRef.current ? "visible" : "none",
       );
+      const svcVis = showServicesRef.current ? "visible" : "none";
+      for (const id of TIMMINS_SERVICES_LAYER_IDS) {
+        if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", svcVis);
+      }
 
       // Service-area filter — empty Set means "show no areas" (the
       // explicit __NONE__ filter the area-kinds effect uses below).
@@ -1211,7 +1239,19 @@ export function MapPage() {
         showHydrantFlow ? "visible" : "none",
       );
     }
-  }, [showWos, showSrs, showHydrantFlow, tileLayersQuery.data, basemap, layersAddedTick]);
+    const svcVis = showServices ? "visible" : "none";
+    for (const id of TIMMINS_SERVICES_LAYER_IDS) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", svcVis);
+    }
+  }, [
+    showWos,
+    showSrs,
+    showHydrantFlow,
+    showServices,
+    tileLayersQuery.data,
+    basemap,
+    layersAddedTick,
+  ]);
 
   // Sync live isolation overlay GeoJSON whenever the trace updates (or basemap reloads).
   useEffect(() => {
@@ -1690,9 +1730,11 @@ export function MapPage() {
         showWos={showWos}
         showSrs={showSrs}
         showHydrantFlow={showHydrantFlow}
+        showServices={showServices}
         onToggleWos={setShowWos}
         onToggleSrs={setShowSrs}
         onToggleHydrantFlow={setShowHydrantFlow}
+        onToggleServices={setShowServices}
         woCount={overlaysQuery.data?.open_wos.features.length ?? 0}
         srCount={overlaysQuery.data?.active_srs.features.length ?? 0}
         hydrantFlowCount={overlaysQuery.data?.hydrant_flow?.features.length ?? 0}

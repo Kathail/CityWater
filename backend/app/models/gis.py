@@ -5,11 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from geoalchemy2 import Geometry
-from sqlalchemy import BigInteger, ForeignKey, Identity, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Identity, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.extensions import Base
-from app.models.mixins import TenantScopedMixin, TimestampMixin
+from app.models.mixins import AuditableMixin, TenantScopedMixin, TimestampMixin
+
+VALID_LATERAL_SERVICE_TYPES: tuple[str, ...] = ("water", "sewer")
 
 
 class GisStreet(Base, TenantScopedMixin, TimestampMixin):
@@ -78,3 +80,48 @@ class GisAddress(Base, TenantScopedMixin, TimestampMixin):
         Geometry(geometry_type="POINT", srid=26917, spatial_index=False),
         nullable=False,
     )
+
+
+class GisServiceLateral(Base, TenantScopedMixin, TimestampMixin, AuditableMixin):
+    """Per-house parallel water/sewer service lateral linking a civic address to a utility main."""
+
+    __tablename__ = "gis_service_laterals"
+    __table_args__ = (
+        CheckConstraint(
+            "service_type IN ('water', 'sewer')",
+            name="ck_gis_service_laterals_service_type",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=False), primary_key=True)
+    address_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey(
+            "gis_addresses.id",
+            ondelete="CASCADE",
+            name="fk_gis_service_laterals_address_id_gis_addresses",
+        ),
+        nullable=False,
+    )
+    service_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    main_asset_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey(
+            "asset.id",
+            ondelete="SET NULL",
+            name="fk_gis_service_laterals_main_asset_id_asset",
+        ),
+        nullable=True,
+    )
+    shutoff_geom: Mapped[Any | None] = mapped_column(
+        Geometry(geometry_type="POINT", srid=4326, spatial_index=False),
+        nullable=True,
+    )
+    geom: Mapped[Any] = mapped_column(
+        Geometry(geometry_type="LINESTRING", srid=4326, spatial_index=False),
+        nullable=False,
+    )
+    material: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    diameter_mm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tie_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active", server_default="active")

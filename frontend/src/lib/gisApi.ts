@@ -67,6 +67,64 @@ export async function publicGisAutocomplete(
   return data.items ?? [];
 }
 
+export interface GisServiceLateral {
+  id: number;
+  address_id: number;
+  service_type: "water" | "sewer";
+  main_asset_id: number | null;
+  main_asset_uid: string | null;
+  material: string | null;
+  diameter_mm: number | null;
+  tie_notes: string | null;
+  status: string;
+  geometry: GeoJSON.LineString;
+  shutoff_geometry: GeoJSON.Point | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GisAddressServicesResponse {
+  address: {
+    id: number;
+    loc_guid: string;
+    civic_num: string | null;
+    full_address: string;
+    community: string | null;
+    postal_code: string | null;
+    occupancy_type: string;
+    unit_count: number;
+    estimated_occupants: number;
+    critical_facility_tag: string | null;
+    geometry: GeoJSON.Point;
+  };
+  laterals: GisServiceLateral[];
+}
+
+export interface GisServiceLateralPatch {
+  tie_notes?: string | null;
+  material?: string | null;
+  diameter_mm?: number | null;
+}
+
+export async function getAddressServices(addressId: number): Promise<GisAddressServicesResponse> {
+  return apiJson<GisAddressServicesResponse>(
+    `/api/v1/gis/addresses/${encodeURIComponent(String(addressId))}/services`,
+  );
+}
+
+export async function updateServiceLateral(
+  lateralId: number,
+  patch: GisServiceLateralPatch,
+): Promise<GisServiceLateral> {
+  return apiJson<GisServiceLateral>(
+    `/api/v1/gis/laterals/${encodeURIComponent(String(lateralId))}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    },
+  );
+}
+
 export async function publicGisReverse(
   slug: string,
   lat: number,

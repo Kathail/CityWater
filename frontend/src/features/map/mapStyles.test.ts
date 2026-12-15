@@ -3,6 +3,7 @@ import type { IsolationTraceResponse } from "../assets/api";
 import type { TileLayerDescriptor } from "./api";
 import {
   buildAssetLayerSpecs,
+  buildTimminsServiceLayerSpecs,
   detectActivePreset,
   getLayerMinZoom,
   getLayerZoomHint,
@@ -10,6 +11,7 @@ import {
   isolationBounds,
   isolationToFeatureCollection,
   polygonOutlineLayerId,
+  TIMMINS_SERVICES_LAYER_IDS,
 } from "./mapStyles";
 
 const SAMPLE_LAYERS: TileLayerDescriptor[] = [
@@ -110,6 +112,15 @@ describe("mapStyles", () => {
     expect(specs[0].type).toBe("fill");
     expect(specs[1].id).toBe(polygonOutlineLayerId(resLayer.id));
     expect(specs[1].type).toBe("line");
+  });
+
+  it("builds minzoom-15 dark-console layers for Timmins house services and civic addresses", () => {
+    const specs = buildTimminsServiceLayerSpecs();
+    expect(specs.map((s) => s.id)).toEqual([...TIMMINS_SERVICES_LAYER_IDS]);
+    for (const spec of specs) {
+      expect("source" in spec && spec.source).toBe("timmins-services");
+      expect("minzoom" in spec ? spec.minzoom : 0).toBeGreaterThanOrEqual(15);
+    }
   });
 
   it("converts an isolation trace into GeoJSON overlay features and framing bounds", () => {

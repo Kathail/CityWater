@@ -33,6 +33,7 @@ from app.models import (
     EntityLink,
     GeocodeQueue,
     GisAddress,
+    GisServiceLateral,
     GisStreet,
     Inspection,
     Invitation,
@@ -187,6 +188,7 @@ def wipe_tenant_operational_data(tenant: Tenant, *, keep_email: str | None = Non
     _del("schedule", delete(Schedule).where(Schedule.tenant_id == tid))
     _del("daily_assignment", delete(DailyAssignment).where(DailyAssignment.tenant_id == tid))
     _del("asset_link", delete(AssetLink).where(AssetLink.tenant_id == tid))
+    _del("gis_service_lateral", delete(GisServiceLateral).where(GisServiceLateral.tenant_id == tid))
     _del("asset", delete(Asset).where(Asset.tenant_id == tid))
     db.session.execute(update(ServiceArea).where(ServiceArea.tenant_id == tid).values(parent_id=None))
     _del("service_area", delete(ServiceArea).where(ServiceArea.tenant_id == tid))
@@ -953,7 +955,7 @@ def link_addresses_to_nearest_streets(tenant_id: int) -> int:
         text(
             """
             WITH matched AS (
-                SELECT a.id AS addr_id, s.id AS street_id
+                SELECT a.id AS address_id, s.id AS street_id
                 FROM gis_addresses a
                 CROSS JOIN LATERAL (
                     SELECT gs.id
@@ -967,7 +969,8 @@ def link_addresses_to_nearest_streets(tenant_id: int) -> int:
             UPDATE gis_addresses a
             SET nearest_street_id = matched.street_id
             FROM matched
-            WHERE a.id = matched.addr_id
+            WHERE a.id = matched.address_id
+              AND a.tenant_id = :tenant_id
             """
         ),
         {"tenant_id": tenant_id},

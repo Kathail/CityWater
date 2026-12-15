@@ -54,6 +54,7 @@ class AssetCreate(BaseModel):
     status: _AssetStatus = "active"
     attrs: dict[str, Any] = Field(default_factory=dict)
     notes: str | None = None
+    tie_notes: str | None = Field(default=None, max_length=2000)
 
 
 class AssetUpdate(BaseModel):
@@ -76,6 +77,7 @@ class AssetUpdate(BaseModel):
     status: _AssetStatus | None = None
     attrs: dict[str, Any] | None = None
     notes: str | None = None
+    tie_notes: str | None = Field(default=None, max_length=2000)
     geometry: GeometryUnion | None = None
 
 
@@ -99,6 +101,7 @@ class AssetRead(BaseModel):
     status: str
     attrs: dict[str, Any] = Field(default_factory=dict)
     notes: str | None = None
+    tie_notes: str | None = None
     created_at: datetime
     updated_at: datetime
 
