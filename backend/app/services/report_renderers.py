@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import binascii
 import csv
 import io
 from collections.abc import Iterable, Sequence
@@ -10,6 +12,47 @@ from xml.sax.saxutils import escape as xml_escape
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 _CSV_STRIPPED_PREFIXES = ("=", "+", "-", "@")
 MAX_PDF_ROWS = 2_000
+MAX_PDF_LOGO_BYTES = 512 * 1024
+_PDF_LOGO_PREFIXES = ("data:image/png;base64,", "data:image/jpeg;base64,")
+
+
+def decode_safe_pdf_logo(logo_data_uri: str | None) -> tuple[bytes, int, int] | None:
+    """Decode and sanitize an inline PNG/JPEG data URI for ReportLab embedding.
+
+    Never performs network or filesystem I/O (zero SSRF surface). Returns
+    `(clean_png_bytes, width, height)` or `None` if omitted/invalid.
+    """
+    if not logo_data_uri or not isinstance(logo_data_uri, str):
+        return None
+    matched_prefix = next((p for p in _PDF_LOGO_PREFIXES if logo_data_uri.startswith(p)), None)
+    if matched_prefix is None:
+        return None
+    b64_part = logo_data_uri[len(matched_prefix) :]
+    if not b64_part or len(b64_part) > 700_000:
+        return None
+    try:
+        raw = base64.b64decode(b64_part, validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    if not raw or len(raw) > MAX_PDF_LOGO_BYTES:
+        return None
+    try:
+        from PIL import Image as PilImage
+
+        prev_max = PilImage.MAX_IMAGE_PIXELS
+        PilImage.MAX_IMAGE_PIXELS = 4_000_000
+        try:
+            with PilImage.open(io.BytesIO(raw)) as img:
+                if img.format not in {"PNG", "JPEG"}:
+                    return None
+                clean = img.convert("RGBA") if img.mode in {"RGBA", "LA", "P"} else img.convert("RGB")
+                out = io.BytesIO()
+                clean.save(out, format="PNG")
+                return out.getvalue(), clean.width, clean.height
+        finally:
+            PilImage.MAX_IMAGE_PIXELS = prev_max
+    except Exception:
+        return None
 
 
 def sanitize_csv_cell(value: Any) -> Any:
@@ -57,6 +100,7 @@ def render_pdf(
     rows: Sequence[Sequence[Any]],
     tenant_name: str,
     generated_at: datetime,
+    logo_data_uri: str | None = None,
 ) -> bytes:
     """Render a simple branded report PDF via ReportLab."""
     from reportlab import rl_config
@@ -64,6 +108,9 @@ def render_pdf(
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import inch
+    from reportlab.platypus import (
+        Image as RLImage,
+    )
     from reportlab.platypus import (
         Paragraph,
         SimpleDocTemplate,
@@ -111,15 +158,29 @@ def render_pdf(
         spaceAfter=12,
     )
 
-    story: list[Any] = [
-        Paragraph(xml_escape(tenant_name), header_style),
-        Paragraph(xml_escape(title), title_style),
-        Paragraph(xml_escape(subtitle), subtitle_style),
-        Paragraph(
-            xml_escape(f"Generated {generated_at.isoformat(timespec='seconds')}"),
-            subtitle_style,
-        ),
-    ]
+    story: list[Any] = []
+    decoded_logo = decode_safe_pdf_logo(logo_data_uri)
+    if decoded_logo is not None:
+        png_bytes, img_w, img_h = decoded_logo
+        max_w = 1.8 * inch
+        max_h = 0.45 * inch
+        scale = min(max_w / max(img_w, 1), max_h / max(img_h, 1))
+        logo_flowable = RLImage(io.BytesIO(png_bytes), width=img_w * scale, height=img_h * scale)
+        logo_flowable.hAlign = "LEFT"
+        story.append(logo_flowable)
+        story.append(Spacer(1, 6))
+
+    story.extend(
+        [
+            Paragraph(xml_escape(tenant_name), header_style),
+            Paragraph(xml_escape(title), title_style),
+            Paragraph(xml_escape(subtitle), subtitle_style),
+            Paragraph(
+                xml_escape(f"Generated {generated_at.isoformat(timespec='seconds')}"),
+                subtitle_style,
+            ),
+        ]
+    )
 
     truncated = len(rows) > MAX_PDF_ROWS
     rendered_rows = rows[:MAX_PDF_ROWS]

@@ -1049,6 +1049,14 @@ function AttachmentsSection({
       queryClient.invalidateQueries({ queryKey: ["work-order", wo.wo_number] });
     },
     onError: (err: Error) => {
+      if (isOfflineQueuedError(err)) {
+        setErrorMessage(null);
+        showToast({
+          tone: "info",
+          message: "Attachment queued offline — will upload when you reconnect.",
+        });
+        return;
+      }
       const msg = translateApiError(err);
       setErrorMessage(msg);
       showToast({ tone: "danger", message: msg });

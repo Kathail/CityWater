@@ -11,12 +11,25 @@ import { type DBSchema, type IDBPDatabase, openDB } from "idb";
  */
 export type MutationStatus = "queued" | "in_flight" | "conflict" | "failed";
 
+export type QueuedFormEntry =
+  | { name: string; kind: "text"; value: string }
+  | {
+      name: string;
+      kind: "file";
+      buffer: ArrayBuffer;
+      mimeType: string;
+      filename: string;
+      size: number;
+    };
+
 export interface QueuedMutation {
   id?: number;
   method: "POST" | "PATCH" | "PUT" | "DELETE";
   url: string;
   body: string | null;
   contentType: string | null;
+  /** Optional multipart entries for queued photo/file attachments (Blobs stored natively in IDB). */
+  formEntries?: QueuedFormEntry[];
   enqueuedAt: number;
   attempts: number;
   status: MutationStatus;

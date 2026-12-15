@@ -36,8 +36,12 @@ def _format() -> str:
     return fmt
 
 
+def _current_tenant() -> Tenant | None:
+    return db.session.get(Tenant, current_user.tenant_id)
+
+
 def _tenant_name() -> str:
-    tenant = db.session.get(Tenant, current_user.tenant_id)
+    tenant = _current_tenant()
     return tenant.name if tenant else "(unknown tenant)"
 
 
@@ -73,13 +77,16 @@ def _respond(result: ReportResult, slug: str) -> Response:
         )
 
     # pdf
+    tenant = _current_tenant()
+    logo_url = (tenant.settings or {}).get("logo_url") if tenant else None
     pdf_bytes = render_pdf(
         title=result.title,
         subtitle=result.subtitle,
         headers=result.headers,
         rows=result.rows,
-        tenant_name=_tenant_name(),
+        tenant_name=tenant.name if tenant else "(unknown tenant)",
         generated_at=generated_at,
+        logo_data_uri=logo_url if isinstance(logo_url, str) else None,
     )
     filename = f"{slug}-{generated_at.date().isoformat()}.pdf"
     return Response(

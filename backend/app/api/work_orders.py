@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from app.api import validate_request as _validate
-from app.errors import ConflictError, NotFoundError, ValidationError
+from app.errors import CityWaterError, ConflictError, NotFoundError, ValidationError
 from app.extensions import db
 from app.models import (
     Asset,
@@ -38,6 +38,9 @@ from app.schemas.work_order import (
     TimeLogRead,
     WoAssetBulkAdd,
     WoAssetUpdate,
+    WorkOrderBulkAction,
+    WorkOrderBulkResponse,
+    WorkOrderBulkResultRow,
     WorkOrderCreate,
     WorkOrderListItem,
     WorkOrderListResponse,
@@ -633,6 +636,105 @@ def create_work_order():
         return jsonify(_wo_payload(wo)), 201
 
     raise ConflictError("could not generate unique wo_number after retries", code="wo_number_collision") from last_error
+
+
+@work_orders_bp.post("/bulk")
+@login_required
+@require_roles("admin", "supervisor")
+def bulk_update_work_orders():
+    """Apply assignment, crew, priority, or state transitions across up to 100 WOs.
+
+    Each WO runs inside its own savepoint (`begin_nested()`) so a single invalid
+    state transition or closed WO reports a per-row error without rolling back
+    the valid rows in the batch.
+    """
+    data = _validate(WorkOrderBulkAction, request.get_json(silent=True) or {})
+    fields_set = data.model_fields_set
+    action_fields = fields_set & {"assigned_to", "crew_id", "priority", "transition_to"}
+    if not action_fields:
+        raise ValidationError(
+            "at least one action field (assigned_to, crew_id, priority, transition_to) is required",
+            code="empty_bulk_action",
+        )
+
+    if data.assigned_to is not None:
+        _require_user_in_tenant(data.assigned_to)
+    if data.crew_id is not None:
+        _require_crew_in_tenant(data.crew_id)
+
+    roles = user_roles(current_user)
+    deduped_numbers = list(dict.fromkeys(n.strip() for n in data.wo_numbers if n.strip()))
+    if not deduped_numbers:
+        raise ValidationError("wo_numbers must contain at least one non-empty number", code="empty_wo_numbers")
+
+    results: list[WorkOrderBulkResultRow] = []
+    notify_pairs: list[tuple[WorkOrder, int]] = []
+    updated = 0
+    failed = 0
+
+    for wo_number in deduped_numbers:
+        try:
+            with db.session.begin_nested():
+                wo = db.session.scalar(select(WorkOrder).where(WorkOrder.wo_number == wo_number))
+                if wo is None:
+                    raise NotFoundError(f"work order {wo_number} not found")
+
+                modifying_attrs = bool(fields_set & {"assigned_to", "crew_id", "priority"})
+                if modifying_attrs:
+                    _require_mutable_wo(wo)
+
+                if "transition_to" in fields_set and data.transition_to is not None and wo.status != data.transition_to:
+                    validate_transition(wo.status, data.transition_to)
+                    if is_reopen(wo.status, data.transition_to) and "admin" not in roles:
+                        raise ConflictError(
+                            "reopening a closed work order requires the admin role",
+                            code="reopen_requires_admin",
+                        )
+                    prev_status = wo.status
+                    wo.status = data.transition_to
+                    if data.transition_to == "in_progress" and wo.started_at is None:
+                        wo.started_at = datetime.now(UTC)
+                    if data.transition_to == "completed" and wo.completed_at is None:
+                        wo.completed_at = datetime.now(UTC)
+                    if is_reopen(prev_status, data.transition_to):
+                        wo.completed_at = None
+                    emit_event(
+                        action="wo_transition",
+                        entity_type="WorkOrder",
+                        entity_id=str(wo.id),
+                        tenant_id=wo.tenant_id,
+                        before={"status": prev_status},
+                        after={"status": data.transition_to, "note": data.note},
+                    )
+
+                prev_assigned = wo.assigned_to
+                if "assigned_to" in fields_set:
+                    wo.assigned_to = data.assigned_to
+                if "crew_id" in fields_set:
+                    wo.crew_id = data.crew_id
+                if "priority" in fields_set and data.priority is not None:
+                    wo.priority = data.priority
+
+                db.session.flush()
+                if wo.assigned_to is not None and wo.assigned_to != prev_assigned:
+                    notify_pairs.append((wo, wo.assigned_to))
+
+                updated += 1
+                results.append(WorkOrderBulkResultRow(wo_number=wo_number, ok=True, status=wo.status))
+        except CityWaterError as err:
+            failed += 1
+            results.append(WorkOrderBulkResultRow(wo_number=wo_number, ok=False, error=str(err)))
+
+    db.session.commit()
+
+    if notify_pairs:
+        from app.services.notifications import notify_work_order_assigned
+
+        for wo, assignee_id in notify_pairs:
+            notify_work_order_assigned(work_order=wo, assignee_id=assignee_id)
+
+    payload = WorkOrderBulkResponse(updated=updated, failed=failed, results=results)
+    return jsonify(payload.model_dump(mode="json"))
 
 
 @work_orders_bp.get("/<string:wo_number>")

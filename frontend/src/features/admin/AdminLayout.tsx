@@ -4,9 +4,13 @@ import { useAuth } from "../auth/useAuth";
 const TABS = [
   { to: "users", label: "Users" },
   { to: "invitations", label: "Invitations" },
-  { to: "tenant", label: "Tenant" },
+  { to: "crews", label: "Crews" },
+  { to: "service-areas", label: "Service areas" },
+  { to: "wo-templates", label: "WO templates" },
   { to: "asset-classes", label: "Asset classes" },
   { to: "task-definitions", label: "Tasks" },
+  { to: "tenant", label: "Tenant" },
+  { to: "audit-log", label: "Audit log" },
 ];
 
 export function AdminLayout() {
@@ -33,7 +37,8 @@ export function AdminLayout() {
       <header>
         <h1 className="text-2xl font-semibold text-slate-100">Admin</h1>
         <p className="text-sm text-slate-400">
-          Tenant settings, users, invitations, and the asset class catalog.
+          Users, crews, service areas, templates, catalog configuration, tenant settings, and audit
+          logs.
         </p>
       </header>
       <nav

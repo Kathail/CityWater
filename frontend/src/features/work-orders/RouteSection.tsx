@@ -6,6 +6,11 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
 import { isOfflineQueuedError } from "../../lib/apiClient";
 import { interpolate, safeEvaluate } from "../../lib/expr";
+import {
+  getRoutePrefetchedAt,
+  prefetchWorkOrderRoute,
+  type RoutePrefetchProgress,
+} from "../../lib/offline";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
 import { useAssetClasses, useAssets } from "../assets/hooks";
@@ -96,6 +101,47 @@ export function RouteSection({
   // operator's mental model is "what's left to do." A toggle expands
   // them inline when needed (audit, mistake recovery).
   const [showCompleted, setShowCompleted] = useState(false);
+  const [prefetchProgress, setPrefetchProgress] = useState<RoutePrefetchProgress | null>(null);
+  const [prefetchedAt, setPrefetchedAt] = useState<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getRoutePrefetchedAt(wo.wo_number).then((ts) => {
+      if (active) setPrefetchedAt(ts);
+    });
+    return () => {
+      active = false;
+    };
+  }, [wo.wo_number]);
+
+  async function handleDownloadOffline() {
+    if (prefetchProgress) return;
+    const uids = wo.assets.map((a) => a.asset_uid);
+    setPrefetchProgress({ completed: 0, total: uids.length + 3, failed: 0 });
+    try {
+      const result = await prefetchWorkOrderRoute(wo.wo_number, uids, setPrefetchProgress);
+      if (result.failed === 0) {
+        setPrefetchedAt(result.cachedAt);
+        showToast({
+          tone: "success",
+          message: `Route cached offline (${uids.length} asset${uids.length === 1 ? "" : "s"}).`,
+        });
+      } else if (result.failed < result.total) {
+        setPrefetchedAt(result.cachedAt);
+        showToast({
+          tone: "info",
+          message: `Route partially cached (${result.total - result.failed}/${result.total} items).`,
+        });
+      } else {
+        showToast({
+          tone: "danger",
+          message: "Could not cache route for offline use — check connection.",
+        });
+      }
+    } finally {
+      setPrefetchProgress(null);
+    }
+  }
 
   const completed = wo.assets.filter((a) => a.completed_at).length;
   const total = wo.assets.length;
@@ -154,10 +200,36 @@ export function RouteSection({
   return (
     <section className="rounded-md border border-slate-800 bg-slate-900 p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h2 className="section-label-strong">
-          Assets ({completed}/{total})
-        </h2>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <h2 className="section-label-strong">
+            Assets ({completed}/{total})
+          </h2>
+          {prefetchedAt !== null && (
+            <span className="font-mono text-[10px] uppercase tracking-wider text-emerald-300">
+              Offline ready ·{" "}
+              {new Date(prefetchedAt).toLocaleTimeString(undefined, {
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {wo.assets.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={prefetchProgress !== null}
+              onClick={() => void handleDownloadOffline()}
+            >
+              {prefetchProgress
+                ? `Caching ${prefetchProgress.completed}/${prefetchProgress.total}…`
+                : prefetchedAt !== null
+                  ? "Refresh offline cache"
+                  : "Download route for offline"}
+            </Button>
+          )}
           <button
             type="button"
             onClick={() => setShowCompleted((v) => !v)}

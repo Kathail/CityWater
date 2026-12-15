@@ -353,3 +353,34 @@ export function deleteAttachment(wo_number: string, attId: number): Promise<void
 export function listTemplates(): Promise<WorkOrderTemplate[]> {
   return apiJson<WorkOrderTemplate[]>("/api/v1/wo-templates");
 }
+
+export interface WorkOrderBulkActionInput {
+  wo_numbers: string[];
+  assigned_to?: number | null;
+  crew_id?: number | null;
+  priority?: WoPriority;
+  transition_to?: WoStatus;
+  note?: string;
+}
+
+export interface WorkOrderBulkResultRow {
+  wo_number: string;
+  ok: boolean;
+  status: WoStatus | null;
+  error: string | null;
+}
+
+export interface WorkOrderBulkResponse {
+  updated: number;
+  failed: number;
+  results: WorkOrderBulkResultRow[];
+}
+
+export function bulkUpdateWorkOrders(
+  input: WorkOrderBulkActionInput,
+): Promise<WorkOrderBulkResponse> {
+  return apiJson<WorkOrderBulkResponse>("/api/v1/work-orders/bulk", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { ErrorState, LoadingState } from "../../components/States";
@@ -57,7 +57,7 @@ export function AdminTenantPage() {
           ...(query.data?.settings ?? {}),
           locale,
           units,
-          logo_url: logoUrl || undefined,
+          logo_url: logoUrl || null,
         },
       }),
     onSuccess: (t) => {
@@ -78,6 +78,28 @@ export function AdminTenantPage() {
     if (!dirty) return;
     setSavedAt(null);
     save.mutate();
+  }
+
+  function onLogoFileSelect(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!["image/png", "image/jpeg"].includes(file.type)) {
+      setErrorMessage("PDF report logo must be a PNG or JPEG image.");
+      return;
+    }
+    if (file.size > 256 * 1024) {
+      setErrorMessage("Logo file must be 256 KB or smaller.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setLogoUrl(reader.result);
+        setErrorMessage(null);
+      }
+    };
+    reader.onerror = () => setErrorMessage("Could not read logo file.");
+    reader.readAsDataURL(file);
   }
 
   return (
@@ -123,16 +145,39 @@ export function AdminTenantPage() {
         </label>
       </div>
 
-      <label className="block">
-        <span className="text-slate-200">Logo URL (optional)</span>
-        <input
-          type="url"
-          value={logoUrl}
-          onChange={(e) => setLogoUrl(e.target.value)}
-          placeholder="https://example.com/logo.svg"
-          className={inputClass}
-        />
-      </label>
+      <div className="space-y-2">
+        <label className="block">
+          <span className="text-slate-200">Report logo (PNG/JPEG data URI or HTTPS URL)</span>
+          <input
+            type="text"
+            value={logoUrl}
+            onChange={(e) => setLogoUrl(e.target.value)}
+            placeholder="https://example.com/logo.png or upload below"
+            className={inputClass}
+          />
+        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="btn-secondary btn-sm cursor-pointer">
+            Upload PNG/JPEG (≤256 KB)
+            <input
+              type="file"
+              accept="image/png,image/jpeg"
+              onChange={onLogoFileSelect}
+              className="sr-only"
+            />
+          </label>
+          {logoUrl && (
+            <Button type="button" size="sm" variant="ghost" onClick={() => setLogoUrl("")}>
+              Clear logo
+            </Button>
+          )}
+        </div>
+        {logoUrl.startsWith("data:image/") && (
+          <div className="inline-flex rounded border border-slate-800 bg-white p-2">
+            <img src={logoUrl} alt="Tenant report logo preview" className="max-h-10 max-w-44" />
+          </div>
+        )}
+      </div>
 
       <p className="text-xs text-slate-400">
         Slug <code className="rounded bg-slate-800 px-1">/{query.data?.slug}</code> is fixed for v1.

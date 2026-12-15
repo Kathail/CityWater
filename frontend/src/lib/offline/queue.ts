@@ -287,14 +287,29 @@ async function runDrain(): Promise<DrainResult> {
     await updateRecord(m.id, { status: "in_flight", inFlightSince: Date.now() });
     try {
       const headers: Record<string, string> = {};
-      if (m.contentType) headers["Content-Type"] = m.contentType;
+      let body: BodyInit | undefined;
+      if (m.formEntries && m.formEntries.length > 0) {
+        const fd = new FormData();
+        for (const entry of m.formEntries) {
+          if (entry.kind === "file") {
+            const blob = new Blob([entry.buffer], { type: entry.mimeType });
+            fd.append(entry.name, blob, entry.filename);
+          } else {
+            fd.append(entry.name, entry.value);
+          }
+        }
+        body = fd;
+      } else {
+        if (m.contentType) headers["Content-Type"] = m.contentType;
+        body = m.body ?? undefined;
+      }
       // Read the CSRF cookie afresh in case the session rotated.
       const csrf = readCsrfCookie();
       if (csrf) headers["X-CSRFToken"] = csrf;
       const resp = await fetch(m.url, {
         method: m.method,
         headers,
-        body: m.body ?? undefined,
+        body,
         credentials: "include",
       });
       if (resp.ok) {

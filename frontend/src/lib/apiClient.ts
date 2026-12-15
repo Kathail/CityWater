@@ -1,4 +1,5 @@
 import { cacheAssetResponse, readAssetResponse } from "./offline/assetCache";
+import type { QueuedFormEntry } from "./offline/db";
 import { enqueueMutation } from "./offline/queue";
 import { getActiveSessionOwner } from "./offline/sessionOwner";
 
@@ -15,9 +16,62 @@ const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const OFFLINE_READ_CACHE_PATTERNS = [
   /^\/api\/v1\/assets($|\?)/,
   /^\/api\/v1\/assets\/(?!export(?:$|\?))[^/?#]+(?:\/history)?($|\?)/,
-  /^\/api\/v1\/work-orders($|\?|\/[^/?#]+($|\?))/,
+  /^\/api\/v1\/work-orders($|\?|\/[^/?#]+(?:\/(?:resolved|comments))?($|\?))/,
   /^\/api\/v1\/task-definitions($|\?|\/[^/?#]+($|\?))/,
 ];
+
+const MAX_QUEUED_ATTACHMENT_BYTES = 25 * 1024 * 1024; // matches backend MAX_CONTENT_LENGTH
+
+function isQueueableAttachmentPath(path: string): boolean {
+  const pathname = path.split("?")[0];
+  return /^\/api\/v1\/work-orders\/[^/?#]+\/attachments$/.test(pathname);
+}
+
+function readBlobAsArrayBuffer(blob: Blob): Promise<ArrayBuffer> {
+  if (typeof blob.arrayBuffer === "function") {
+    return blob.arrayBuffer();
+  }
+  return new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error ?? new Error("Failed to read attachment bytes."));
+    reader.readAsArrayBuffer(blob);
+  });
+}
+
+async function serializeFormDataForQueue(fd: FormData): Promise<QueuedFormEntry[]> {
+  const entries: QueuedFormEntry[] = [];
+  let totalBytes = 0;
+  const rawEntries: Array<[string, FormDataEntryValue]> = [];
+  fd.forEach((value, name) => {
+    rawEntries.push([name, value]);
+  });
+  for (const [name, value] of rawEntries) {
+    if (value instanceof Blob) {
+      totalBytes += value.size;
+      if (totalBytes > MAX_QUEUED_ATTACHMENT_BYTES) {
+        throw new ApiError(
+          413,
+          "attachment_too_large",
+          "Attachment exceeds the 25 MB limit for offline queueing.",
+        );
+      }
+      const buffer = await readBlobAsArrayBuffer(value);
+      const filename = value instanceof File ? value.name : "attachment";
+      entries.push({
+        name,
+        kind: "file",
+        buffer,
+        mimeType: value.type || "application/octet-stream",
+        filename,
+        size: value.size,
+      });
+    } else {
+      entries.push({ name, kind: "text", value: String(value) });
+    }
+  }
+  return entries;
+}
 
 // Explicit allowlist of domain write endpoints that may be persisted in the
 // IndexedDB offline queue. Credential/auth/invitation endpoints are NEVER
@@ -130,6 +184,11 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
 
   const isQueueableBody =
     init.body === undefined || init.body === null || typeof init.body === "string";
+  const canQueueAttachmentOffline =
+    method === "POST" &&
+    isFormData &&
+    isQueueableAttachmentPath(path) &&
+    getActiveSessionOwner() !== null;
   const canQueueOffline =
     MUTATING_METHODS.has(method) &&
     !isFormData &&
@@ -138,6 +197,17 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     getActiveSessionOwner() !== null;
 
   if (!isOnline() && isFormData) {
+    if (canQueueAttachmentOffline) {
+      const formEntries = await serializeFormDataForQueue(init.body as FormData);
+      await enqueueMutation({
+        method: "POST",
+        url: path,
+        body: null,
+        contentType: null,
+        formEntries,
+      });
+      return queuedResponse();
+    }
     throw offlineUploadError();
   }
 
@@ -179,6 +249,17 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     // Lie-fi network failure (navigator.onLine === true, but fetch threw TypeError).
     if (err instanceof TypeError) {
       if (isFormData) {
+        if (canQueueAttachmentOffline && getActiveSessionOwner() !== null) {
+          const formEntries = await serializeFormDataForQueue(init.body as FormData);
+          await enqueueMutation({
+            method: "POST",
+            url: path,
+            body: null,
+            contentType: null,
+            formEntries,
+          });
+          return queuedResponse();
+        }
         throw offlineUploadError();
       }
       if (canQueueOffline && getActiveSessionOwner() !== null) {

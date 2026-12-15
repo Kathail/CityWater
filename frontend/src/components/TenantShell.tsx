@@ -14,6 +14,7 @@ import { useAuth } from "../features/auth/useAuth";
 import { type DashboardResponse, getDashboard } from "../features/dashboard/api";
 import { clearSessionCaches } from "../lib/offline/sessionCleanup";
 import { AppFooter } from "./AppFooter";
+import { CommandPalette } from "./CommandPalette";
 import { ConflictDrawer } from "./ConflictDrawer";
 import { DemoBanner } from "./DemoBanner";
 import { Logo } from "./Logo";
@@ -45,6 +46,7 @@ export function TenantShell() {
   const location = useLocation();
   const params = useParams();
   const [conflictsOpen, setConflictsOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const mobileNavId = useId();
   const hamburgerRef = useRef<HTMLButtonElement>(null);
@@ -82,6 +84,18 @@ export function TenantShell() {
   useEffect(() => {
     setNavOpen(false);
   }, [location.pathname]);
+
+  // Global Cmd+K / Ctrl+K shortcut for the command palette.
+  useEffect(() => {
+    function onGlobalKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    }
+    window.addEventListener("keydown", onGlobalKeyDown);
+    return () => window.removeEventListener("keydown", onGlobalKeyDown);
+  }, []);
 
   // Mobile nav drawer accessibility: scroll lock, initial focus, Escape close,
   // Tab/Shift+Tab focus trap, and focus restoration to the hamburger button.
@@ -228,6 +242,21 @@ export function TenantShell() {
         signOutPending={signOut.isPending}
       />
 
+      <button
+        type="button"
+        onClick={() => {
+          setNavOpen(false);
+          setSearchOpen(true);
+        }}
+        aria-label="Open quick search"
+        className="mt-3 flex w-full items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-xs text-slate-300 transition-colors hover:border-slate-700 hover:bg-slate-950 hover:text-slate-100"
+      >
+        <span className="truncate">Search…</span>
+        <kbd className="rounded border border-slate-800 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+          ⌘K
+        </kbd>
+      </button>
+
       <p className="section-label mb-1.5 mt-4 px-3">Operations</p>
       <nav aria-label="Operations" className="flex flex-col gap-0">
         {navLink(`/${encodedSlug}/`, "Home")}
@@ -301,7 +330,25 @@ export function TenantShell() {
           <Logo size={26} className="shrink-0" />
           <span className="truncate text-sm font-semibold text-slate-100">{tenant.name}</span>
         </Link>
-        <div className="w-11" aria-hidden="true" />
+        <button
+          type="button"
+          onClick={() => setSearchOpen(true)}
+          aria-label="Open quick search"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded p-2 text-slate-300 transition-colors hover:bg-slate-800 hover:text-slate-100"
+        >
+          <svg
+            aria-hidden="true"
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            className="h-5 w-5"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <line x1="20" y1="20" x2="16.65" y2="16.65" />
+          </svg>
+        </button>
       </header>
 
       <div className="flex flex-1 min-h-0">
@@ -369,6 +416,14 @@ export function TenantShell() {
       <AppFooter user={user} tenant={tenant} />
 
       {conflictsOpen && <ConflictDrawer onClose={() => setConflictsOpen(false)} />}
+      <CommandPalette
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        encodedSlug={encodedSlug}
+        isAdmin={isAdmin}
+        canPlan={canPlan}
+        canViewReports={canViewReports}
+      />
     </div>
   );
 }

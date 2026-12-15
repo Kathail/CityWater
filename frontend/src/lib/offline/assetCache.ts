@@ -1,7 +1,7 @@
 import { getDB } from "./db";
 import { getActiveSessionOwner } from "./sessionOwner";
 
-const MAX_ENTRIES = 128;
+const MAX_ENTRIES = 512;
 
 function resolveTenantKey(url: string, tenantSlug?: string): { slug: string; key: string } | null {
   const slug = tenantSlug ?? getActiveSessionOwner()?.tenantSlug;
@@ -47,4 +47,5 @@ export async function readAssetResponse(url: string, tenantSlug?: string): Promi
 export async function clearAssetCache(): Promise<void> {
   const db = await getDB();
   await db.clear("assets_cache");
+  await db.clear("meta");
 }

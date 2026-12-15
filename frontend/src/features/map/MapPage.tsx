@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import maplibregl, { type Map as MapLibreMap, type MapMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Button } from "../../components/Button";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
+import { showToast } from "../../lib/toast";
+import { useAuth } from "../auth/useAuth";
 import { getAsset } from "../assets/api";
 import { useMapOverlays, useTileLayers } from "./hooks";
 import { LayerPanel } from "./LayerPanel";
@@ -239,6 +242,17 @@ export function MapPage() {
   // ensureLayers happened to read a stale ref because state hadn't
   // committed yet. Belt-and-suspenders.
   const [layersAddedTick, setLayersAddedTick] = useState(0);
+  const { user } = useAuth();
+  const canCreateWo = !!user?.roles.some((r) =>
+    ["admin", "supervisor", "dispatcher", "tech"].includes(r.code),
+  );
+  const [routeSelectMode, setRouteSelectMode] = useState(false);
+  const [routeSelectedUids, setRouteSelectedUids] = useState<string[]>([]);
+  const [routeWoOpen, setRouteWoOpen] = useState(false);
+  const routeSelectModeRef = useRef(routeSelectMode);
+  useEffect(() => {
+    routeSelectModeRef.current = routeSelectMode;
+  }, [routeSelectMode]);
 
   // Live refs to the toggle state. ensureLayers (deferred via
   // map.once("styledata")) runs LATER than the visibility effect
@@ -826,6 +840,27 @@ export function MapPage() {
     const map = mapRef.current;
     if (!map) return;
     const onClick = (e: MapMouseEvent) => {
+      if (routeSelectModeRef.current) {
+        const assetFeatures = map.queryRenderedFeatures(e.point, {
+          filter: ["has", "asset_uid"],
+        });
+        if (assetFeatures.length > 0) {
+          const uid = String(assetFeatures[0].properties?.asset_uid ?? "");
+          if (uid) {
+            setRouteSelectedUids((prev) => {
+              if (prev.includes(uid)) return prev.filter((x) => x !== uid);
+              if (prev.length >= 200) {
+                showToast({ tone: "info", message: "Maximum 200 stops per route work order." });
+                return prev;
+              }
+              return [...prev, uid];
+            });
+          }
+        }
+        setContextMenu(null);
+        return;
+      }
+
       // First look for WO/SR pins — they're drawn on top and almost
       // always what the operator means to click.
       const opLayers = ["op-wos-layer", "op-srs-layer"].filter((id) => map.getLayer(id));
@@ -956,6 +991,39 @@ export function MapPage() {
     });
   }
 
+  function selectVisibleAssetsInViewport() {
+    const map = mapRef.current;
+    const layers = tileLayersQuery.data ?? [];
+    if (!map) return;
+    const activeLayerIds = layers
+      .filter((l) => visibleClasses.has(l.class_code) && map.getLayer(l.id))
+      .map((l) => l.id);
+    if (activeLayerIds.length === 0) {
+      showToast({ tone: "info", message: "Turn on at least one asset layer first." });
+      return;
+    }
+    const features = map.queryRenderedFeatures({ layers: activeLayerIds });
+    const found: string[] = [];
+    const seen = new Set(routeSelectedUids);
+    for (const f of features) {
+      const uid = f.properties?.asset_uid ? String(f.properties.asset_uid) : "";
+      if (uid && !seen.has(uid)) {
+        seen.add(uid);
+        found.push(uid);
+        if (seen.size >= 200) break;
+      }
+    }
+    if (found.length === 0) {
+      showToast({ tone: "info", message: "No additional visible assets found in viewport." });
+      return;
+    }
+    setRouteSelectedUids((prev) => [...prev, ...found].slice(0, 200));
+    showToast({
+      tone: "success",
+      message: `Added ${found.length} visible asset${found.length === 1 ? "" : "s"} to route.`,
+    });
+  }
+
   return (
     <div className="relative flex min-h-0 flex-1">
       <h1 className="sr-only">Map</h1>
@@ -1034,11 +1102,89 @@ export function MapPage() {
               </button>
             )}
             <MapHeader />
+            {canCreateWo && (
+              <button
+                type="button"
+                aria-pressed={routeSelectMode}
+                onClick={() => {
+                  setRouteSelectMode((prev) => {
+                    const next = !prev;
+                    if (next) setSelected(null);
+                    else setRouteSelectedUids([]);
+                    return next;
+                  });
+                }}
+                className={`flex items-baseline gap-2 rounded border px-3 py-1.5 backdrop-blur transition-colors ${
+                  routeSelectMode
+                    ? "border-signal/60 bg-signal/20 text-signal"
+                    : "border-slate-800 bg-slate-950/90 text-slate-300 hover:border-signal/40 hover:text-signal"
+                }`}
+              >
+                <span className="section-label-strong">
+                  {routeSelectMode
+                    ? `Selecting route (${routeSelectedUids.length})`
+                    : "Select route"}
+                </span>
+              </button>
+            )}
           </div>
           <div className="pointer-events-auto w-full md:max-w-md md:flex-1">
             <MapSearchBar onPick={flyToHit} className="w-full" />
           </div>
         </div>
+        {routeSelectMode && (
+          <div
+            role="region"
+            aria-label="Route selection bar"
+            className="absolute bottom-4 left-1/2 z-20 flex w-[calc(100%-1.5rem)] max-w-2xl -translate-x-1/2 flex-wrap items-center gap-2 rounded-md border border-signal/40 bg-slate-950/95 px-3 py-2.5 text-xs text-slate-100 backdrop-blur"
+          >
+            <div className="min-w-0 flex-1">
+              <p className="font-mono font-medium text-signal">
+                {routeSelectedUids.length} asset{routeSelectedUids.length === 1 ? "" : "s"} selected
+              </p>
+              <p className="truncate text-[11px] text-slate-400">
+                {routeSelectedUids.length === 0
+                  ? "Click assets on the map or select all visible assets in view."
+                  : `${routeSelectedUids.slice(0, 5).join(", ")}${
+                      routeSelectedUids.length > 5 ? ` +${routeSelectedUids.length - 5} more` : ""
+                    }`}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button size="sm" variant="secondary" onClick={selectVisibleAssetsInViewport}>
+                Select visible
+              </Button>
+              <Button
+                size="sm"
+                disabled={routeSelectedUids.length === 0}
+                onClick={() => setRouteWoOpen(true)}
+              >
+                Create route WO
+              </Button>
+              {routeSelectedUids.length > 0 && (
+                <Button size="sm" variant="ghost" onClick={() => setRouteSelectedUids([])}>
+                  Clear
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setRouteSelectMode(false);
+                  setRouteSelectedUids([]);
+                }}
+              >
+                Done
+              </Button>
+            </div>
+          </div>
+        )}
+        {routeWoOpen && routeSelectedUids.length > 0 && (
+          <CreateWorkOrderDialog
+            routeAssetUids={routeSelectedUids}
+            onClose={() => setRouteWoOpen(false)}
+          />
+        )}
         {selected && <AssetSidePanel feature={selected} onClose={() => setSelected(null)} />}
         {contextMenu && (
           <MapContextMenu

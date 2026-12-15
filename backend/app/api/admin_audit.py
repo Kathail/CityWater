@@ -15,6 +15,7 @@ from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 from sqlalchemy import delete, func, select
 
+from app.api.search import escape_like
 from app.errors import ValidationError
 from app.extensions import db
 from app.models import AuditLog, User
@@ -24,6 +25,16 @@ from app.services.permissions import require_roles
 admin_audit_bp = Blueprint("admin_audit", __name__, url_prefix="/api/v1/admin/audit-log")
 
 DEFAULT_RETENTION_DAYS = 2555  # ~7 years
+
+
+def _parse_iso_ts(raw: str, *, name: str) -> datetime:
+    try:
+        dt = datetime.fromisoformat(raw)
+    except ValueError as e:
+        raise ValidationError(f"{name} must be an ISO-8601 timestamp", code="bad_timestamp") from e
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt
 
 
 @admin_audit_bp.get("")
@@ -49,11 +60,27 @@ def list_audit_log():
     if action:
         stmt = stmt.where(AuditLog.action == action)
 
+    user_uid = (request.args.get("user_uid") or "").strip()
+    if user_uid:
+        stmt = stmt.where(User.user_uid == user_uid)
+
+    since_raw = (request.args.get("since") or "").strip()
+    if since_raw:
+        stmt = stmt.where(AuditLog.occurred_at >= _parse_iso_ts(since_raw, name="since"))
+
+    until_raw = (request.args.get("until") or "").strip()
+    if until_raw:
+        stmt = stmt.where(AuditLog.occurred_at <= _parse_iso_ts(until_raw, name="until"))
+
     q = (request.args.get("q") or "").strip()
     if q:
-        like = f"%{q}%"
+        like = f"%{escape_like(q)}%"
         stmt = stmt.where(
-            AuditLog.entity_type.ilike(like) | AuditLog.action.ilike(like) | AuditLog.entity_id.ilike(like)
+            AuditLog.entity_type.ilike(like, escape="\\")
+            | AuditLog.action.ilike(like, escape="\\")
+            | AuditLog.entity_id.ilike(like, escape="\\")
+            | User.full_name.ilike(like, escape="\\")
+            | User.user_uid.ilike(like, escape="\\")
         )
 
     total = db.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0

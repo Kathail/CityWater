@@ -12,6 +12,7 @@ import { isOfflineQueuedError } from "../../lib/apiClient";
 import { formatDate, formatDateTime } from "../../lib/format";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
+import { formatDepth, formatDiameter, formatLength, getTenantUnits } from "../../lib/units";
 import { useAuth } from "../auth/useAuth";
 import { listInspections } from "../inspections/api";
 import { listServiceRequests } from "../service-requests/api";
@@ -95,7 +96,8 @@ export function AssetDetailPage() {
   const encSlug = encodeURIComponent(params.slug ?? "");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { user } = useAuth();
+  const { user, tenant } = useAuth();
+  const units = getTenantUnits(tenant?.settings);
   const canWrite = !!user?.roles.some((r) =>
     ["admin", "supervisor", "dispatcher", "tech"].includes(r.code),
   );
@@ -290,7 +292,7 @@ export function AssetDetailPage() {
               className="input"
             />
           </Field>
-          <Field label="Diameter (mm)">
+          <Field label={units === "imperial" ? "Diameter (mm · stored SI)" : "Diameter (mm)"}>
             <input
               type="number"
               value={form.diameter_mm}
@@ -298,7 +300,32 @@ export function AssetDetailPage() {
               onChange={(e) => update("diameter_mm", e.target.value)}
               className="input"
             />
+            {units === "imperial" && form.diameter_mm && (
+              <p className="mt-1 font-mono text-[11px] text-slate-400">
+                ≈ {formatDiameter(form.diameter_mm, "imperial")}
+              </p>
+            )}
           </Field>
+          {(asset.length_m !== null || asset.depth_m !== null) && (
+            <div className="flex flex-wrap gap-4 sm:col-span-2 rounded border border-dashed border-slate-800 bg-slate-950/50 px-3 py-2 text-xs">
+              {asset.length_m !== null && (
+                <div>
+                  <span className="section-label mr-2">Length</span>
+                  <span className="font-mono text-slate-200">
+                    {formatLength(asset.length_m, units)}
+                  </span>
+                </div>
+              )}
+              {asset.depth_m !== null && (
+                <div>
+                  <span className="section-label mr-2">Depth</span>
+                  <span className="font-mono text-slate-200">
+                    {formatDepth(asset.depth_m, units)}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
           <Field label="Manufacturer">
             <input
               value={form.manufacturer}

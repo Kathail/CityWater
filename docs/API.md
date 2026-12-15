@@ -22,16 +22,17 @@ High-level catalog of CityWater HTTP endpoints and conventions.
 | Tenant | `/tenant` | `GET` current tenant profile & settings, `PATCH` tenant settings (admin) |
 | Health | `/healthz`, `/healthz/deep` | Liveness probe + deep readiness (Postgres, PostGIS, Redis) |
 | Dashboard | `/dashboard` | `GET` visibility-scoped operational KPIs, status breakdowns, and overdue counts |
+| Global Search | `/search` | `GET` visibility-scoped cross-entity search across Assets, Work Orders, Service Requests, and Inspections (`?q=`, `?limit=`, `?types=`) |
 | Assets | `/assets`, `/asset-classes` | CRUD on assets, list/edit asset class catalog (catalog edits gated by `ALLOW_ASSET_CLASS_EDITS` env) |
-| Work Orders | `/work-orders` | CRUD, transitions, asset attachments/route stops, tasks, time logs, materials, file attachments (`POST /<wo_number>/attachments`, `GET /<wo_number>/attachments/<id>/download`, `DELETE /<wo_number>/attachments/<id>`), kanban view |
-| WO Templates | `/wo-templates` | `GET`, `POST` reusable work-order blueprints (used by schedules and quick-create) |
+| Work Orders | `/work-orders` | CRUD, `POST /bulk` batch updates/transitions, transitions, asset attachments/route stops, tasks, time logs, materials, file attachments (`POST /<wo_number>/attachments`, `GET /<wo_number>/attachments/<id>/download`, `DELETE /<wo_number>/attachments/<id>`), kanban view |
+| WO Templates | `/wo-templates` | `GET`, `GET /<id>`, `POST`, `PATCH /<id>`, `DELETE /<id>` reusable work-order blueprints (used by schedules and quick-create) |
 | Inspections | `/inspections` | CRUD, status transitions, per-kind structured payload (hydrant flow, valve exercise, manhole, catch basin, lift station, CCTV/PACP), CSV export, PACP XML import |
 | PACP Codes | `/pacp-codes` | `GET` NASSCO PACP defect code reference catalog |
 | Service Requests | `/service-requests` | CRUD, dispatch as WO, intake form, duplicate detection |
 | Resolved | `/work-orders/<wo_number>/resolved`, `/service-requests/<sr_number>/resolved`, `/inspections/<inspection_number>/resolved` | Visibility-checked resolved task-definition schemas & computed entity views |
 | Service Areas | `/service-areas` | CRUD on maintenance districts + water/sewer/storm system polygons; `/containing` spatial lookup |
 | Schedules | `/schedules` | RRULE-driven recurring task scheduler |
-| Crews | `/crews` | `GET`, `POST` operational crews and member rosters |
+| Crews | `/crews` | `GET` (`?include_inactive=true`), `POST`, `PATCH /<id>`, `PUT/POST /<id>/members`, `DELETE /<id>/members/<user_id>` operational crews and member rosters |
 | Daily Assignments | `/daily-assignments` | `GET`, `POST`, `DELETE /<assignment_id>` daily crew/operator dispatch board |
 | Operators | `/operators` | `GET /load` per-operator active workload metrics |
 | Comments | `/comments` | Polymorphic comments on WO/SR/Inspection |
@@ -43,7 +44,7 @@ High-level catalog of CityWater HTTP endpoints and conventions.
 | Tiles | `/tile-layers`, `/tiles/assets/{z}/{x}/{y}.pbf` | Authenticated vector-tile layer catalog (`GET /tile-layers`) and PostGIS MVT tiles |
 | Map overlays | `/map/overlays` | Frontend metadata for layer toggles (visibility-scoped) |
 | Task definitions | `/task-definitions` | Tenant-customisable task catalog |
-| Admin Audit Log | `/admin/audit-log` | `GET` paginated tenant audit log + `POST /cleanup` retention purge (admin-only, minimum 30-day window) |
+| Admin Audit Log | `/admin/audit-log` | `GET` paginated tenant audit log (`?entity_type=`, `?action=`, `?user_uid=`, `?since=`, `?until=`, `?q=`) + `POST /cleanup` retention purge (admin-only, minimum 30-day window) |
 | OpenAPI | `/openapi.json` | Minimal OpenAPI 3.1 schema registry (`components.schemas` only; `paths: {}`) |
 
 ## Response envelope examples

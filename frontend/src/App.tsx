@@ -30,6 +30,16 @@ const AdminAssetClassesPage = lazy(() =>
     default: m.AdminAssetClassesPage,
   })),
 );
+const AdminAuditLogPage = lazy(() =>
+  import("./features/admin/AdminAuditLogPage").then((m) => ({
+    default: m.AdminAuditLogPage,
+  })),
+);
+const AdminCrewsPage = lazy(() =>
+  import("./features/admin/AdminCrewsPage").then((m) => ({
+    default: m.AdminCrewsPage,
+  })),
+);
 const AdminInvitationsPage = lazy(() =>
   import("./features/admin/AdminInvitationsPage").then((m) => ({
     default: m.AdminInvitationsPage,
@@ -37,6 +47,11 @@ const AdminInvitationsPage = lazy(() =>
 );
 const AdminLayout = lazy(() =>
   import("./features/admin/AdminLayout").then((m) => ({ default: m.AdminLayout })),
+);
+const AdminServiceAreasPage = lazy(() =>
+  import("./features/admin/AdminServiceAreasPage").then((m) => ({
+    default: m.AdminServiceAreasPage,
+  })),
 );
 const AdminTaskDefinitionDetailPage = lazy(() =>
   import("./features/admin/AdminTaskDefinitionDetailPage").then((m) => ({
@@ -48,6 +63,11 @@ const AdminTenantPage = lazy(() =>
 );
 const AdminUsersPage = lazy(() =>
   import("./features/admin/AdminUsersPage").then((m) => ({ default: m.AdminUsersPage })),
+);
+const AdminWoTemplatesPage = lazy(() =>
+  import("./features/admin/AdminWoTemplatesPage").then((m) => ({
+    default: m.AdminWoTemplatesPage,
+  })),
 );
 const AssetDetailPage = lazy(() =>
   import("./features/assets/AssetDetailPage").then((m) => ({ default: m.AssetDetailPage })),
@@ -263,6 +283,9 @@ const router = createBrowserRouter(
           <Route index element={lazyElement(<AdminUsersPage />)} />
           <Route path="users" element={lazyElement(<AdminUsersPage />)} />
           <Route path="invitations" element={lazyElement(<AdminInvitationsPage />)} />
+          <Route path="crews" element={lazyElement(<AdminCrewsPage />)} />
+          <Route path="service-areas" element={lazyElement(<AdminServiceAreasPage />)} />
+          <Route path="wo-templates" element={lazyElement(<AdminWoTemplatesPage />)} />
           <Route path="tenant" element={lazyElement(<AdminTenantPage />)} />
           <Route path="asset-classes" element={lazyElement(<AdminAssetClassesPage />)} />
           <Route path="task-definitions" element={lazyElement(<TaskCatalog />)} />
@@ -270,6 +293,7 @@ const router = createBrowserRouter(
             path="task-definitions/:code"
             element={lazyElement(<AdminTaskDefinitionDetailPage />)}
           />
+          <Route path="audit-log" element={lazyElement(<AdminAuditLogPage />)} />
         </Route>
         <Route path="map" element={lazyElement(<MapPage />, <MapFallback />)} />
       </Route>

@@ -131,17 +131,17 @@ describe("apiClient", () => {
       expect(queued[0].url).toBe("/api/v1/work-orders/WO-7");
     });
 
-    it("throws a clear ApiError for offline FormData uploads instead of an opaque TypeError", async () => {
+    it("throws a clear ApiError for non-attachment offline FormData uploads instead of an opaque TypeError", async () => {
       setActiveSessionOwner({ tenantSlug: "acme", userId: 1 });
       vi.stubGlobal("navigator", { onLine: false });
       const fetchMock = vi.fn();
       vi.stubGlobal("fetch", fetchMock);
 
       const fd = new FormData();
-      fd.append("file", new Blob(["hello"], { type: "text/plain" }), "note.txt");
+      fd.append("file", new Blob(["hello"], { type: "text/csv" }), "assets.csv");
 
       await expect(
-        apiFetch("/api/v1/work-orders/WO-7/attachments", {
+        apiFetch("/api/v1/assets/import", {
           method: "POST",
           body: fd,
         }),

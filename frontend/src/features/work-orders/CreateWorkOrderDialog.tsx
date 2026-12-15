@@ -8,6 +8,7 @@ import { isOfflineQueuedError } from "../../lib/apiClient";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
 import {
+  addWoAssets,
   createWorkOrder,
   type WoCategory,
   type WoPriority,
@@ -34,6 +35,8 @@ interface Props {
   onClose: () => void;
   /** Optional lon/lat coordinates pinned from the map context menu. */
   initialLocation?: [number, number] | null;
+  /** Optional ordered asset UIDs selected spatially on the map to create a route WO. */
+  routeAssetUids?: string[];
   /** Prefill the form (used when launched via deep-link from another page). */
   defaults?: {
     asset_uid?: string;
@@ -45,18 +48,24 @@ interface Props {
   };
 }
 
-export function CreateWorkOrderDialog({ onClose, initialLocation, defaults }: Props) {
+export function CreateWorkOrderDialog({
+  onClose,
+  initialLocation,
+  routeAssetUids,
+  defaults,
+}: Props) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { slug } = useParams<{ slug: string }>();
   const templatesQuery = useTemplates();
+  const routeStops = Array.from(new Set((routeAssetUids ?? []).filter(Boolean)));
   const [form, setForm] = useState({
     title: defaults?.title ?? "",
-    type: defaults?.type ?? ("reactive" as WoType),
+    type: defaults?.type ?? ((routeStops.length > 1 ? "planned" : "reactive") as WoType),
     category: defaults?.category ?? ("other" as WoCategory),
     priority: defaults?.priority ?? ("normal" as WoPriority),
     description: defaults?.description ?? "",
-    asset_uid: defaults?.asset_uid ?? "",
+    asset_uid: defaults?.asset_uid ?? routeStops[0] ?? "",
     due_by: "",
     scheduled_for: "",
     from_template_id: 0,
@@ -64,8 +73,8 @@ export function CreateWorkOrderDialog({ onClose, initialLocation, defaults }: Pr
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const create = useMutation<WorkOrderDetail, Error>({
-    mutationFn: () =>
-      createWorkOrder({
+    mutationFn: async () => {
+      const wo = await createWorkOrder({
         title: form.title,
         type: form.type,
         category: form.category,
@@ -78,7 +87,13 @@ export function CreateWorkOrderDialog({ onClose, initialLocation, defaults }: Pr
         due_by: form.due_by ? new Date(form.due_by).toISOString() : undefined,
         scheduled_for: form.scheduled_for ? new Date(form.scheduled_for).toISOString() : undefined,
         from_template_id: form.from_template_id || undefined,
-      }),
+      });
+      const extraStops = routeStops.filter((uid) => uid !== form.asset_uid);
+      if (wo?.wo_number && extraStops.length > 0) {
+        return addWoAssets(wo.wo_number, extraStops, "affected");
+      }
+      return wo;
+    },
     onSuccess: (wo) => {
       queryClient.invalidateQueries({ queryKey: ["work-orders"] });
       queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
@@ -119,11 +134,24 @@ export function CreateWorkOrderDialog({ onClose, initialLocation, defaults }: Pr
     <Modal
       open
       onClose={onClose}
-      title="New work order"
+      title={
+        routeStops.length > 1
+          ? `New route work order (${routeStops.length} stops)`
+          : "New work order"
+      }
       eyebrow={slug ? `Tenant: ${slug}` : undefined}
       dismissible={!create.isPending}
     >
       <form onSubmit={onSubmit} className="space-y-3">
+        {routeStops.length > 0 && (
+          <div className="rounded border border-signal/30 bg-signal/5 px-3 py-2 text-xs">
+            <p className="section-label-signal">Route stops ({routeStops.length})</p>
+            <p className="mt-1 font-mono text-slate-200">
+              {routeStops.slice(0, 6).join(", ")}
+              {routeStops.length > 6 ? ` +${routeStops.length - 6} more` : ""}
+            </p>
+          </div>
+        )}
         <label className="block">
           <span className="text-xs text-slate-300">
             Title{" "}

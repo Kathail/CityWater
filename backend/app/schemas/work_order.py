@@ -172,6 +172,28 @@ class WorkOrderTransition(BaseModel):
     note: str | None = None
 
 
+class WorkOrderBulkAction(BaseModel):
+    wo_numbers: list[str] = Field(min_length=1, max_length=100)
+    assigned_to: int | None = None
+    crew_id: int | None = None
+    priority: WoPriority | None = None
+    transition_to: WoStatus | None = None
+    note: str | None = Field(default=None, max_length=500)
+
+
+class WorkOrderBulkResultRow(BaseModel):
+    wo_number: str
+    ok: bool
+    status: WoStatus | None = None
+    error: str | None = None
+
+
+class WorkOrderBulkResponse(BaseModel):
+    updated: int
+    failed: int
+    results: list[WorkOrderBulkResultRow]
+
+
 WoAssetRole = Literal["primary", "affected", "isolated_by", "witness"]
 
 
@@ -239,18 +261,46 @@ class MaterialCreate(BaseModel):
     unit_cost: Decimal | None = Field(default=None, ge=0, le=Decimal("10000000"))
 
 
+class CrewMemberRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    user_uid: str
+    full_name: str
+    email: str
+    employee_number: str | None = None
+    is_active: bool
+
+
 class CrewRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     name: str
     lead_user_id: int | None = None
+    lead_user_name: str | None = None
     is_active: bool
+    members: list[CrewMemberRead] = Field(default_factory=list)
 
 
 class CrewCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     lead_user_id: int | None = None
+    member_user_ids: list[int] = Field(default_factory=list)
+
+
+class CrewUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    lead_user_id: int | None = None
+    is_active: bool | None = None
+
+
+class CrewMembersReplace(BaseModel):
+    user_ids: list[int] = Field(default_factory=list, max_length=200)
+
+
+class CrewMemberAdd(BaseModel):
+    user_id: int
 
 
 class WoTemplateRead(BaseModel):
@@ -271,4 +321,13 @@ class WoTemplateCreate(BaseModel):
     default_priority: WoPriority = "normal"
     applies_to_classes: list[str] = Field(default_factory=list)
     task_template: list[dict[str, Any]] = Field(default_factory=list)
+    instructions: str | None = None
+
+
+class WoTemplateUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    category: WoCategory | None = None
+    default_priority: WoPriority | None = None
+    applies_to_classes: list[str] | None = None
+    task_template: list[dict[str, Any]] | None = None
     instructions: str | None = None

@@ -90,4 +90,49 @@ describe("ConflictDrawer", () => {
       expect(screen.getByText(/Server returned 409: Work order is locked/i)).toBeInTheDocument();
     });
   });
+
+  it("compares a conflicted PATCH mutation against the live server record", async () => {
+    const db = await getDB();
+    await db.add("mutations", {
+      method: "PATCH",
+      url: "/api/v1/work-orders/WO-77",
+      body: JSON.stringify({ priority: "emergency", resolution: "Isolated main" }),
+      contentType: "application/json",
+      tenantSlug: "acme",
+      userId: 1,
+      enqueuedAt: Date.now(),
+      attempts: 1,
+      status: "conflict",
+      errorStatus: 409,
+      errorMessage: "Modified on server",
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request) => {
+        const u = typeof url === "string" ? url : (url as Request).url;
+        if (u === "/api/v1/work-orders/WO-77") {
+          return new Response(
+            JSON.stringify({ priority: "normal", resolution: "Pending inspection" }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response("not found", { status: 404 });
+      }),
+    );
+
+    render(<ConflictDrawer onClose={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /compare with server/i })).toBeInTheDocument();
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: /compare with server/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Field comparison")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Pending inspection")).toBeInTheDocument();
+    expect(screen.getByText("Isolated main")).toBeInTheDocument();
+  });
 });

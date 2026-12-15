@@ -15,6 +15,7 @@ import { isOfflineQueuedError } from "../../lib/apiClient";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
 import { useAuth } from "../auth/useAuth";
+import { BulkWorkOrderDialog } from "./BulkWorkOrderDialog";
 import { CreateWorkOrderDialog } from "./CreateWorkOrderDialog";
 import { KanbanBoard } from "./KanbanBoard";
 import {
@@ -55,6 +56,8 @@ const WO_LIST_REFERRER_KEY = "wo-list-referrer";
 export function WorkOrderListPage() {
   const [search, setSearch] = useSearchParams();
   const [createOpen, setCreateOpen] = useState(false);
+  const [selectedWos, setSelectedWos] = useState<Set<string>>(() => new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
   const { slug } = useParams<{ slug: string }>();
   const encSlug = encodeURIComponent(slug ?? "");
   const queryClient = useQueryClient();
@@ -62,6 +65,7 @@ export function WorkOrderListPage() {
   const canWrite = !!user?.roles.some((r) =>
     ["admin", "supervisor", "dispatcher", "tech"].includes(r.code),
   );
+  const canBulkEdit = !!user?.roles.some((r) => ["admin", "supervisor"].includes(r.code));
 
   // Stash the current URL+query so the detail page's back link can
   // restore the operator's filters. Cheap to write on every render.
@@ -149,6 +153,29 @@ export function WorkOrderListPage() {
   const woQuery = useWorkOrders(params);
 
   const visibleItems = useMemo(() => woQuery.data?.items ?? [], [woQuery.data]);
+  const visibleWoNumbers = useMemo(() => visibleItems.map((w) => w.wo_number), [visibleItems]);
+  const allVisibleSelected =
+    visibleWoNumbers.length > 0 && visibleWoNumbers.every((n) => selectedWos.has(n));
+
+  function toggleSelectWo(woNumber: string) {
+    setSelectedWos((prev) => {
+      const next = new Set(prev);
+      if (next.has(woNumber)) next.delete(woNumber);
+      else next.add(woNumber);
+      return next;
+    });
+  }
+
+  function toggleSelectAll() {
+    setSelectedWos((prev) => {
+      if (allVisibleSelected) {
+        const next = new Set(prev);
+        for (const n of visibleWoNumbers) next.delete(n);
+        return next;
+      }
+      return new Set([...prev, ...visibleWoNumbers]);
+    });
+  }
 
   const summary = useMemo(() => {
     const items = woQuery.data?.items ?? [];
@@ -365,6 +392,21 @@ export function WorkOrderListPage() {
 
       {view === "list" && (
         <>
+          {canBulkEdit && selectedWos.size > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-md border border-signal/30 bg-signal/5 px-3 py-2 text-sm text-slate-100">
+              <span className="font-mono text-xs font-medium text-signal">
+                {selectedWos.size} selected
+              </span>
+              <span className="flex-1" />
+              <Button size="sm" onClick={() => setBulkOpen(true)}>
+                Bulk edit ({selectedWos.size})
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setSelectedWos(new Set())}>
+                Clear
+              </Button>
+            </div>
+          )}
+
           {woQuery.isError && (
             <ErrorState
               message={translateApiError(woQuery.error)}
@@ -376,6 +418,16 @@ export function WorkOrderListPage() {
             <table className="w-full text-sm">
               <thead className="bg-slate-800/50 text-slate-300">
                 <tr>
+                  {canBulkEdit && (
+                    <th scope="col" className="w-9 px-3 py-2 text-left">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all visible work orders"
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAll}
+                      />
+                    </th>
+                  )}
                   <th scope="col" className="px-3 py-2 text-left">
                     Number
                   </th>
@@ -405,14 +457,17 @@ export function WorkOrderListPage() {
               <tbody>
                 {woQuery.isLoading && (
                   <tr>
-                    <td colSpan={8} className="px-3 py-6 text-center text-slate-400">
+                    <td
+                      colSpan={canBulkEdit ? 9 : 8}
+                      className="px-3 py-6 text-center text-slate-400"
+                    >
                       Loading…
                     </td>
                   </tr>
                 )}
                 {visibleItems.length === 0 && !woQuery.isLoading && (
                   <tr>
-                    <td colSpan={8} className="p-0">
+                    <td colSpan={canBulkEdit ? 9 : 8} className="p-0">
                       <EmptyState
                         title={
                           scope === "active"
@@ -459,6 +514,16 @@ export function WorkOrderListPage() {
                         overdue ? "bg-rose-500/5" : ""
                       }`}
                     >
+                      {canBulkEdit && (
+                        <td className="px-3 py-2">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${w.wo_number}`}
+                            checked={selectedWos.has(w.wo_number)}
+                            onChange={() => toggleSelectWo(w.wo_number)}
+                          />
+                        </td>
+                      )}
                       <td className="px-3 py-2 font-mono text-xs">
                         <Link
                           to={`./${encodeURIComponent(w.wo_number)}`}
@@ -581,6 +646,18 @@ export function WorkOrderListPage() {
           )}
           <KanbanBoard items={woQuery.data?.items ?? []} slug={slug ?? ""} />
         </>
+      )}
+      {bulkOpen && selectedWos.size > 0 && (
+        <BulkWorkOrderDialog
+          woNumbers={Array.from(selectedWos)}
+          onClose={() => setBulkOpen(false)}
+          onDone={() => {
+            setBulkOpen(false);
+            setSelectedWos(new Set());
+            queryClient.invalidateQueries({ queryKey: ["work-orders"] });
+            queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+          }}
+        />
       )}
     </div>
   );
