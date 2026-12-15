@@ -1,5 +1,6 @@
 import { cacheAssetResponse, readAssetResponse } from "./offline/assetCache";
 import type { QueuedFormEntry } from "./offline/db";
+import { reportNetworkFailure, reportNetworkSuccess } from "./offline/networkStatus";
 import { enqueueMutation } from "./offline/queue";
 import { getActiveSessionOwner } from "./offline/sessionOwner";
 
@@ -226,6 +227,7 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
 
   try {
     const response = await fetch(path, { ...init, headers, credentials: "include" });
+    reportNetworkSuccess();
     if (
       response.status === 401 &&
       !path.startsWith("/api/v1/auth/login") &&
@@ -246,8 +248,9 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     }
     return response;
   } catch (err) {
-    // Lie-fi network failure (navigator.onLine === true, but fetch threw TypeError).
+    // Lie-fi / genuine network failure (fetch threw TypeError, not an intentional AbortError).
     if (err instanceof TypeError) {
+      reportNetworkFailure();
       if (isFormData) {
         if (canQueueAttachmentOffline && getActiveSessionOwner() !== null) {
           const formEntries = await serializeFormDataForQueue(init.body as FormData);

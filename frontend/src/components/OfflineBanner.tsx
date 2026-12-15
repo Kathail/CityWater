@@ -1,4 +1,10 @@
 import { useEffect, useState } from "react";
+import {
+  getNetworkReachable,
+  probeConnectivity,
+  reportNetworkSuccess,
+  subscribeNetworkStatus,
+} from "../lib/offline/networkStatus";
 import { type QueueListener, drainQueue, queueCounts, subscribeQueue } from "../lib/offline/queue";
 import { Button } from "./Button";
 
@@ -7,23 +13,41 @@ interface Props {
 }
 
 export function OfflineBanner({ onOpenConflicts }: Props) {
-  const [online, setOnline] = useState<boolean>(
-    typeof navigator === "undefined" ? true : navigator.onLine,
-  );
+  // Start from verified reachability (default true) rather than blindly trusting
+  // `navigator.onLine`, which frequently reports false positives on Linux/VPN/proxy
+  // browsers even when `/healthz` and `/api/v1/*` succeed.
+  const [online, setOnline] = useState<boolean>(getNetworkReachable);
   const [counts, setCounts] = useState({ queued: 0, conflict: 0, failed: 0 });
   const [draining, setDraining] = useState(false);
 
   useEffect(() => {
-    const update = () => setOnline(navigator.onLine);
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
+    const unsubNetwork = subscribeNetworkStatus(setOnline);
+    const onBrowserOnline = () => {
+      reportNetworkSuccess();
+    };
+    const onBrowserOffline = () => {
+      // Confirm real loss of backend reachability before displaying the offline banner.
+      void probeConnectivity();
+    };
+
+    window.addEventListener("online", onBrowserOnline);
+    window.addEventListener("offline", onBrowserOffline);
+
+    // If the browser claims to be offline at mount, verify against `/healthz`
+    // so genuine offline boots still surface the banner while healthy sessions
+    // never flash a false red OFFLINE indicator.
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      void probeConnectivity();
+    }
+
     void queueCounts().then(setCounts);
     const listener: QueueListener = (c) => setCounts(c);
-    const unsub = subscribeQueue(listener);
+    const unsubQueue = subscribeQueue(listener);
     return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
-      unsub();
+      window.removeEventListener("online", onBrowserOnline);
+      window.removeEventListener("offline", onBrowserOffline);
+      unsubNetwork();
+      unsubQueue();
     };
   }, []);
 

@@ -262,7 +262,10 @@ export function AssetSidePanel({
   const attrs = detail?.attrs ?? {};
   const isHydrant = feature.class_code === "WAT_HYD";
   const isWaterAsset = feature.domain === "water" || feature.class_code.startsWith("WAT_");
-  const isSewerAsset = feature.domain === "sewer" || feature.class_code.startsWith("SAN_");
+  const isSewerAsset =
+    feature.domain === "sewer" ||
+    feature.class_code.startsWith("SAN_") ||
+    feature.class_code.startsWith("SEW_");
   const supportsTieNotes = TIE_NOTES_CLASSES.has(feature.class_code);
   const isBagged = Boolean(attrs.bagged) || effectiveStatus === ("out_of_service" as string);
   const bagStatus =
@@ -680,10 +683,22 @@ function PanelShell({
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close panel"
-          className="flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded border border-slate-800 text-slate-400 transition-colors hover:border-slate-700 hover:bg-slate-800 hover:text-slate-100"
+          aria-label="Close"
+          className="field-target flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded border border-slate-700 bg-slate-950/70 text-slate-300 transition-colors hover:border-slate-600 hover:bg-slate-800 hover:text-slate-100"
         >
-          <span aria-hidden="true">✕</span>
+          <svg
+            aria-hidden="true"
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.25"
+            strokeLinecap="round"
+            className="h-4 w-4"
+          >
+            <line x1="6" y1="6" x2="18" y2="18" />
+            <line x1="18" y1="6" x2="6" y2="18" />
+          </svg>
         </button>
       </header>
       {children}

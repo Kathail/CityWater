@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { TenantOut, UserOut } from "../features/auth/api";
+import { reportNetworkSuccess } from "../lib/offline/networkStatus";
 
 /**
  * Operations-console footer. Three zones in a single hairline-topped
@@ -133,6 +134,7 @@ function useHealthz(): Healthz | null {
         // Same-origin via the SPA proxy. No credentials needed for /healthz.
         const r = await fetch("/healthz", { credentials: "omit" });
         if (cancelled) return;
+        reportNetworkSuccess();
         if (!r.ok) {
           // Backend reachable but unhealthy — keep version/env if we
           // already had them, flip db to error.

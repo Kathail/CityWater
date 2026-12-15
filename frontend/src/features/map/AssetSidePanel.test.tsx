@@ -253,4 +253,31 @@ describe("AssetSidePanel smart action strip & ORO/Sewer panels", () => {
     await user.click(screen.getByRole("button", { name: /sewer trace/i }));
     expect(onRunSewerTrace).toHaveBeenCalledWith("SAN-MH-12");
   });
+
+  it("renders a visible high-contrast SVG close button with 44px touch target on sewer mains", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderPanel(
+      <AssetSidePanel
+        feature={{
+          kind: "asset",
+          asset_uid: "SMAIN-00077",
+          class_code: "SEW_MAIN",
+          domain: "sewer",
+          status: "active",
+          condition: 3,
+        }}
+        onClose={onClose}
+        onRunSewerTrace={vi.fn()}
+      />,
+    );
+
+    const closeBtn = screen.getByRole("button", { name: "Close" });
+    expect(closeBtn).toHaveClass("min-h-11", "min-w-11", "text-slate-300");
+    expect(closeBtn.querySelector("svg")).not.toBeNull();
+    expect(closeBtn.textContent).not.toContain("✕");
+
+    await user.click(closeBtn);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

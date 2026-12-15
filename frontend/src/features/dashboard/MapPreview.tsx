@@ -68,6 +68,7 @@ export function MapPreview({ slug, tab }: Props) {
   const mapRef = useRef<MapLibreMap | null>(null);
   const fittedRef = useRef(false);
   const [mapError, setMapError] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
   const overlaysQuery = useMapOverlays();
   const navigate = useNavigate();
 
@@ -98,6 +99,19 @@ export function MapPreview({ slug, tab }: Props) {
       setMapError(true);
       return;
     }
+
+    const onMapError = (evt: { error?: unknown }) => {
+      const msg =
+        evt.error instanceof Error
+          ? evt.error.message
+          : typeof evt.error === "string"
+            ? evt.error
+            : "";
+      if (/webgl/i.test(msg)) {
+        setMapError(true);
+      }
+    };
+    map.on("error", onMapError);
     map.on("load", () => {
       // Service area outlines — drawn first, sit underneath everything.
       map.addSource("areas", {
@@ -293,12 +307,13 @@ export function MapPreview({ slug, tab }: Props) {
 
     return () => {
       ro?.disconnect();
+      map.off("error", onMapError);
       map.off("click", onClick);
       map.remove();
       mapRef.current = null;
       fittedRef.current = false;
     };
-  }, []);
+  }, [retryNonce]);
 
   // Ref the navigate + slug so the click handler (set up once at
   // mount) always sees the latest values without re-binding.
@@ -387,26 +402,71 @@ export function MapPreview({ slug, tab }: Props) {
         </div>
       </header>
 
-      <div className="relative aspect-[16/9] w-full overflow-hidden">
+      <div className="relative aspect-[16/9] min-h-[220px] w-full overflow-hidden">
         {mapError ? (
-          <div className="flex h-full w-full items-center justify-center bg-slate-950 p-4 text-xs text-slate-400">
-            Map preview unavailable in this browser.
+          <div
+            role="alert"
+            className="relative z-10 flex h-full min-h-[220px] w-full items-center justify-center bg-slate-950 px-4 pb-4 pt-12"
+          >
+            <div className="console-panel w-full max-w-md border-rose-500/40 bg-slate-900/95 p-4 text-xs text-slate-200">
+              <div className="flex items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className="inline-block h-2 w-2 rounded-full bg-rose-400"
+                />
+                <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-rose-300">
+                  Map unavailable
+                </p>
+              </div>
+              <p className="mt-1.5 text-slate-300">
+                WebGL map preview could not start in this browser. Live operational data remains
+                available ({wos} open WOs · {srs} active SRs).
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMapError(false);
+                    setRetryNonce((n) => n + 1);
+                  }}
+                  className="btn-primary btn-sm"
+                >
+                  Retry
+                </button>
+                <Link to={`/${encSlug}/assets`} className="btn-secondary btn-sm">
+                  Browse Assets
+                </Link>
+                <Link to={`/${encSlug}/work-orders`} className="btn-ghost btn-sm">
+                  Work Orders
+                </Link>
+              </div>
+            </div>
           </div>
         ) : (
           <div ref={containerRef} className="h-full w-full" />
         )}
         {/* Top overlay bar — keeps zone caption and Open Map link cleanly
             separated without overlapping on narrower split-screen windows. */}
-        <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-wrap items-start justify-between gap-2">
+        <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex flex-wrap items-start justify-between gap-2">
           {areaLabel ? (
-            <div
-              aria-hidden
-              className="flex max-w-full items-baseline gap-1.5 rounded border border-slate-700/60 bg-slate-950/80 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.18em] text-slate-300 backdrop-blur"
-            >
-              <span
-                aria-hidden
-                className="inline-block h-px w-3 shrink-0 border-b border-dashed border-slate-400"
-              />
+            <div className="flex max-w-full items-center gap-1.5 rounded border border-slate-700/60 bg-slate-950/85 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.18em] text-slate-200 backdrop-blur">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 12 12"
+                fill="none"
+                className="h-3 w-3 shrink-0 text-signal/80"
+              >
+                <rect
+                  x="1.5"
+                  y="2"
+                  width="9"
+                  height="8"
+                  rx="1"
+                  stroke="currentColor"
+                  strokeWidth="1.25"
+                  strokeDasharray="2 1.5"
+                />
+              </svg>
               <span className="truncate">{areaLabel}</span>
             </div>
           ) : (

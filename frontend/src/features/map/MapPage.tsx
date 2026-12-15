@@ -386,6 +386,8 @@ export function MapPage() {
   const [newWoTitle, setNewWoTitle] = useState<string | null>(null);
   const [newSrCoords, setNewSrCoords] = useState<[number, number] | null>(null);
   const [mapInitError, setMapInitError] = useState<string | null>(null);
+  const [mapRetryNonce, setMapRetryNonce] = useState(0);
+  const [mapReadyTick, setMapReadyTick] = useState(0);
   const [currentZoom, setCurrentZoom] = useState<number>(initialView.current.zoom);
   // Layers-drawer state — used on mobile (<md) and as a hide-toggle
   // on desktop. On mobile, the panel slides over the map; on desktop,
@@ -425,13 +427,25 @@ export function MapPage() {
     // (primary trunk mains + clustered WOs/SRs) instead of turning all 20+
     // asset classes on at once.
     const SENTINEL = scopedStorageKey("map.classesInitV2", slug);
-    if (window.localStorage.getItem(SENTINEL) === null) {
+    let alreadyInitialized = false;
+    try {
+      alreadyInitialized =
+        typeof window.localStorage?.getItem === "function" &&
+        window.localStorage.getItem(SENTINEL) !== null;
+    } catch {
+      alreadyInitialized = false;
+    }
+    if (!alreadyInitialized) {
       const preset = getPresetConfig("operations", tileLayersQuery.data);
       setVisibleClasses(preset.visibleClasses);
       setShowWos(preset.showWos);
       setShowSrs(preset.showSrs);
       setShowHydrantFlow(preset.showHydrantFlow);
-      window.localStorage.setItem(SENTINEL, "1");
+      try {
+        window.localStorage?.setItem?.(SENTINEL, "1");
+      } catch {
+        // Ignore storage errors in private browsing or restricted contexts.
+      }
     }
   }, [tileLayersQuery.data, setVisibleClasses, setShowWos, setShowSrs, setShowHydrantFlow, slug]);
 
@@ -469,12 +483,28 @@ export function MapPage() {
       map.addControl(new maplibregl.ScaleControl({ unit: "metric" }));
       mapRef.current = map;
       setMapInitError(null);
+      setMapReadyTick((t) => t + 1);
     } catch {
       setMapInitError(
         "Unable to initialize interactive WebGL map. Check browser graphics settings or reload.",
       );
       return;
     }
+
+    const onMapError = (evt: { error?: unknown }) => {
+      const msg =
+        evt.error instanceof Error
+          ? evt.error.message
+          : typeof evt.error === "string"
+            ? evt.error
+            : "";
+      if (/webgl/i.test(msg)) {
+        setMapInitError(
+          "Unable to initialize interactive WebGL map. Check browser graphics settings or reload.",
+        );
+      }
+    };
+    map.on("error", onMapError);
 
     // Push center/zoom to the URL on every moveend, debounced so a
     // smooth pan doesn't generate dozens of history entries. Replace
@@ -501,12 +531,13 @@ export function MapPage() {
 
     return () => {
       if (urlWriteTimer !== null) window.clearTimeout(urlWriteTimer);
+      map.off("error", onMapError);
       map.off("moveend", onMoveEnd);
       map.off("zoomend", onZoom);
       map.remove();
       mapRef.current = null;
     };
-  }, []);
+  }, [mapRetryNonce]);
 
   // Latest setSearch reference for the moveend handler (so we don't
   // rebind it every render). Uses functional setSearch so concurrent
@@ -633,6 +664,11 @@ export function MapPage() {
   const lastHandledAddressRef = useRef<string | null>(null);
 
   useEffect(() => {
+    if (!searchIsolateParam) lastHandledIsolateRef.current = null;
+    if (!searchSewerTraceParam) lastHandledSewerRef.current = null;
+    if (!searchAddressIdParam) lastHandledAddressRef.current = null;
+    if (!searchFocusParam) lastHandledFocusRef.current = null;
+
     if (searchIsolateParam && lastHandledIsolateRef.current !== searchIsolateParam) {
       lastHandledIsolateRef.current = searchIsolateParam;
       lastHandledFocusRef.current = searchIsolateParam;
@@ -752,7 +788,11 @@ export function MapPage() {
     const map = mapRef.current;
     if (!map) return;
     suppressUrlWrite.current = true;
-    map.fitBounds(bbox, { padding: 40, duration: 600, maxZoom: 16 });
+    map.fitBounds(bbox, {
+      padding: 40,
+      duration: prefersReducedMotion() ? 0 : 600,
+      maxZoom: 16,
+    });
     setAreaKindsVisible((prev) => {
       if (prev.has(feature.properties.area_kind)) return prev;
       const next = new Set(prev);
@@ -1412,7 +1452,7 @@ export function MapPage() {
       map.off("load", maybeRun);
       map.off("styledata", maybeRun);
     };
-  }, [tileLayersQuery.data, basemap]);
+  }, [tileLayersQuery.data, basemap, mapReadyTick]);
 
   // Sync layer visibility. `layersAddedTick` ensures this runs once
   // ensureLayers has actually added the layers — without that, this
@@ -2302,11 +2342,48 @@ export function MapPage() {
           {mapInitError ? (
             <div
               role="alert"
-              className="flex flex-1 w-full items-center justify-center bg-slate-950 p-6"
+              className={`relative z-10 flex min-h-[24rem] flex-1 w-full items-center justify-center bg-slate-950 px-4 pb-10 pt-20 sm:px-6 ${
+                selected || selectedHouse || scadaOpen ? "md:pr-[26rem]" : ""
+              }`}
             >
-              <div className="max-w-md rounded-md border border-rose-500/40 bg-slate-900 p-5 text-sm text-slate-200">
-                <p className="section-label text-rose-300">Map unavailable</p>
-                <p className="mt-2">{mapInitError}</p>
+              <div className="console-panel w-full max-w-lg border-rose-500/40 bg-slate-900/95 p-6 text-sm text-slate-200">
+                <div className="flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="inline-block h-2 w-2 shrink-0 rounded-full bg-rose-400"
+                  />
+                  <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.22em] text-rose-300">
+                    Map unavailable
+                  </p>
+                </div>
+                <h2 className="mt-2 text-base font-semibold tracking-tight text-slate-100">
+                  Interactive WebGL map could not start
+                </h2>
+                <p className="mt-1.5 text-sm text-slate-300">{mapInitError}</p>
+                <p className="mt-2 text-xs text-slate-400">
+                  This commonly happens on remote desktop sessions or workstations with browser
+                  WebGL disabled. Asset records, work orders, service requests, and reports remain
+                  fully accessible.
+                </p>
+                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-dashed border-slate-800 pt-4">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    onClick={() => {
+                      setMapInitError(null);
+                      setMapRetryNonce((n) => n + 1);
+                    }}
+                  >
+                    Retry map
+                  </Button>
+                  <Link to={`/${encSlug}/assets`} className="btn-secondary btn-sm">
+                    Browse Assets
+                  </Link>
+                  <Link to={`/${encSlug}/work-orders`} className="btn-ghost btn-sm">
+                    Work Orders
+                  </Link>
+                </div>
               </div>
             </div>
           ) : (
@@ -2324,7 +2401,7 @@ export function MapPage() {
                 type="button"
                 onClick={() => setLayersOpen(true)}
                 aria-label="Show layers panel"
-                className="flex items-baseline gap-2 rounded border border-slate-800 bg-slate-950/90 px-3 py-1.5 backdrop-blur transition-colors hover:border-signal/40 hover:text-signal"
+                className="field-target flex items-center gap-2 rounded border border-slate-800 bg-slate-950/90 px-3 py-1.5 backdrop-blur transition-colors hover:border-signal/40 hover:text-signal"
               >
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
@@ -2378,7 +2455,7 @@ export function MapPage() {
                     return next;
                   });
                 }}
-                className={`flex items-baseline gap-2 rounded border px-3 py-1.5 backdrop-blur transition-colors ${
+                className={`field-target flex items-center gap-2 rounded border px-3 py-1.5 backdrop-blur transition-colors ${
                   routeSelectMode
                     ? "border-signal/60 bg-signal/20 text-signal"
                     : "border-slate-800 bg-slate-950/90 text-slate-300 hover:border-signal/40 hover:text-signal"
@@ -2404,7 +2481,7 @@ export function MapPage() {
                   return next;
                 })
               }
-              className={`flex items-baseline gap-2 rounded border px-3 py-1.5 backdrop-blur transition-colors ${
+              className={`field-target flex items-center gap-2 rounded border px-3 py-1.5 backdrop-blur transition-colors ${
                 scadaOpen
                   ? "border-signal/60 bg-signal/20 text-signal"
                   : "border-slate-800 bg-slate-950/90 text-slate-300 hover:border-signal/40 hover:text-signal"
@@ -2417,7 +2494,7 @@ export function MapPage() {
             <MapSearchBar onPick={flyToHit} className="w-full" />
           </div>
         </div>
-        {!routeSelectMode && currentZoom < 15 && (
+        {!mapInitError && !routeSelectMode && currentZoom < 15 && (
           <div
             aria-live="polite"
             className="pointer-events-none absolute bottom-10 left-3 z-10 rounded border border-slate-800 bg-slate-950/85 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-300 backdrop-blur"

@@ -2,6 +2,15 @@ export { cacheAssetResponse, clearAssetCache, readAssetResponse } from "./assetC
 export { _resetDBForTests, getDB } from "./db";
 export type { AssetCacheEntry, MutationStatus, QueuedFormEntry, QueuedMutation } from "./db";
 export {
+  _resetNetworkStatusForTests,
+  getNetworkReachable,
+  probeConnectivity,
+  reportNetworkFailure,
+  reportNetworkSuccess,
+  subscribeNetworkStatus,
+} from "./networkStatus";
+export type { NetworkListener } from "./networkStatus";
+export {
   clearMutations,
   discardMutation,
   drainQueue,

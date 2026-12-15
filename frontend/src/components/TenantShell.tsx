@@ -333,7 +333,7 @@ function TenantShellContent() {
 
       {/* Mobile / Field Mode top bar — always shown in Field Mode or below md breakpoint. */}
       <header
-        className={`items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-3 py-2 ${
+        className={`items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-3 py-2 print:hidden ${
           fieldMode ? "flex" : "flex md:hidden"
         }`}
       >
@@ -444,8 +444,8 @@ function TenantShellContent() {
         <main
           id="main-content"
           tabIndex={-1}
-          className={`flex flex-1 min-h-0 flex-col overflow-auto bg-slate-950 outline-none ${
-            fieldMode ? "field-main-pad" : ""
+          className={`flex flex-1 min-h-0 flex-col overflow-auto bg-slate-950 outline-none print:overflow-visible ${
+            fieldMode ? "field-main-pad print:pb-0" : ""
           }`}
         >
           <ShiftHeaderBar

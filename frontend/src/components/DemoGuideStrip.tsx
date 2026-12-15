@@ -121,7 +121,7 @@ export function DemoGuideStrip({ slug }: DemoGuideStripProps) {
           type="button"
           disabled={busyAction !== null}
           onClick={handleIsolate}
-          className="inline-flex min-h-8 items-center rounded border border-signal/50 bg-signal/15 px-2.5 py-1 text-xs font-medium text-signal transition-colors hover:bg-signal/25 disabled:opacity-50"
+          className="field-target inline-flex min-h-8 items-center rounded border border-signal/50 bg-signal/15 px-2.5 py-1 text-xs font-medium text-signal transition-colors hover:bg-signal/25 disabled:opacity-50"
         >
           {busyAction === "isolate" ? "Opening isolation…" : "Try: Isolate a Watermain Break"}
         </button>
@@ -129,7 +129,7 @@ export function DemoGuideStrip({ slug }: DemoGuideStripProps) {
           type="button"
           disabled={busyAction !== null}
           onClick={handleSewerTrace}
-          className="inline-flex min-h-8 items-center rounded border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-slate-600 hover:text-white disabled:opacity-50"
+          className="field-target inline-flex min-h-8 items-center rounded border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-slate-600 hover:text-white disabled:opacity-50"
         >
           {busyAction === "sewer" ? "Tracing manholes…" : "Try: Find Sewer Jetting Manholes"}
         </button>
@@ -137,7 +137,7 @@ export function DemoGuideStrip({ slug }: DemoGuideStripProps) {
           type="button"
           disabled={busyAction !== null}
           onClick={handlePreviewBreakPdf}
-          className="inline-flex min-h-8 items-center rounded border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-slate-600 hover:text-white disabled:opacity-50"
+          className="field-target inline-flex min-h-8 items-center rounded border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-slate-600 hover:text-white disabled:opacity-50"
         >
           {busyAction === "pdf" ? "Opening PDF…" : "Try: Preview a Break Report PDF"}
         </button>
@@ -146,7 +146,7 @@ export function DemoGuideStrip({ slug }: DemoGuideStripProps) {
         type="button"
         onClick={handleDismiss}
         aria-label="Dismiss guided tour"
-        className="inline-flex min-h-8 items-center rounded px-2 py-1 text-xs text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-100"
+        className="field-target inline-flex min-h-8 items-center rounded px-2 py-1 text-xs text-slate-300 transition-colors hover:bg-slate-800 hover:text-slate-100"
       >
         Dismiss
       </button>

@@ -11,7 +11,7 @@ export function DemoBanner() {
     <div
       role="region"
       aria-label="Demo environment notice"
-      className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-500/20 bg-emerald-500/5 px-4 py-2 text-xs text-emerald-100"
+      className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-500/20 bg-emerald-500/5 px-4 py-2 text-xs text-emerald-100 print:hidden"
     >
       <p className="flex items-center gap-2">
         <span
@@ -29,7 +29,7 @@ export function DemoBanner() {
         </span>
       </p>
       <p className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.18em]">
-        <span className="text-emerald-300/60">Questions</span>
+        <span className="text-emerald-300">Questions</span>
         <a href="mailto:contact@citywater.ca" className="text-emerald-200 hover:text-emerald-100">
           contact@citywater.ca
         </a>

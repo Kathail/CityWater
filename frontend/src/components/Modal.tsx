@@ -123,7 +123,7 @@ export function Modal({
     <div
       className={`fixed inset-0 ${zIndexClass} flex ${
         isDrawer ? "justify-end" : "items-center justify-center p-4"
-      } bg-slate-950/75 backdrop-blur-sm`}
+      } bg-slate-950/75 backdrop-blur-sm print:static print:inset-auto print:block print:bg-white print:p-0`}
       onMouseDown={(e) => {
         if (dismissible && e.target === e.currentTarget) {
           onClose();
@@ -138,12 +138,12 @@ export function Modal({
         tabIndex={-1}
         className={
           isDrawer
-            ? `flex h-full w-full ${maxWidthClass} flex-col border-l border-slate-800 bg-slate-900 text-slate-100 outline-none`
-            : `max-h-[90dvh] w-full ${maxWidthClass} overflow-y-auto rounded-md border border-slate-700 bg-slate-900 p-5 text-slate-100 outline-none`
+            ? `flex h-full w-full ${maxWidthClass} flex-col border-l border-slate-800 bg-slate-900 text-slate-100 outline-none print:h-auto print:max-w-none print:border-0 print:bg-white print:text-black`
+            : `max-h-[90dvh] w-full ${maxWidthClass} overflow-y-auto rounded-md border border-slate-700 bg-slate-900 p-5 text-slate-100 outline-none print:max-h-none print:max-w-none print:overflow-visible print:border-0 print:bg-white print:p-0 print:text-black`
         }
       >
         <div
-          className={`flex items-start justify-between gap-3 ${
+          className={`flex items-start justify-between gap-3 print:hidden ${
             isDrawer
               ? "border-b border-dashed border-slate-800 px-4 py-3"
               : "mb-4 border-b border-dashed border-slate-800 pb-3"
@@ -160,9 +160,21 @@ export function Modal({
               type="button"
               onClick={onClose}
               aria-label={`Close ${title}`}
-              className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded border border-slate-800 text-slate-400 transition-colors hover:border-slate-700 hover:bg-slate-800 hover:text-slate-100 sm:min-h-9 sm:min-w-9"
+              className="field-target flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded border border-slate-700 bg-slate-950/70 text-slate-300 transition-colors hover:border-slate-600 hover:bg-slate-800 hover:text-slate-100 sm:min-h-9 sm:min-w-9"
             >
-              <span aria-hidden="true">✕</span>
+              <svg
+                aria-hidden="true"
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.25"
+                strokeLinecap="round"
+                className="h-4 w-4"
+              >
+                <line x1="6" y1="6" x2="18" y2="18" />
+                <line x1="18" y1="6" x2="6" y2="18" />
+              </svg>
             </button>
           )}
         </div>

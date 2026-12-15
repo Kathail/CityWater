@@ -131,7 +131,7 @@ export function ShiftHeaderBar({
       <div
         role="region"
         aria-label="Shift operations bar"
-        className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-slate-800 bg-slate-900/90 px-3 py-1.5 sm:px-4"
+        className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-slate-800 bg-slate-900/90 px-3 py-1.5 sm:px-4 print:hidden"
       >
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           {canMutateProfile ? (

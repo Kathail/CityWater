@@ -47,9 +47,21 @@ export function ToastHost() {
               type="button"
               aria-label="Dismiss"
               onClick={() => dismissToast(t.id)}
-              className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded text-slate-400 transition-colors hover:bg-slate-800/60 hover:text-slate-100 sm:min-h-8 sm:min-w-8"
+              className="field-target inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded text-slate-300 transition-colors hover:bg-slate-800/60 hover:text-slate-100 sm:min-h-9 sm:min-w-9"
             >
-              <span aria-hidden="true">✕</span>
+              <svg
+                aria-hidden="true"
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.25"
+                strokeLinecap="round"
+                className="h-4 w-4"
+              >
+                <line x1="6" y1="6" x2="18" y2="18" />
+                <line x1="18" y1="6" x2="6" y2="18" />
+              </svg>
             </button>
           </div>
         );

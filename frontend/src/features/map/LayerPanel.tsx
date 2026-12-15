@@ -168,7 +168,7 @@ export function LayerPanel({
               type="button"
               onClick={onClose}
               aria-label="Hide layers panel"
-              className="flex min-h-9 min-w-9 items-center justify-center rounded border border-transparent text-slate-400 transition-colors hover:border-slate-700 hover:bg-slate-800 hover:text-signal"
+              className="field-target flex min-h-11 min-w-11 items-center justify-center rounded border border-transparent text-slate-300 transition-colors hover:border-slate-700 hover:bg-slate-800 hover:text-signal sm:min-h-9 sm:min-w-9"
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"

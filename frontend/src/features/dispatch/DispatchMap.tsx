@@ -267,6 +267,7 @@ function DispatchMapCanvas({
   const [showWos, setShowWos] = useState(true);
   const [styleReadyTick, setStyleReadyTick] = useState(0);
   const [mapInitError, setMapInitError] = useState<string | null>(null);
+  const [mapRetryNonce, setMapRetryNonce] = useState(0);
   const [selected, setSelected] = useState<MapSelection | null>(null);
 
   const encSlug = encodeURIComponent(slug);
@@ -488,6 +489,21 @@ function DispatchMapCanvas({
       return;
     }
 
+    const handleMapError = (evt: { error?: unknown }) => {
+      const msg =
+        evt.error instanceof Error
+          ? evt.error.message
+          : typeof evt.error === "string"
+            ? evt.error
+            : "";
+      if (/webgl/i.test(msg)) {
+        setMapInitError(
+          "Unable to initialize interactive WebGL dispatch map. Operational tabs remain fully active.",
+        );
+      }
+    };
+    map.on("error", handleMapError);
+
     const handleLoad = () => {
       ensureLayers(map);
     };
@@ -558,6 +574,7 @@ function DispatchMapCanvas({
 
     return () => {
       ro?.disconnect();
+      map.off("error", handleMapError);
       map.off("load", handleLoad);
       map.off("click", handleClick);
       for (const layerId of INTERACTIVE_LAYERS) {
@@ -567,7 +584,7 @@ function DispatchMapCanvas({
       map.remove();
       mapRef.current = null;
     };
-  }, [ensureLayers]);
+  }, [ensureLayers, mapRetryNonce]);
 
   // Swap basemap style and restore GeoJSON layers once style reloads.
   useEffect(() => {
@@ -677,32 +694,61 @@ function DispatchMapCanvas({
   if (mapInitError) {
     return (
       <div
-        role="region"
-        aria-label="Live operational dispatch map fallback"
-        className={`flex min-h-[360px] flex-col justify-between rounded-md border border-slate-800 bg-slate-900/60 p-4 ${className}`.trim()}
+        role="alert"
+        aria-label="Live operational dispatch map unavailable"
+        className={`relative z-10 flex min-h-[380px] w-full items-center justify-center rounded-md border border-slate-800 bg-slate-950 p-6 ${className}`.trim()}
       >
-        <div>
-          <p className="section-label">Operational Map · Unavailable</p>
-          <p className="mt-2 text-sm text-slate-300">{mapInitError}</p>
-        </div>
-        <div className="mt-4 grid grid-cols-3 gap-2 border-t border-dashed border-slate-800 pt-3 font-mono text-xs">
-          <div>
-            <p className="text-slate-400">PLOTTED CREWS</p>
-            <p className="mt-0.5 text-base font-semibold text-slate-100">
-              {crewsGeoJson.features.length}
+        <div className="console-panel w-full max-w-lg border-rose-500/40 bg-slate-900/95 p-6 text-sm text-slate-200">
+          <div className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="inline-block h-2 w-2 shrink-0 rounded-full bg-rose-400"
+            />
+            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.22em] text-rose-300">
+              Map unavailable
             </p>
           </div>
-          <div>
-            <p className="text-slate-400">QUEUE PINS</p>
-            <p className="mt-0.5 text-base font-semibold text-slate-100">
-              {srsGeoJson.features.length}
-            </p>
+          <h3 className="mt-2 text-base font-semibold tracking-tight text-slate-100">
+            Interactive WebGL dispatch map could not start
+          </h3>
+          <p className="mt-1.5 text-sm text-slate-300">{mapInitError}</p>
+          <div className="mt-4 grid grid-cols-3 gap-2 border-y border-dashed border-slate-800 py-3 font-mono text-xs">
+            <div>
+              <p className="text-slate-400">PLOTTED CREWS</p>
+              <p className="mt-0.5 text-base font-semibold text-slate-100">
+                {crewsGeoJson.features.length}
+              </p>
+            </div>
+            <div>
+              <p className="text-slate-400">QUEUE PINS</p>
+              <p className="mt-0.5 text-base font-semibold text-slate-100">
+                {srsGeoJson.features.length}
+              </p>
+            </div>
+            <div>
+              <p className="text-slate-400">ACTIVE WOS</p>
+              <p className="mt-0.5 text-base font-semibold text-slate-100">
+                {wosGeoJson.features.length}
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="text-slate-400">ACTIVE WOS</p>
-            <p className="mt-0.5 text-base font-semibold text-slate-100">
-              {wosGeoJson.features.length}
-            </p>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setMapInitError(null);
+                setMapRetryNonce((n) => n + 1);
+              }}
+              className="btn-primary btn-sm"
+            >
+              Retry map
+            </button>
+            <Link to={`/${encSlug}/work-orders`} className="btn-secondary btn-sm">
+              Work Orders
+            </Link>
+            <Link to={`/${encSlug}/assets`} className="btn-ghost btn-sm">
+              Browse Assets
+            </Link>
           </div>
         </div>
       </div>
@@ -886,9 +932,21 @@ function DispatchMapCanvas({
               type="button"
               aria-label="Close map selection"
               onClick={() => setSelected(null)}
-              className="rounded px-1.5 py-0.5 font-mono text-xs text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              className="field-target flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded border border-slate-700 bg-slate-900/80 text-slate-300 transition-colors hover:border-slate-600 hover:bg-slate-800 hover:text-slate-100 sm:min-h-8 sm:min-w-8"
             >
-              ×
+              <svg
+                aria-hidden="true"
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.25"
+                strokeLinecap="round"
+                className="h-3.5 w-3.5"
+              >
+                <line x1="6" y1="6" x2="18" y2="18" />
+                <line x1="18" y1="6" x2="6" y2="18" />
+              </svg>
             </button>
           </div>
         </div>
