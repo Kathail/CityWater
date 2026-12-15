@@ -916,16 +916,22 @@ def link_addresses_to_nearest_streets(tenant_id: int) -> int:
     res = db.session.execute(
         text(
             """
+            WITH matched AS (
+                SELECT a.id AS addr_id, s.id AS street_id
+                FROM gis_addresses a
+                CROSS JOIN LATERAL (
+                    SELECT gs.id
+                    FROM gis_streets gs
+                    WHERE gs.tenant_id = a.tenant_id
+                    ORDER BY gs.geom_utm <-> a.geom_utm
+                    LIMIT 1
+                ) s
+                WHERE a.tenant_id = :tenant_id
+            )
             UPDATE gis_addresses a
-            SET nearest_street_id = s.id
-            FROM LATERAL (
-                SELECT gs.id
-                FROM gis_streets gs
-                WHERE gs.tenant_id = a.tenant_id
-                ORDER BY gs.geom_utm <-> a.geom_utm
-                LIMIT 1
-            ) s
-            WHERE a.tenant_id = :tenant_id
+            SET nearest_street_id = matched.street_id
+            FROM matched
+            WHERE a.id = matched.addr_id
             """
         ),
         {"tenant_id": tenant_id},
