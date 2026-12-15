@@ -72,9 +72,9 @@ Multi-tenant municipal asset and work management platform for water distribution
 - [x] **Maintenance & Operations Rollup** (`/api/v1/reports/maintenance-summary`) splitting **Internal vs. Contracted Spend** by district and system
 
 ### Phase 4A: 1-to-2-Click Operations Map & ORO / Sewer Overlays (Frontend)
-- [ ] Selectable Timmins houses with per-house water/sewer service console panel and editable `font-mono` **`Tie Notes`** on Valves, Curb Stops, and Cleanouts
-- [ ] **3-Button Smart Action Strip** per map entity (single `#67e8f9` primary CTA), desktop right-click map menu, instant reversible actions with 8-second `Undo` toast (reserving confirmation modals for safety gates like 811 emergency overrides), and verb-first `CommandPalette` chips (`[Map]` `[Isolate]` `[Backup]` `[New WO]`)
-- [ ] ORO Impact Review Card (single `Instrument Serif` hero numeral), Sewer Clearing map overlay (`SETUP MH` / `CHECK MH`), and 1-tap **`Log Residual`** & **`Bag Out of Service`** controls
+- [x] Selectable Timmins houses with per-house water/sewer service console panel and editable `font-mono` **`Tie Notes`** on Valves, Curb Stops, and Cleanouts
+- [x] **3-Button Smart Action Strip** per map entity (single `#67e8f9` primary CTA), desktop right-click map menu, instant reversible actions with 8-second `Undo` toast (reserving confirmation modals for safety gates like 811 emergency overrides), and verb-first `CommandPalette` chips (`[Map]` `[Isolate]` `[Backup]` `[New WO]`)
+- [x] ORO Impact Review Card (single `Instrument Serif` hero numeral), Sewer Clearing map overlay (`SETUP MH` / `CHECK MH`), and 1-tap **`Log Residual`** & **`Bag Out of Service`** controls
 
 ### Phase 4B: Report Drawers, Contractor UI & Printable Truck Sheets (Frontend)
 - [ ] Auto-populated **Post-Incident Report Review** drawer on Watermain Break and Sewer Backup WO closeout (1-tap field chips + **`Finalize & Export PDF`**)
