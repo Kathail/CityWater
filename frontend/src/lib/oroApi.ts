@@ -9,6 +9,8 @@ export interface OroAssetSummary {
   condition: number | null;
   criticality: number | null;
   diameter_mm: number | null;
+  turns_to_close?: number | null;
+  bagged?: boolean;
   tie_notes?: string | null;
   operable?: boolean;
   inoperable_reason?: string | null;
@@ -41,6 +43,9 @@ export interface OroAffectedAddress {
   curb_stop_tie_notes?: string | null;
   cleanout_tie_notes?: string | null;
   main_asset_id?: number | null;
+  lat?: number | null;
+  lng?: number | null;
+  lateral_geometry?: { type: string; coordinates: unknown } | null;
 }
 
 export interface OroCriticalFacilityAlert extends OroAffectedAddress {
@@ -121,6 +126,7 @@ export interface IsolationDispatchRequest {
   priority?: OroPriority;
   spatial_fallback?: boolean;
   radius_m?: number;
+  bypass_valve_ids?: number[];
 }
 
 export interface IsolationDispatchResponse {
@@ -281,17 +287,27 @@ export interface WaterQualityReadingsResponse {
 
 export const OREG_170_MIN_FREE_CHLORINE_MG_L = 0.05;
 
+function appendBypassValveIds(qs: string, bypassValveIds?: number[]): string {
+  const clean = (bypassValveIds ?? []).filter((id) => Number.isInteger(id) && id > 0);
+  if (clean.length === 0) return qs;
+  const suffix = `bypass_valve_ids=${clean.join(",")}`;
+  return qs ? `${qs}&${suffix}` : suffix;
+}
+
 export function getOroIsolationTrace(
   assetUid: string,
-  options?: { spatial_fallback?: boolean; radius_m?: number },
+  options?: { spatial_fallback?: boolean; radius_m?: number; bypass_valve_ids?: number[] },
 ): Promise<OroIsolationTraceResponse> {
   const params = new URLSearchParams();
   params.set("spatial_fallback", options?.spatial_fallback === false ? "false" : "true");
   params.set("radius_m", String(options?.radius_m ?? 150));
+  const qs = appendBypassValveIds(params.toString(), options?.bypass_valve_ids);
   return apiJson<OroIsolationTraceResponse>(
-    `/api/v1/assets/${encodeURIComponent(assetUid)}/isolation?${params.toString()}`,
+    `/api/v1/assets/${encodeURIComponent(assetUid)}/isolation?${qs}`,
   );
 }
+
+export const fetchIsolationTrace = getOroIsolationTrace;
 
 export function dispatchIsolationWorkOrder(
   assetUid: string,
@@ -308,12 +324,13 @@ export function dispatchIsolationWorkOrder(
 
 export function doorHangerPdfUrl(
   assetUid: string,
-  options?: { spatial_fallback?: boolean; radius_m?: number },
+  options?: { spatial_fallback?: boolean; radius_m?: number; bypass_valve_ids?: number[] },
 ): string {
   const params = new URLSearchParams();
   params.set("spatial_fallback", options?.spatial_fallback === false ? "false" : "true");
   if (options?.radius_m) params.set("radius_m", String(options.radius_m));
-  return `/api/v1/assets/${encodeURIComponent(assetUid)}/door-hanger.pdf?${params.toString()}`;
+  const qs = appendBypassValveIds(params.toString(), options?.bypass_valve_ids);
+  return `/api/v1/assets/${encodeURIComponent(assetUid)}/door-hanger.pdf?${qs}`;
 }
 
 export function getSewerClearingTrace(

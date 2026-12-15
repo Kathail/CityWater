@@ -89,10 +89,12 @@ def _lonlat_to_tile(lon: float, lat: float, z: int) -> tuple[int, int]:
 def test_assets_tile_zoom_cutoffs_and_simplification(admin_client, tenant):
     from app.models import Asset
     from app.services.geometry import geojson_to_wkb
+    from app.services.gis import purge_tenant_gis_cache
 
     # Fine fixture (WAT_MTR) should only appear at z >= 15
     make_asset(tenant, class_code="WAT_MTR", asset_uid="MTR-Z15", coords=(-81.3302, 48.4776))
     db.session.commit()
+    purge_tenant_gis_cache(tenant.id)
 
     x10, y10 = _lonlat_to_tile(-81.3302, 48.4776, 10)
     x13, y13 = _lonlat_to_tile(-81.3302, 48.4776, 13)
@@ -107,6 +109,7 @@ def test_assets_tile_zoom_cutoffs_and_simplification(admin_client, tenant):
     # Hydrant (WAT_HYD) appears at z >= 12 but not at z < 12
     make_asset(tenant, class_code="WAT_HYD", asset_uid="HYD-Z12", coords=(-81.3302, 48.4776))
     db.session.commit()
+    purge_tenant_gis_cache(tenant.id)
 
     assert admin_client.get(f"/api/v1/tiles/assets/10/{x10}/{y10}.pbf").data == b""
     r_z13 = admin_client.get(f"/api/v1/tiles/assets/13/{x13}/{y13}.pbf")
@@ -128,6 +131,7 @@ def test_assets_tile_zoom_cutoffs_and_simplification(admin_client, tenant):
     )
     db.session.add(main)
     db.session.commit()
+    purge_tenant_gis_cache(tenant.id)
 
     r_z10 = admin_client.get(f"/api/v1/tiles/assets/10/{x10}/{y10}.pbf")
     assert r_z10.status_code == 200

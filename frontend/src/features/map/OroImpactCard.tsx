@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { StatusPill } from "../../components/StatusPill";
@@ -8,6 +8,30 @@ import {
   type OroIsolationTraceResponse,
 } from "../../lib/oroApi";
 
+export interface OroImpactActionsContextValue {
+  bypassedValveIds?: number[];
+  baggingHydrantUid?: string | null;
+  baggedHydrantUids?: ReadonlySet<string> | string[];
+  onToggleBypassValve?: (valveId: number) => void;
+  onBagHydrant?: (hydrant: OroAssetSummary) => void;
+  onBagAllHydrants?: (hydrants: OroAssetSummary[]) => void;
+  onOpenLocate?: () => void;
+}
+
+const OroImpactActionsContext = createContext<OroImpactActionsContextValue>({});
+
+export function OroImpactActionsProvider({
+  value,
+  children,
+}: {
+  value: OroImpactActionsContextValue;
+  children: ReactNode;
+}) {
+  return (
+    <OroImpactActionsContext.Provider value={value}>{children}</OroImpactActionsContext.Provider>
+  );
+}
+
 interface Props {
   trace: OroIsolationTraceResponse;
   radiusM: number;
@@ -16,10 +40,16 @@ interface Props {
   encodedSlug?: string;
   dispatching?: boolean;
   dispatchedWoNumber?: string | null;
+  bypassedValveIds?: number[];
+  baggingHydrantUid?: string | null;
+  baggedHydrantUids?: ReadonlySet<string> | string[];
   onRerunRadius?: (radiusM: number) => void;
   onClear?: () => void;
   onFocusAsset?: (asset: OroAssetSummary) => void;
   onDispatchIsolation?: (trace: OroIsolationTraceResponse) => void;
+  onToggleBypassValve?: (valveId: number) => void;
+  onBagHydrant?: (hydrant: OroAssetSummary) => void;
+  onOpenLocate?: () => void;
 }
 
 const RADIUS_OPTIONS = [50, 150, 300, 500];
@@ -32,12 +62,37 @@ export function OroImpactCard({
   encodedSlug = "",
   dispatching = false,
   dispatchedWoNumber = null,
+  bypassedValveIds,
+  baggingHydrantUid,
+  baggedHydrantUids,
   onRerunRadius,
   onClear,
   onFocusAsset,
   onDispatchIsolation,
+  onToggleBypassValve,
+  onBagHydrant,
+  onOpenLocate,
 }: Props) {
   const [showAllAddresses, setShowAllAddresses] = useState(false);
+  const ctx = useContext(OroImpactActionsContext);
+
+  const effectiveBypassedValveIds = bypassedValveIds ?? ctx.bypassedValveIds ?? [];
+  const effectiveBaggingHydrantUid =
+    baggingHydrantUid !== undefined ? baggingHydrantUid : (ctx.baggingHydrantUid ?? null);
+  const effectiveBaggedHydrantUids = baggedHydrantUids ?? ctx.baggedHydrantUids;
+  const effectiveOnToggleBypassValve = onToggleBypassValve ?? ctx.onToggleBypassValve;
+  const effectiveOnBagHydrant = onBagHydrant ?? ctx.onBagHydrant;
+  const effectiveOnBagAllHydrants = ctx.onBagAllHydrants;
+  const effectiveOnOpenLocate = onOpenLocate ?? ctx.onOpenLocate;
+
+  const bypassedSet = new Set(effectiveBypassedValveIds);
+  const baggedSet =
+    effectiveBaggedHydrantUids instanceof Set
+      ? effectiveBaggedHydrantUids
+      : new Set(effectiveBaggedHydrantUids ?? []);
+
+  const isHydrantBagged = (h: OroAssetSummary) =>
+    Boolean(h.bagged) || h.status === "out_of_service" || baggedSet.has(h.asset_uid);
 
   const estimatedPeople =
     trace.impact?.estimated_people_affected ?? trace.summary.estimated_people_affected ?? 0;
@@ -52,13 +107,17 @@ export function OroImpactCard({
   const skippedValves = trace.skipped_valves ?? [];
   const blastDelta = trace.impact?.blast_radius_delta;
   const affectedAddresses = trace.affected_addresses ?? [];
+  const unbaggedHydrants = trace.affected_hydrants.filter((h) => !isHydrantBagged(h));
 
   const visibleAddresses = showAllAddresses ? affectedAddresses : affectedAddresses.slice(0, 6);
 
   const pdfHref = doorHangerPdfUrl(trace.target.asset_uid, {
     spatial_fallback: trace.mode === "spatial_fallback",
     radius_m: trace.radius_m ?? radiusM,
+    bypass_valve_ids: effectiveBypassedValveIds,
   });
+
+  const skippedCount = skippedValves.length || blastDelta?.skipped_valve_count || 0;
 
   return (
     <section
@@ -66,7 +125,7 @@ export function OroImpactCard({
       className="space-y-3 rounded-md border border-slate-800 bg-slate-950/60 p-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-slate-800 pb-2">
-        <span className="section-label-signal">ORO Impact Review</span>
+        <span className="section-label-signal">ORO Valve Isolation</span>
         <div className="flex items-center gap-2">
           <StatusPill tone={trace.mode === "topology" ? "success" : "warning"}>
             {trace.mode === "topology"
@@ -137,8 +196,8 @@ export function OroImpactCard({
 
       {/* Key ORO counts */}
       <div className="grid grid-cols-3 gap-1.5 text-center">
-        <div className="rounded border border-rose-500/40 bg-rose-500/10 px-1.5 py-1.5">
-          <p className="font-mono text-base font-semibold text-rose-200 tabular-nums">
+        <div className="rounded border border-signal/35 bg-signal/10 px-1.5 py-1.5">
+          <p className="font-mono text-base font-semibold text-signal tabular-nums">
             {trace.summary.valves_to_close}
           </p>
           <p className="font-mono text-[9px] uppercase tracking-wider text-slate-300">Valves</p>
@@ -151,8 +210,8 @@ export function OroImpactCard({
             OOS Hydrants
           </p>
         </div>
-        <div className="rounded border border-slate-700 bg-slate-900/80 px-1.5 py-1.5">
-          <p className="font-mono text-base font-semibold text-slate-100 tabular-nums">
+        <div className="rounded border border-rose-500/40 bg-rose-500/10 px-1.5 py-1.5">
+          <p className="font-mono text-base font-semibold text-rose-200 tabular-nums">
             {trace.summary.affected_mains}
           </p>
           <p className="font-mono text-[9px] uppercase tracking-wider text-slate-300">Mains</p>
@@ -179,7 +238,7 @@ export function OroImpactCard({
                 </span>
                 {" · "}
                 <span>{cf.full_address}</span>
-                <span className="ml-1 font-mono text-[11px] text-slate-300">
+                <span className="ml-1 font-mono text-[11px] text-slate-300 tabular-nums">
                   (~{cf.estimated_occupants})
                 </span>
               </li>
@@ -192,36 +251,56 @@ export function OroImpactCard({
       {(blastDelta?.triggered || skippedValves.length > 0) && (
         <div
           role="status"
-          className="space-y-1.5 rounded border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs"
+          className="space-y-1.5 rounded border border-amber-500/45 bg-amber-500/10 p-2.5 text-xs"
         >
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-amber-200">
-            Blast-radius expanded · {skippedValves.length || blastDelta?.skipped_valve_count || 0}{" "}
-            seized valve
-            {(skippedValves.length || blastDelta?.skipped_valve_count || 0) === 1 ? "" : "s"}{" "}
-            bypassed
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-amber-200">
+              SEIZED VALVE BYPASS · {skippedCount} seized valve
+              {skippedCount === 1 ? "" : "s"} bypassed
+            </p>
+            <StatusPill tone="warning">Blast-radius expanded</StatusPill>
+          </div>
           {blastDelta && (
-            <p className="font-mono text-[11px] text-amber-100">
+            <p className="font-mono text-[11px] text-amber-100 tabular-nums">
               +{blastDelta.extra_buildings} bldgs · +{blastDelta.extra_occupants} people · +
               {blastDelta.extra_hydrants} hydrants · +{blastDelta.extra_valves_to_close} valves
             </p>
           )}
           {skippedValves.length > 0 && (
-            <ul className="space-y-0.5 font-mono text-[11px] text-slate-200">
-              {skippedValves.map((sv) => (
-                <li key={sv.id} className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onFocusAsset?.(sv)}
-                    className="field-target inline-flex min-h-11 items-center text-amber-200 hover:underline"
+            <ul className="space-y-1 font-mono text-[11px] text-slate-200">
+              {skippedValves.map((sv) => {
+                const isManuallyBypassed = bypassedSet.has(sv.id);
+                return (
+                  <li
+                    key={sv.id}
+                    className="flex items-center justify-between gap-2 rounded border border-amber-500/25 bg-slate-950/60 px-2 py-0.5"
                   >
-                    {sv.asset_uid}
-                  </button>
-                  <span className="truncate text-[10px] text-slate-300">
-                    {sv.inoperable_reason ?? sv.status}
-                  </span>
-                </li>
-              ))}
+                    <div className="flex min-w-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onFocusAsset?.(sv)}
+                        className="field-target inline-flex min-h-11 items-center text-amber-200 hover:underline"
+                      >
+                        {sv.asset_uid}
+                      </button>
+                      <span className="truncate text-[10px] text-slate-300">
+                        {sv.inoperable_reason ?? (isManuallyBypassed ? "bypassed" : sv.status)}
+                      </span>
+                    </div>
+                    {effectiveOnToggleBypassValve && isManuallyBypassed && (
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() => effectiveOnToggleBypassValve(sv.id)}
+                        title={`Restore ${sv.asset_uid}`}
+                        className="field-target inline-flex min-h-11 shrink-0 items-center rounded border border-amber-400/50 bg-slate-900 px-2 py-1 font-mono text-[10px] font-medium uppercase tracking-wider text-amber-200 transition-colors hover:border-amber-300 hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Restore
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
@@ -235,36 +314,63 @@ export function OroImpactCard({
         </p>
       ) : (
         <div className="space-y-1">
-          <p className="font-mono text-[10px] uppercase tracking-wider text-rose-300">
-            Valves to close ({trace.isolation_valves.length})
+          <p className="font-mono text-[10px] uppercase tracking-wider text-signal">
+            Valves to close ({trace.isolation_valves.length}) · Tie notes
           </p>
-          <ul className="max-h-36 space-y-1 overflow-y-auto pr-0.5">
+          <ul className="max-h-48 space-y-1.5 overflow-y-auto pr-0.5">
             {trace.isolation_valves.map((v) => (
-              <li key={v.id}>
+              <li
+                key={v.id}
+                className="flex items-stretch gap-1.5 rounded border border-signal/30 bg-slate-900/80 px-2 py-1 transition-colors hover:border-signal/60"
+              >
                 <button
                   type="button"
                   onClick={() => onFocusAsset?.(v)}
-                  className="field-target flex min-h-11 w-full items-start justify-between gap-2 rounded border border-rose-500/30 bg-slate-900/80 px-2 py-1.5 text-left text-xs transition-colors hover:border-rose-400 hover:bg-rose-500/10"
+                  className="field-target flex min-h-11 min-w-0 flex-1 items-start justify-between gap-2 py-0.5 text-left text-xs"
                 >
-                  <span className="min-w-0">
-                    <span className="block font-mono font-medium text-rose-200">{v.asset_uid}</span>
-                    <span className="block truncate text-[11px] text-slate-400">
-                      {[v.diameter_mm ? `${v.diameter_mm}mm` : null, v.address_cached ?? null]
-                        .filter(Boolean)
-                        .join(" · ") || "Water valve"}
-                    </span>
-                    {v.tie_notes && (
-                      <span className="mt-0.5 block truncate font-mono text-[10px] text-slate-300">
-                        Tie: {v.tie_notes}
+                  <span className="flex min-w-0 items-start gap-2">
+                    <span
+                      aria-hidden="true"
+                      className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-signal"
+                    />
+                    <span className="min-w-0">
+                      <span className="flex flex-wrap items-baseline gap-x-1.5 font-mono font-medium text-slate-100">
+                        <span>{v.asset_uid}</span>
+                        {v.turns_to_close != null && (
+                          <span className="text-[10px] font-normal text-signal tabular-nums">
+                            ({v.turns_to_close} turns)
+                          </span>
+                        )}
                       </span>
-                    )}
+                      <span className="block truncate text-[11px] text-slate-400">
+                        {[v.diameter_mm ? `${v.diameter_mm}mm` : null, v.address_cached ?? null]
+                          .filter(Boolean)
+                          .join(" · ") || "Water valve"}
+                      </span>
+                      {v.tie_notes && (
+                        <span className="mt-0.5 block truncate font-mono text-[10px] text-slate-300">
+                          Tie: {v.tie_notes}
+                        </span>
+                      )}
+                    </span>
                   </span>
                   {v.distance_m !== undefined && (
-                    <span className="shrink-0 font-mono text-[10px] text-slate-400">
+                    <span className="shrink-0 pt-0.5 font-mono text-[10px] text-slate-400 tabular-nums">
                       {Math.round(v.distance_m)}m
                     </span>
                   )}
                 </button>
+                {effectiveOnToggleBypassValve && (
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => effectiveOnToggleBypassValve(v.id)}
+                    title={`Simulate ${v.asset_uid} seized and bypass`}
+                    className="field-target my-auto inline-flex min-h-11 shrink-0 items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 font-mono text-[10px] font-medium uppercase tracking-wider text-amber-200 transition-colors hover:border-amber-400 hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Seized? Bypass
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -277,23 +383,52 @@ export function OroImpactCard({
           <p className="font-mono text-[10px] uppercase tracking-wider text-amber-300">
             Out-of-service hydrants ({trace.affected_hydrants.length})
           </p>
-          <ul className="max-h-24 space-y-1 overflow-y-auto pr-0.5">
-            {trace.affected_hydrants.map((h) => (
-              <li key={h.id}>
-                <button
-                  type="button"
-                  onClick={() => onFocusAsset?.(h)}
-                  className="field-target flex min-h-11 w-full items-center justify-between gap-2 rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-left text-xs hover:border-amber-400/50"
+          <ul className="max-h-36 space-y-1 overflow-y-auto pr-0.5">
+            {trace.affected_hydrants.map((h) => {
+              const bagged = isHydrantBagged(h);
+              const isBaggingThis = effectiveBaggingHydrantUid === h.asset_uid;
+              return (
+                <li
+                  key={h.id}
+                  className="flex items-center justify-between gap-2 rounded border border-slate-800 bg-slate-900/70 px-2 py-0.5 hover:border-amber-400/50"
                 >
-                  <span className="font-mono text-amber-200">{h.asset_uid}</span>
-                  {h.distance_m !== undefined && (
-                    <span className="font-mono text-[10px] text-slate-400">
-                      {Math.round(h.distance_m)}m
+                  <button
+                    type="button"
+                    onClick={() => onFocusAsset?.(h)}
+                    className="field-target flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 text-left text-xs"
+                  >
+                    <span className="min-w-0">
+                      <span className="block font-mono text-amber-200">{h.asset_uid}</span>
+                      {h.address_cached && (
+                        <span className="block truncate text-[10px] text-slate-400">
+                          {h.address_cached}
+                        </span>
+                      )}
                     </span>
+                    {h.distance_m !== undefined && (
+                      <span className="shrink-0 font-mono text-[10px] text-slate-400 tabular-nums">
+                        {Math.round(h.distance_m)}m
+                      </span>
+                    )}
+                  </button>
+                  {bagged ? (
+                    <StatusPill tone="danger">Bagged OOS</StatusPill>
+                  ) : (
+                    effectiveOnBagHydrant && (
+                      <button
+                        type="button"
+                        disabled={effectiveBaggingHydrantUid !== null}
+                        onClick={() => effectiveOnBagHydrant(h)}
+                        title={`Bag ${h.asset_uid} out of service`}
+                        className="field-target inline-flex min-h-11 shrink-0 items-center rounded border border-rose-500/40 bg-rose-500/10 px-2 py-1 font-mono text-[10px] font-medium uppercase tracking-wider text-rose-200 transition-colors hover:border-rose-400 hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {isBaggingThis ? "Bagging…" : "Bag OOS"}
+                      </button>
+                    )
                   )}
-                </button>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
@@ -338,8 +473,11 @@ export function OroImpactCard({
         </div>
       )}
 
-      {/* Actions: single primary CTA + printable door-hanger PDF */}
-      <div className="flex flex-col gap-1.5 border-t border-dashed border-slate-800 pt-2.5">
+      {/* 1-Tap Actions: single primary CTA + compact secondary actions */}
+      <div className="space-y-1.5 border-t border-dashed border-slate-800 pt-2.5">
+        <p className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
+          1-Tap Actions
+        </p>
         {dispatchedWoNumber && encodedSlug ? (
           <Link
             to={`/${encodedSlug}/work-orders/${encodeURIComponent(dispatchedWoNumber)}`}
@@ -363,14 +501,53 @@ export function OroImpactCard({
             </Button>
           )
         )}
-        <a
-          href={pdfHref}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="btn-secondary btn-sm block w-full text-center"
-        >
-          Printable Door-Hanger PDF
-        </a>
+        <div className="flex flex-wrap items-stretch gap-1.5">
+          <a
+            href={pdfHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-secondary btn-sm field-target inline-flex min-h-11 flex-1 items-center justify-center whitespace-nowrap text-center"
+          >
+            Door-Hanger PDF
+          </a>
+          {effectiveOnOpenLocate && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="field-target min-h-11 flex-1 whitespace-nowrap"
+              onClick={effectiveOnOpenLocate}
+            >
+              Locate Packet
+            </Button>
+          )}
+          {effectiveOnBagHydrant && unbaggedHydrants.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="field-target min-h-11 flex-1 whitespace-nowrap border-rose-500/40 text-rose-200 hover:border-rose-400"
+              disabled={effectiveBaggingHydrantUid !== null}
+              onClick={() => {
+                if (unbaggedHydrants.length === 1) {
+                  effectiveOnBagHydrant(unbaggedHydrants[0]);
+                } else if (effectiveOnBagAllHydrants) {
+                  effectiveOnBagAllHydrants(unbaggedHydrants);
+                } else {
+                  for (const h of unbaggedHydrants) {
+                    effectiveOnBagHydrant(h);
+                  }
+                }
+              }}
+            >
+              {effectiveBaggingHydrantUid !== null
+                ? "Bagging…"
+                : unbaggedHydrants.length === 1
+                  ? `Bag ${unbaggedHydrants[0].asset_uid}`
+                  : `Bag all OOS (${unbaggedHydrants.length})`}
+            </Button>
+          )}
+        </div>
       </div>
     </section>
   );

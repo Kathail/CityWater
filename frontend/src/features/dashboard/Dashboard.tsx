@@ -89,8 +89,7 @@ export function Dashboard({ user, tenant }: Props) {
       <div aria-hidden className="dot-grid-bg" />
 
       <div className="relative z-10 mx-auto max-w-[1600px] space-y-4 p-4 sm:p-6">
-        <DashboardHeader user={user} tenant={tenant} />
-        <DashboardTabs active={tab} onChange={setTab} />
+        <DashboardHeader user={user} tenant={tenant} tab={tab} onTabChange={setTab} />
 
         {dash.isLoading && !dash.data && <LoadingState />}
         {dash.isError && !dash.data && (
@@ -116,28 +115,42 @@ export function Dashboard({ user, tenant }: Props) {
   );
 }
 
-function DashboardHeader({ user, tenant }: Props) {
+function DashboardHeader({
+  user,
+  tenant,
+  tab,
+  onTabChange,
+}: Props & { tab: DashTab; onTabChange: (next: DashTab) => void }) {
   const now = new Date();
   const date = now.toLocaleDateString(undefined, {
-    weekday: "long",
-    month: "long",
+    weekday: "short",
+    month: "short",
     day: "numeric",
   });
   const time = now.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   return (
-    <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 border-b border-slate-800/60 pb-3">
-      <div className="flex flex-wrap items-baseline gap-3">
-        <h1 className="section-label">{tenant.name}</h1>
-        <span className="text-slate-700">/</span>
-        <span className="section-label-strong">Operations</span>
+    <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-slate-800/70 pb-3">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <div className="flex items-baseline gap-2.5">
+          <h1 className="section-label-strong">{tenant.name}</h1>
+          <span aria-hidden="true" className="text-slate-600">
+            /
+          </span>
+          <span className="section-label">Operations</span>
+        </div>
+        <div className="flex items-baseline gap-2 section-label">
+          <span>{date}</span>
+          <span aria-hidden="true" className="text-slate-600">
+            ·
+          </span>
+          <span className="tabular-nums text-slate-300">{time}</span>
+          <span aria-hidden="true" className="text-slate-600">
+            ·
+          </span>
+          <span className="text-slate-300">{user.full_name.split(" ")[0]}</span>
+        </div>
       </div>
-      <div className="flex flex-wrap items-baseline gap-3 section-label">
-        <span>{date}</span>
-        <span className="text-slate-700">·</span>
-        <span className="tabular-nums text-slate-300">{time}</span>
-        <span className="text-slate-700">·</span>
-        <span className="text-slate-300">{user.full_name.split(" ")[0]}</span>
-      </div>
+      <DashboardTabs active={tab} onChange={onTabChange} />
     </header>
   );
 }
@@ -165,8 +178,8 @@ function DashboardGrid({
       className="dash-container"
     >
       <div className="dash-grid">
-        <div className="dash-area-live flex flex-col">
-          <LiveFeed activity={data.recent_activity} slug={slug} tab={tab} userId={userId} />
+        <div className="dash-area-readout">
+          <CockpitGauges data={data} slug={slug} tab={tab} />
         </div>
         <div className="dash-area-center space-y-4">
           <ErrorBoundary>
@@ -181,6 +194,8 @@ function DashboardGrid({
             </Suspense>
           </ErrorBoundary>
           <SystemPulseStrip data={data} slug={slug} tab={tab} />
+        </div>
+        <div className="dash-area-rail space-y-4">
           <BactiChecklistCard
             mode="dashboard"
             tenantSlug={slug}
@@ -188,9 +203,7 @@ function DashboardGrid({
             readOnly={readOnly}
           />
           {data.today_queue.length > 0 && <TodayQueuePanel items={data.today_queue} slug={slug} />}
-        </div>
-        <div className="dash-area-readout flex flex-col">
-          <CockpitGauges data={data} slug={slug} tab={tab} />
+          <LiveFeed activity={data.recent_activity} slug={slug} tab={tab} userId={userId} />
         </div>
       </div>
     </div>
@@ -199,16 +212,20 @@ function DashboardGrid({
 
 function TodayQueuePanel({ items, slug }: { items: DashboardQueueItem[]; slug: string }) {
   const encSlug = encodeURIComponent(slug);
+  const visible = items.slice(0, 5);
   return (
     <section aria-label="Today's queue" className="console-panel">
       <header className="console-panel-header">
         <h2 className="section-label-strong">Today&apos;s queue</h2>
-        <span className="section-label tabular-nums">
-          {items.length} {items.length === 1 ? "work order" : "work orders"}
-        </span>
+        <Link
+          to={`/${encSlug}/work-orders?scope=active`}
+          className="section-label tabular-nums hover:text-signal"
+        >
+          {items.length} {items.length === 1 ? "order" : "orders"} →
+        </Link>
       </header>
       <ul className="divide-y divide-dashed divide-slate-800">
-        {items.map((item) => {
+        {visible.map((item) => {
           const tone = WO_STATUS_TONE[item.status as WoStatus] ?? "neutral";
           return (
             <li key={item.wo_number}>
@@ -230,12 +247,12 @@ function TodayQueuePanel({ items, slug }: { items: DashboardQueueItem[]; slug: s
                       </span>
                     )}
                   </div>
-                  <p className="truncate text-slate-200">{item.title}</p>
+                  <p className="truncate text-[13px] text-slate-200">{item.title}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   {item.asset_total > 0 && (
-                    <span className="font-mono text-xs tabular-nums text-slate-400">
-                      {item.asset_done}/{item.asset_total} stops
+                    <span className="font-mono text-[11px] tabular-nums text-slate-400">
+                      {item.asset_done}/{item.asset_total}
                     </span>
                   )}
                   <StatusPill tone={tone}>{item.status.replace(/_/g, " ")}</StatusPill>
@@ -245,6 +262,16 @@ function TodayQueuePanel({ items, slug }: { items: DashboardQueueItem[]; slug: s
           );
         })}
       </ul>
+      {items.length > visible.length && (
+        <div className="border-t border-dashed border-slate-800 px-4 py-2">
+          <Link
+            to={`/${encSlug}/work-orders?scope=active`}
+            className="font-mono text-[11px] uppercase tracking-[0.14em] text-slate-400 hover:text-signal"
+          >
+            +{items.length - visible.length} more in work orders →
+          </Link>
+        </div>
+      )}
     </section>
   );
 }

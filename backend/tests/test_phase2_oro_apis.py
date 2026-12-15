@@ -608,3 +608,235 @@ def test_water_quality_readings_low_residual_flag_oro_review_rbac_and_tenant_iso
         client.post(f"/api/v1/water-quality/readings/{low_id}/oro-review", json={"oro_notes": "cross"}).status_code
         == 404
     )
+
+
+def test_oro_interactive_bypass_turns_bagged_and_address_geometry(app, client, tenant, admin_user, tech_user):
+    other_tenant = make_tenant(slug="other-bypass", name="Other Bypass")
+    make_user(other_tenant, email="admin@other-bypass.io", role_codes=["admin"])
+    other_valve = make_asset(other_tenant, class_code="WAT_VLV", asset_uid="VLV-OTHER-T", coords=(-81.3400, 48.4800))
+
+    main_break = make_asset(
+        tenant,
+        class_code="WAT_MAIN",
+        asset_uid="WM-ALG-1",
+        coords=(-81.3310, 48.4775),
+        diameter_mm=200,
+    )
+    vlv_west = make_asset(
+        tenant,
+        class_code="WAT_VLV",
+        asset_uid="VLV-ALG-W",
+        coords=(-81.3315, 48.4775),
+        diameter_mm=150,
+        attrs={"turns_to_close": 18},
+        tie_notes="2.1m N of Algonquin curb",
+    )
+    vlv_east = make_asset(
+        tenant,
+        class_code="WAT_VLV",
+        asset_uid="VLV-ALG-E",
+        coords=(-81.3305, 48.4775),
+        diameter_mm=150,
+        attrs={},
+        tie_notes="1.5m S of Pine St",
+    )
+    main_east = make_asset(
+        tenant,
+        class_code="WAT_MAIN",
+        asset_uid="WM-ALG-2",
+        coords=(-81.3300, 48.4775),
+        diameter_mm=200,
+    )
+    vlv_outer_1 = make_asset(
+        tenant,
+        class_code="WAT_VLV",
+        asset_uid="VLV-ALG-O1",
+        coords=(-81.3295, 48.4775),
+        diameter_mm=200,
+        attrs={},
+        tie_notes="3.0m E of Cedar pole",
+    )
+    vlv_outer_2 = make_asset(
+        tenant,
+        class_code="WAT_VLV",
+        asset_uid="VLV-ALG-O2",
+        coords=(-81.3295, 48.4780),
+        diameter_mm=100,
+        attrs={},
+        tie_notes="1.2m W of Cedar hyd",
+    )
+    hyd_bagged = make_asset(
+        tenant,
+        class_code="WAT_HYD",
+        asset_uid="HYD-ALG-1",
+        coords=(-81.3311, 48.4776),
+        status="out_of_service",
+        attrs={"bagged": True},
+    )
+    hyd_open = make_asset(
+        tenant,
+        class_code="WAT_HYD",
+        asset_uid="HYD-ALG-2",
+        coords=(-81.3301, 48.4776),
+        status="active",
+        attrs={},
+    )
+
+    for src, dst, ltype in (
+        (main_break.id, vlv_west.id, "isolates"),
+        (main_break.id, vlv_east.id, "isolates"),
+        (main_break.id, hyd_bagged.id, "feeds"),
+        (vlv_east.id, main_east.id, "connected_to"),
+        (main_east.id, vlv_outer_1.id, "isolates"),
+        (main_east.id, vlv_outer_2.id, "isolates"),
+        (main_east.id, hyd_open.id, "feeds"),
+    ):
+        db.session.add(AssetLink(tenant_id=tenant.id, from_asset_id=src, to_asset_id=dst, link_type=ltype))
+
+    addr_1 = _make_address(
+        tenant.id,
+        loc_guid="ALG-100",
+        civic_num="100",
+        street_name="Algonquin",
+        full_address="100 Algonquin Blvd E",
+        unit_count=2,
+        estimated_occupants=6,
+        coords=(-81.3311, 48.4777),
+    )
+    addr_2 = _make_address(
+        tenant.id,
+        loc_guid="ALG-200",
+        civic_num="200",
+        street_name="Algonquin",
+        full_address="200 Algonquin Blvd E",
+        occupancy_type="institutional",
+        unit_count=4,
+        estimated_occupants=45,
+        critical_facility_tag="clinic",
+        coords=(-81.3301, 48.4778),
+    )
+    _make_lateral(
+        tenant.id,
+        address_id=addr_1.id,
+        service_type="water",
+        main_asset_id=main_break.id,
+        tie_notes="CS-100",
+        coords=((-81.3311, 48.4777), (-81.3311, 48.4775)),
+    )
+    _make_lateral(
+        tenant.id,
+        address_id=addr_2.id,
+        service_type="water",
+        main_asset_id=main_east.id,
+        tie_notes="CS-200",
+        coords=((-81.3301, 48.4778), (-81.3301, 48.4775)),
+    )
+    db.session.commit()
+
+    login_client(client, "acme", "admin@acme.io")
+
+    # 1. Baseline trace (all valves operable): stops at VLV-ALG-W & VLV-ALG-E
+    base_resp = client.get("/api/v1/assets/WM-ALG-1/isolation")
+    assert base_resp.status_code == 200, base_resp.get_json()
+    base = base_resp.get_json()
+    assert [v["asset_uid"] for v in base["isolation_valves"]] == ["VLV-ALG-E", "VLV-ALG-W"]
+    assert base["skipped_valves"] == []
+    assert base["impact"]["blast_radius_delta"]["triggered"] is False
+
+    # turns_to_close: stored 18 wins on VLV-ALG-W; AWWA estimate (150mm -> 20) on VLV-ALG-E
+    valves_by_uid = {v["asset_uid"]: v for v in base["isolation_valves"]}
+    assert valves_by_uid["VLV-ALG-W"]["turns_to_close"] == 18
+    assert valves_by_uid["VLV-ALG-E"]["turns_to_close"] == 20
+
+    # Hydrant bagging state exposed
+    assert len(base["affected_hydrants"]) == 1
+    assert base["affected_hydrants"][0]["asset_uid"] == "HYD-ALG-1"
+    assert base["affected_hydrants"][0]["bagged"] is True
+
+    # Affected addresses include lat, lng, and GeoJSON LineString lateral_geometry
+    assert len(base["affected_addresses"]) == 1
+    a1 = base["affected_addresses"][0]
+    assert a1["full_address"] == "100 Algonquin Blvd E"
+    assert a1["lat"] == 48.4777
+    assert a1["lng"] == -81.3311
+    assert a1["lateral_geometry"]["type"] == "LineString"
+    assert len(a1["lateral_geometry"]["coordinates"]) == 2
+
+    # 2. Interactive bypass of VLV-ALG-E (plus another tenant's valve ID which must be ignored)
+    byp_resp = client.get(f"/api/v1/assets/WM-ALG-1/isolation?bypass_valve_ids={vlv_east.id},{other_valve.id}")
+    assert byp_resp.status_code == 200, byp_resp.get_json()
+    byp = byp_resp.get_json()
+    assert [v["asset_uid"] for v in byp["isolation_valves"]] == ["VLV-ALG-O1", "VLV-ALG-O2", "VLV-ALG-W"]
+    assert [v["asset_uid"] for v in byp["skipped_valves"]] == ["VLV-ALG-E"]
+    assert byp["skipped_valves"][0]["operable"] is False
+    assert byp["skipped_valves"][0]["inoperable_reason"] == "seized_override"
+
+    outer_by_uid = {v["asset_uid"]: v for v in byp["isolation_valves"]}
+    assert outer_by_uid["VLV-ALG-O1"]["turns_to_close"] == 26  # 200mm AWWA estimate
+    assert outer_by_uid["VLV-ALG-O2"]["turns_to_close"] == 14  # 100mm AWWA estimate
+
+    hyds_by_uid = {h["asset_uid"]: h for h in byp["affected_hydrants"]}
+    assert hyds_by_uid["HYD-ALG-1"]["bagged"] is True
+    assert hyds_by_uid["HYD-ALG-2"]["bagged"] is False
+
+    assert [a["civic_number"] for a in byp["affected_addresses"]] == ["100", "200"]
+    a2 = byp["affected_addresses"][1]
+    assert a2["lat"] == 48.4778
+    assert a2["lng"] == -81.3301
+    assert a2["lateral_geometry"]["type"] == "LineString"
+
+    assert byp["impact"]["blast_radius_delta"] == {
+        "triggered": True,
+        "skipped_valve_count": 1,
+        "extra_valves_to_close": 1,
+        "extra_mains": 1,
+        "extra_hydrants": 1,
+        "extra_buildings": 1,
+        "extra_units": 4,
+        "extra_occupants": 45,
+    }
+
+    # 3. Invalid bypass_valve_ids returns 400 cleanly on both isolation & door-hanger.pdf
+    assert client.get("/api/v1/assets/WM-ALG-1/isolation?bypass_valve_ids=notanint").status_code == 400
+    assert client.get("/api/v1/assets/WM-ALG-1/isolation?bypass_valve_ids=-4").status_code == 400
+    assert client.get("/api/v1/assets/WM-ALG-1/door-hanger.pdf?bypass_valve_ids=abc").status_code == 400
+
+    # 4. Door-hanger PDF accepts bypass_valve_ids and renders valid PDF reflecting expanded zone
+    pdf_base = client.get("/api/v1/assets/WM-ALG-1/door-hanger.pdf")
+    assert pdf_base.status_code == 200
+    assert pdf_base.data.startswith(b"%PDF-")
+
+    pdf_byp = client.get(f"/api/v1/assets/WM-ALG-1/door-hanger.pdf?bypass_valve_ids={vlv_east.id}")
+    assert pdf_byp.status_code == 200
+    assert pdf_byp.data.startswith(b"%PDF-")
+    assert len(pdf_byp.data) != len(pdf_base.data)
+
+    # 5. Isolation dispatch accepts bypass_valve_ids and dispatches expanded outer valves + hydrants
+    disp = client.post(
+        "/api/v1/assets/WM-ALG-1/isolation/dispatch",
+        json={
+            "assigned_to": tech_user.id,
+            "priority": "emergency",
+            "bypass_valve_ids": [vlv_east.id],
+        },
+    )
+    assert disp.status_code == 201, disp.get_json()
+    dbody = disp.get_json()
+    wo = dbody["work_order"]
+    assert [s["asset_uid"] for s in wo["assets"]] == [
+        "WM-ALG-1",
+        "VLV-ALG-O1",
+        "VLV-ALG-O2",
+        "VLV-ALG-W",
+        "HYD-ALG-1",
+        "HYD-ALG-2",
+    ]
+    assert wo["attrs"]["skipped_valve_uids"] == ["VLV-ALG-E"]
+    assert wo["attrs"]["bypass_valve_ids"] == [vlv_east.id]
+    assert dbody["trace"]["impact"]["buildings_affected"] == 2
+    assert dbody["trace"]["impact"]["blast_radius_delta"]["extra_occupants"] == 45
+
+    # WO door-hanger PDF inherits stored bypass_valve_ids cleanly
+    wo_pdf = client.get(f"/api/v1/work-orders/{wo['wo_number']}/door-hanger.pdf")
+    assert wo_pdf.status_code == 200
+    assert wo_pdf.data.startswith(b"%PDF-")

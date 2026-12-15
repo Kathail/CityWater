@@ -13,10 +13,10 @@ import { useRef } from "react";
 
 export type DashTab = "supervisor" | "crew" | "manager";
 
-const TABS: { id: DashTab; label: string; sub: string }[] = [
-  { id: "supervisor", label: "Supervisor", sub: "Triage" },
-  { id: "crew", label: "Field crew", sub: "Your day" },
-  { id: "manager", label: "Manager", sub: "Trends" },
+const TABS: { id: DashTab; label: string }[] = [
+  { id: "supervisor", label: "Supervisor" },
+  { id: "crew", label: "Field crew" },
+  { id: "manager", label: "Manager" },
 ];
 
 interface Props {
@@ -43,7 +43,7 @@ export function DashboardTabs({ active, onChange }: Props) {
     <div
       role="tablist"
       aria-label="Dashboard lens"
-      className="inline-flex max-w-full items-stretch gap-0 overflow-x-auto rounded-md border border-slate-800 bg-slate-900/40 p-1"
+      className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-md border border-slate-800 bg-slate-900/50 p-1"
     >
       {TABS.map((t, idx) => {
         const selected = t.id === active;
@@ -61,32 +61,16 @@ export function DashboardTabs({ active, onChange }: Props) {
             aria-controls={`dash-tabpanel-${t.id}`}
             onClick={() => onChange(t.id)}
             onKeyDown={(e) => onKeyDown(e, idx)}
-            className={`group relative flex shrink-0 flex-col items-start rounded px-4 py-1.5 text-left transition-colors ${
+            className={`relative inline-flex min-h-[34px] shrink-0 items-center gap-2 rounded px-3 py-1 text-[13px] font-medium transition-colors ${
               selected
-                ? "bg-slate-950 text-slate-100 ring-1 ring-signal/30"
+                ? "bg-slate-950 text-slate-100 ring-1 ring-signal/35"
                 : "text-slate-400 hover:bg-slate-800/40 hover:text-slate-200"
             }`}
           >
             {selected && (
-              <span
-                aria-hidden
-                className="absolute left-2 top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-signal"
-              />
+              <span aria-hidden className="inline-block h-1.5 w-1.5 rounded-full bg-signal" />
             )}
-            <span
-              className={`font-mono text-[11px] uppercase tracking-[0.18em] ${
-                selected ? "pl-3 text-signal" : "text-slate-400"
-              }`}
-            >
-              {t.sub}
-            </span>
-            <span
-              className={`text-[13px] font-medium ${
-                selected ? "pl-3 text-slate-100" : "text-slate-300"
-              }`}
-            >
-              {t.label}
-            </span>
+            <span>{t.label}</span>
           </button>
         );
       })}

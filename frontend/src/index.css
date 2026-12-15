@@ -161,14 +161,14 @@
     gap: 1rem;
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
-      "center"
       "readout"
-      "live";
+      "center"
+      "rail";
     align-items: start;
   }
 
-  .dash-area-live {
-    grid-area: live;
+  .dash-area-readout {
+    grid-area: readout;
     min-width: 0;
   }
 
@@ -177,38 +177,19 @@
     min-width: 0;
   }
 
-  .dash-area-readout {
-    grid-area: readout;
+  .dash-area-rail {
+    grid-area: rail;
     min-width: 0;
-  }
-
-  @container dash (min-width: 760px) {
-    .dash-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      grid-template-areas:
-        "center center"
-        "readout live";
-      align-items: stretch;
-    }
   }
 
   @container dash (min-width: 1020px) {
     .dash-grid {
-      grid-template-columns: minmax(0, 1fr) 18rem;
+      grid-template-columns: minmax(0, 1.65fr) minmax(19rem, 23rem);
       grid-template-rows: auto 1fr;
       grid-template-areas:
-        "center readout"
-        "center live";
-      align-items: stretch;
-    }
-  }
-
-  @container dash (min-width: 1280px) {
-    .dash-grid {
-      grid-template-columns: 17rem minmax(0, 1fr) 18rem;
-      grid-template-rows: auto;
-      grid-template-areas: "live center readout";
-      align-items: stretch;
+        "readout readout"
+        "center rail";
+      align-items: start;
     }
   }
 
@@ -222,8 +203,8 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       "spark"
-      "areas"
-      "category";
+      "category"
+      "areas";
   }
 
   .pulse-spark {
@@ -233,15 +214,15 @@
     border-bottom: 1px dashed theme("colors.slate.800");
   }
 
-  .pulse-areas {
-    grid-area: areas;
+  .pulse-category {
+    grid-area: category;
     min-width: 0;
     overflow: hidden;
     border-bottom: 1px dashed theme("colors.slate.800");
   }
 
-  .pulse-category {
-    grid-area: category;
+  .pulse-areas {
+    grid-area: areas;
     min-width: 0;
     overflow: hidden;
   }
@@ -269,27 +250,6 @@
     }
   }
 
-  @container pulse (min-width: 780px) {
-    .pulse-grid {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr);
-      grid-template-areas: "spark areas category";
-    }
-
-    .pulse-spark {
-      border-right: 1px dashed theme("colors.slate.800");
-      border-bottom: none;
-    }
-
-    .pulse-areas {
-      border-right: 1px dashed theme("colors.slate.800");
-      border-bottom: none;
-    }
-
-    .pulse-category {
-      border-bottom: none;
-    }
-  }
-
   .readout-container {
     container-type: inline-size;
     container-name: readout;
@@ -297,7 +257,6 @@
 
   .readout-list {
     display: grid;
-    gap: 0.75rem;
     grid-template-columns: minmax(0, 1fr);
   }
 

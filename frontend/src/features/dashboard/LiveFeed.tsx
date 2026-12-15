@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { cleanActivitySummary, entityMeta } from "./helpers";
 import type { DashboardResponse } from "./api";
@@ -47,46 +48,63 @@ const ENTITY_TONE: Record<"wo" | "sr" | "ins", string> = {
 };
 
 export function LiveFeed({ activity, slug, tab }: Props) {
+  const [expanded, setExpanded] = useState(false);
+  const DEFAULT_LIMIT = 8;
+  const visible = expanded ? activity : activity.slice(0, DEFAULT_LIMIT);
+  const hiddenCount = Math.max(0, activity.length - visible.length);
+
   return (
     <aside aria-label="Live activity feed" className="relative flex flex-1 flex-col console-panel">
-      <header className="flex items-center justify-between border-b border-dashed border-slate-800 px-4 py-3">
+      <header className="flex items-center justify-between border-b border-dashed border-slate-800 px-4 py-2.5">
         <div className="flex items-center gap-2">
           <span aria-hidden className="relative flex h-2 w-2">
             <span className="absolute inline-flex h-full w-full animate-ping-slow rounded-full bg-signal opacity-60" />
             <span className="relative inline-flex h-2 w-2 rounded-full bg-signal" />
           </span>
-          <h2 className="section-label-strong">Live</h2>
+          <h2 className="section-label-strong">Live activity</h2>
         </div>
-        <span className="section-label">
+        <span className="section-label tabular-nums">
           {activity.length} {activity.length === 1 ? "event" : "events"}
         </span>
       </header>
 
       {activity.length === 0 ? (
-        <div className="flex flex-1 items-center justify-center px-4 py-12">
+        <div className="flex flex-1 items-center justify-center px-4 py-10">
           <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-slate-400">
             Quiet last 48 hours
           </p>
         </div>
       ) : (
-        <div className="max-h-[640px] overflow-y-auto">
+        <div className="max-h-[420px] overflow-y-auto">
           <ol className="relative">
             {/* The vertical timeline rule. Sits inside the full-height <ol>
-                so it spans every scrolled row instead of cutting off at 640px. */}
+                so it spans every scrolled row. */}
             <li
               aria-hidden="true"
               className="pointer-events-none absolute inset-y-0 left-[1.125rem] border-l border-dashed border-slate-800"
             />
-            {activity.map((item, idx) => (
+            {visible.map((item, idx) => (
               <FeedRow
                 key={`${item.kind}-${item.entity_type}-${item.occurred_at}-${idx}`}
                 item={item}
                 slug={slug}
                 recencyRank={idx}
-                total={activity.length}
+                total={visible.length}
               />
             ))}
           </ol>
+        </div>
+      )}
+
+      {activity.length > DEFAULT_LIMIT && (
+        <div className="border-t border-dashed border-slate-800 px-4 py-2">
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="font-mono text-[11px] uppercase tracking-[0.14em] text-slate-400 hover:text-signal"
+          >
+            {expanded ? "Show fewer" : `Show ${hiddenCount} more`}
+          </button>
         </div>
       )}
 
@@ -115,8 +133,8 @@ function FeedRow({
 }) {
   const meta = entityMeta(slug, item.entity_type, item.entity_code);
   // Recency tone: top of the list (newest) is brighter; older items
-  // fade so the eye lands on what just happened. Five tone steps —
-  // anything older than that is the muted floor.
+  // fade so the eye lands on what just happened. Three tone steps -
+  // anything older than that stays at the WCAG AA muted floor.
   const toneStep = Math.min(2, Math.floor((recencyRank / Math.max(1, total)) * 3));
   const timeTone = ["text-slate-200", "text-slate-300", "text-slate-400"][toneStep];
 

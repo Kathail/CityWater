@@ -38,24 +38,15 @@ interface Gauge {
 export function CockpitGauges({ data, slug, tab }: Props) {
   const gauges = useGauges(data, slug, tab);
   return (
-    <aside
-      aria-label="Readout"
-      className="readout-container flex flex-1 flex-col gap-3 console-panel p-4"
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-dashed border-slate-800 pb-2.5">
-        <h2 className="section-label-strong">Readout</h2>
-        <span className="section-label">
-          {tab === "supervisor" ? "Triage" : tab === "crew" ? "Today" : "30d"}
-        </span>
-      </div>
-      <ul className="readout-list flex-1">
+    <section aria-label="Key readout" className="readout-container console-panel">
+      <ul className="readout-list divide-y divide-dashed divide-slate-800 sm:divide-x sm:divide-y-0">
         {gauges.map((g, idx) => (
           <li key={g.label} className="min-w-0">
             <GaugeRow gauge={g} isPrimary={idx === 0} />
           </li>
         ))}
       </ul>
-    </aside>
+    </section>
   );
 }
 
@@ -63,25 +54,25 @@ function GaugeRow({ gauge, isPrimary }: { gauge: Gauge; isPrimary: boolean }) {
   return (
     <Link
       to={gauge.href}
-      className="group/g flex items-center gap-3 rounded p-2 transition-colors hover:bg-slate-900/60"
+      className="group/g flex items-center gap-3.5 px-4 py-3 transition-colors hover:bg-slate-900/60"
     >
       <Arc value={gauge.value} cap={gauge.cap} tone={gauge.tone} />
       <div className="min-w-0 flex-1">
         <p className="section-label">{gauge.label}</p>
         <p
-          className={`${isPrimary ? "font-display text-3xl" : "font-mono text-2xl font-semibold"} leading-none tabular-nums ${TONE_TEXT[gauge.tone]}`}
+          className={`mt-0.5 ${isPrimary ? "font-display text-3xl" : "font-mono text-2xl font-semibold"} leading-none tabular-nums ${TONE_TEXT[gauge.tone]}`}
         >
           {gauge.display}
         </p>
         {gauge.caption && (
-          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] text-slate-400">
+          <p className="mt-1 truncate font-mono text-[11px] uppercase tracking-[0.12em] text-slate-400">
             {gauge.caption}
           </p>
         )}
       </div>
       <span
-        aria-hidden
-        className="shrink-0 font-mono text-[12px] text-slate-600 transition-all group-hover/g:translate-x-0.5 group-hover/g:text-signal"
+        aria-hidden="true"
+        className="shrink-0 font-mono text-xs text-slate-400 transition-all group-hover/g:translate-x-0.5 group-hover/g:text-signal"
       >
         →
       </span>
@@ -89,8 +80,8 @@ function GaugeRow({ gauge, isPrimary }: { gauge: Gauge; isPrimary: boolean }) {
   );
 }
 
-const ARC_SIZE = 64;
-const ARC_STROKE = 4;
+const ARC_SIZE = 52;
+const ARC_STROKE = 3.5;
 const ARC_R = (ARC_SIZE - ARC_STROKE) / 2;
 const ARC_C = 2 * Math.PI * ARC_R;
 

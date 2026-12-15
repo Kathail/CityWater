@@ -403,7 +403,12 @@ def _normalize_trace_result(raw: Any) -> dict[str, Any]:
     return {}
 
 
-def build_isolation_context(asset: Asset | None, tenant_id: int) -> dict[str, Any]:
+def build_isolation_context(
+    asset: Asset | None,
+    tenant_id: int,
+    *,
+    bypass_valve_ids: frozenset[int] | set[int] | None = None,
+) -> dict[str, Any]:
     """Run valve isolation trace and enrich with tie notes, civic addresses, and impact."""
     if asset is None:
         return {
@@ -429,7 +434,7 @@ def build_isolation_context(asset: Asset | None, tenant_id: int) -> dict[str, An
             },
         }
 
-    trace_dict = _normalize_trace_result(run_isolation_trace(asset))
+    trace_dict = _normalize_trace_result(run_isolation_trace(asset, bypass_valve_ids=bypass_valve_ids))
     valves = _enrich_assets_with_tie_notes(list(trace_dict.get("isolation_valves") or []), tenant_id)
     hydrants = _enrich_assets_with_tie_notes(list(trace_dict.get("affected_hydrants") or []), tenant_id)
     mains = _enrich_assets_with_tie_notes(list(trace_dict.get("affected_mains") or []), tenant_id)
@@ -986,8 +991,9 @@ def build_door_hanger_snapshot(
     boil_water_advisory: bool = False,
     estimated_restoration_hours: float | None = None,
     crew_notes: str | None = None,
+    bypass_valve_ids: frozenset[int] | set[int] | None = None,
 ) -> dict[str, Any]:
-    isolation = build_isolation_context(asset, tenant.id)
+    isolation = build_isolation_context(asset, tenant.id, bypass_valve_ids=bypass_valve_ids)
     address = (wo.address_override if wo and wo.address_override else None) or (asset.address_cached if asset else None)
     return {
         "schema_version": 1,

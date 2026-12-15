@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
@@ -15,7 +15,7 @@ from app.errors import ConflictError, NotFoundError, ValidationError
 from app.extensions import db
 from app.models import Asset, AssetLink, Crew, User, WorkOrder, WorkOrderAsset
 from app.services.audit import emit_event
-from app.services.isolation import IsolationTraceResult, run_isolation_trace
+from app.services.isolation import IsolationTraceResult, parse_bypass_valve_ids, run_isolation_trace
 from app.services.permissions import require_roles
 from app.services.sewer_trace import SewerTraceResult, run_sewer_trace
 from app.services.wo_number import next_wo_number
@@ -44,6 +44,10 @@ class IsolationDispatchCreate(BaseModel):
     priority: PriorityLiteral = "emergency"
     spatial_fallback: bool = True
     radius_m: float = Field(default=150.0, gt=0.0, le=500.0)
+    bypass_valve_ids: list[Annotated[int, Field(gt=0, le=9_223_372_036_854_775_807)]] | None = Field(
+        default=None,
+        max_length=50,
+    )
 
 
 class SewerTraceDispatchCreate(BaseModel):
@@ -265,11 +269,13 @@ def trace_isolation(asset_uid: str):
     asset = _get_asset(asset_uid)
     spatial_fallback, radius_m = _parse_trace_params()
     skip_inoperable = request.args.get("skip_inoperable_valves", "true").lower() != "false"
+    bypass_valve_ids = parse_bypass_valve_ids(request.args.getlist("bypass_valve_ids"))
     result = run_isolation_trace(
         asset,
         spatial_fallback=spatial_fallback,
         radius_m=radius_m,
         skip_inoperable_valves=skip_inoperable,
+        bypass_valve_ids=bypass_valve_ids or None,
     )
     return jsonify(result.to_dict())
 
@@ -282,10 +288,12 @@ def dispatch_isolation_wo(asset_uid: str):
     data = _validate(IsolationDispatchCreate, request.get_json(silent=True) or {})
     _require_assignee_and_crew_in_tenant(data.assigned_to, data.crew_id)
 
+    bypass_ids = frozenset(data.bypass_valve_ids) if data.bypass_valve_ids else frozenset()
     trace = run_isolation_trace(
         asset,
         spatial_fallback=data.spatial_fallback,
         radius_m=data.radius_m,
+        bypass_valve_ids=bypass_ids or None,
     )
     status = "assigned" if (data.assigned_to is not None or data.crew_id is not None) else "open"
     wo = WorkOrder(
@@ -306,6 +314,7 @@ def dispatch_isolation_wo(asset_uid: str):
             "trace_mode": trace.mode,
             "impact": trace.impact,
             "skipped_valve_uids": [v.asset_uid for v in trace.skipped_valves],
+            "bypass_valve_ids": sorted(bypass_ids),
         },
     )
     db.session.add(wo)
@@ -403,6 +412,7 @@ def dispatch_isolation_wo(asset_uid: str):
             "crew_id": wo.crew_id,
             "valve_uids": [v.asset_uid for v in trace.isolation_valves],
             "skipped_valve_uids": [v.asset_uid for v in trace.skipped_valves],
+            "bypass_valve_ids": sorted(bypass_ids),
             "hydrant_uids": [h.asset_uid for h in trace.affected_hydrants],
             "impact": trace.impact,
         },

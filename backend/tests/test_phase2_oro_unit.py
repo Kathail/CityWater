@@ -9,6 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.api.asset_links import IsolationDispatchCreate, SewerTraceDispatchCreate
+from app.errors import ValidationError as AppValidationError
 from app.models import (
     ASSET_VALID_STATUSES,
     AuditableMixin,
@@ -26,8 +27,10 @@ from app.schemas.water_quality import (
 from app.services.isolation import (
     AssetSummary,
     _is_valve_inoperable,
+    _resolve_turns_to_close,
     address_sort_key,
     compute_blast_radius_delta,
+    parse_bypass_valve_ids,
     trace_isolation_zone,
 )
 from app.services.sewer_trace import trace_sewer_clearing
@@ -338,3 +341,110 @@ def test_water_quality_model_and_asset_status_metadata():
         "updated_at",
         "deleted_at",
     }.issubset(cols)
+
+
+def test_parse_bypass_valve_ids_validates_and_clamps():
+    assert parse_bypass_valve_ids(None) == frozenset()
+    assert parse_bypass_valve_ids("") == frozenset()
+    assert parse_bypass_valve_ids("  , , ") == frozenset()
+    assert parse_bypass_valve_ids("12, 34, 12") == frozenset({12, 34})
+    assert parse_bypass_valve_ids(["10,20", "30"]) == frozenset({10, 20, 30})
+
+    for bad in ("abc", "12,xyz", "0", "-5", "12,-3", "99999999999999999999"):
+        with pytest.raises(AppValidationError) as exc:
+            parse_bypass_valve_ids(bad)
+        assert exc.value.status_code == 400
+        assert exc.value.code == "bad_bypass_valve_ids"
+
+    too_many = ",".join(str(i) for i in range(1, 52))
+    with pytest.raises(AppValidationError) as exc_many:
+        parse_bypass_valve_ids(too_many)
+    assert exc_many.value.status_code == 400
+    assert exc_many.value.code == "too_many_bypass_valves"
+
+
+def test_resolve_turns_to_close_and_asset_summary_bagged():
+    # Stored positive int wins over diameter estimate
+    assert _resolve_turns_to_close("WAT_VLV", 150, {"turns_to_close": 18}) == 18
+    assert _resolve_turns_to_close("WAT_VLV", 200, {"turns_to_close": 28}) == 28
+    # AWWA gate-valve fallback when turns_to_close missing or invalid
+    assert _resolve_turns_to_close("WAT_VLV", 100, {}) == 14
+    assert _resolve_turns_to_close("WAT_VLV", 150, None) == 20
+    assert _resolve_turns_to_close("WAT_VLV", 200, {"turns_to_close": 0}) == 26
+    assert _resolve_turns_to_close("WAT_VLV", 150, {"turns_to_close": True}) == 20
+    assert _resolve_turns_to_close("WAT_VLV", 25, {}) == 6
+    assert _resolve_turns_to_close("WAT_VLV", None, {}) is None
+    # Non-valves always return None
+    assert _resolve_turns_to_close("WAT_MAIN", 200, {"turns_to_close": 20}) is None
+    assert _resolve_turns_to_close("WAT_HYD", 150, {}) is None
+
+    summary = AssetSummary(
+        id=42,
+        asset_uid="HYD-BAG-1",
+        class_code="WAT_HYD",
+        status="out_of_service",
+        turns_to_close=None,
+        bagged=True,
+    )
+    d = summary.to_dict()
+    assert d["turns_to_close"] is None
+    assert d["bagged"] is True
+
+
+def test_trace_isolation_zone_interactive_bypass_valve_ids():
+    # Topology where all valves are initially operable:
+    #   VLV-W --- MAIN-BREAK --- VLV-E --- MAIN-EAST --- VLV-E1
+    #                 |                       |  \
+    #               HYD-1                   HYD-2  VLV-E2 --- MAIN-SAFE
+    assets = {
+        1: AssetSummary(id=1, asset_uid="MAIN-BREAK", class_code="WAT_MAIN", status="active"),
+        2: AssetSummary(id=2, asset_uid="VLV-W", class_code="WAT_VLV", status="active", turns_to_close=20),
+        3: AssetSummary(id=3, asset_uid="VLV-E", class_code="WAT_VLV", status="active", turns_to_close=18),
+        4: AssetSummary(id=4, asset_uid="HYD-1", class_code="WAT_HYD", status="active", bagged=True),
+        5: AssetSummary(id=5, asset_uid="MAIN-EAST", class_code="WAT_MAIN", status="active"),
+        6: AssetSummary(id=6, asset_uid="HYD-2", class_code="WAT_HYD", status="active", bagged=False),
+        7: AssetSummary(id=7, asset_uid="VLV-E1", class_code="WAT_VLV", status="active", turns_to_close=26),
+        8: AssetSummary(id=8, asset_uid="VLV-E2", class_code="WAT_VLV", status="active", turns_to_close=14),
+        9: AssetSummary(id=9, asset_uid="MAIN-SAFE", class_code="WAT_MAIN", status="active"),
+    }
+    edges = [(1, 2), (1, 3), (1, 4), (3, 5), (5, 6), (5, 7), (5, 8), (8, 9)]
+
+    # Without bypass: stops at VLV-W and VLV-E
+    base = trace_isolation_zone(start_asset_id=1, edges=edges, assets_by_id=assets)
+    assert [v.asset_uid for v in base.isolation_valves] == ["VLV-E", "VLV-W"]
+    assert base.skipped_valves == []
+    assert base.blast_radius_delta["triggered"] is False
+
+    # With interactive bypass of VLV-E (id=3) plus a non-valve id (4) that must be ignored
+    bypassed = trace_isolation_zone(
+        start_asset_id=1,
+        edges=edges,
+        assets_by_id=assets,
+        bypass_valve_ids={3, 4},
+    )
+    assert [v.asset_uid for v in bypassed.isolation_valves] == ["VLV-E1", "VLV-E2", "VLV-W"]
+    assert [v.asset_uid for v in bypassed.skipped_valves] == ["VLV-E"]
+    assert bypassed.skipped_valves[0].operable is False
+    assert bypassed.skipped_valves[0].inoperable_reason == "seized_override"
+    assert [m.asset_uid for m in bypassed.affected_mains] == ["MAIN-EAST"]
+    assert [h.asset_uid for h in bypassed.affected_hydrants] == ["HYD-1", "HYD-2"]
+    assert bypassed.blast_radius_delta == {
+        "triggered": True,
+        "skipped_valve_count": 1,
+        "extra_valves_to_close": 1,
+        "extra_mains": 1,
+        "extra_hydrants": 1,
+        "extra_buildings": 0,
+        "extra_units": 0,
+        "extra_occupants": 0,
+    }
+
+    # IsolationDispatchCreate schema accepts valid bypass_valve_ids and rejects invalid ones
+    valid_disp = IsolationDispatchCreate(bypass_valve_ids=[3, 7])
+    assert valid_disp.bypass_valve_ids == [3, 7]
+    with pytest.raises(ValidationError):
+        IsolationDispatchCreate(bypass_valve_ids=[0])
+    with pytest.raises(ValidationError):
+        IsolationDispatchCreate(bypass_valve_ids=[-2])
+    with pytest.raises(ValidationError):
+        IsolationDispatchCreate(bypass_valve_ids=list(range(1, 52)))

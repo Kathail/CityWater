@@ -21,7 +21,8 @@ from __future__ import annotations
 import logging
 import re
 from collections import defaultdict, deque
-from dataclasses import dataclass, field
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from geoalchemy2 import Geography
@@ -29,6 +30,7 @@ from sqlalchemy import cast, func, select
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import aliased
 
+from app.errors import ValidationError
 from app.extensions import db
 from app.models import Asset, AssetLink, GisAddress, GisServiceLateral
 from app.services.geometry import wkb_to_geojson
@@ -41,8 +43,66 @@ MAIN_CLASS_CODES: frozenset[str] = frozenset({"WAT_MAIN"})
 INOPERABLE_VALVE_STATUSES: frozenset[str] = frozenset({"seized", "inoperable", "out_of_service"})
 DEAD_ASSET_STATUSES: frozenset[str] = frozenset({"abandoned", "removed", "proposed"})
 MAX_TRACE_NODES = 1_000
+MAX_BYPASS_VALVE_IDS = 50
+_MAX_BIGINT = 9_223_372_036_854_775_807
 
 _CIVIC_LEADING_INT = re.compile(r"^\s*(\d+)")
+
+
+def parse_bypass_valve_ids(
+    raw: str | Iterable[str] | None,
+    *,
+    max_ids: int = MAX_BYPASS_VALVE_IDS,
+) -> frozenset[int]:
+    """Parse and validate comma-separated positive valve IDs from query params."""
+    if raw is None:
+        return frozenset()
+    raw_items = [raw] if isinstance(raw, str) else list(raw)
+    parsed: set[int] = set()
+    for chunk in raw_items:
+        for token in chunk.split(","):
+            trimmed = token.strip()
+            if not trimmed:
+                continue
+            try:
+                val = int(trimmed)
+            except ValueError as err:
+                raise ValidationError(
+                    "bypass_valve_ids must be comma-separated positive integers",
+                    status_code=400,
+                    code="bad_bypass_valve_ids",
+                ) from err
+            if val <= 0 or val > _MAX_BIGINT:
+                raise ValidationError(
+                    "bypass_valve_ids must be comma-separated positive integers",
+                    status_code=400,
+                    code="bad_bypass_valve_ids",
+                )
+            parsed.add(val)
+            if len(parsed) > max_ids:
+                raise ValidationError(
+                    f"bypass_valve_ids cannot exceed {max_ids} valve IDs",
+                    status_code=400,
+                    code="too_many_bypass_valves",
+                )
+    return frozenset(parsed)
+
+
+def _resolve_turns_to_close(
+    class_code: str,
+    diameter_mm: int | None,
+    attrs: dict[str, Any] | None,
+) -> int | None:
+    """Return turns-to-close for a `WAT_VLV` asset from attrs or AWWA diameter estimate."""
+    if class_code not in VALVE_CLASS_CODES:
+        return None
+    attrs_map = attrs or {}
+    raw = attrs_map.get("turns_to_close")
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
+        return raw
+    if isinstance(diameter_mm, int) and not isinstance(diameter_mm, bool) and diameter_mm > 0:
+        return max(6, round(diameter_mm / 25) * 3 + 2)
+    return None
 
 
 def _numeric_civic_key(civic_num: str | None) -> tuple[int, int]:
@@ -150,6 +210,8 @@ class AssetSummary:
     tie_notes: str | None = None
     operable: bool = True
     inoperable_reason: str | None = None
+    turns_to_close: int | None = None
+    bagged: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -164,6 +226,8 @@ class AssetSummary:
             "tie_notes": self.tie_notes,
             "operable": self.operable,
             "inoperable_reason": self.inoperable_reason,
+            "turns_to_close": self.turns_to_close,
+            "bagged": self.bagged,
         }
         if self.distance_m is not None:
             out["distance_m"] = round(self.distance_m, 1)
@@ -241,14 +305,18 @@ def trace_isolation_zone(
     valve_class_codes: frozenset[str] = VALVE_CLASS_CODES,
     max_nodes: int = MAX_TRACE_NODES,
     skip_inoperable_valves: bool = True,
+    bypass_valve_ids: frozenset[int] | set[int] | None = None,
 ) -> IsolationTraceResult:
     """Pure BFS graph trace stopping at operable valves. Unit-testable without Postgres.
 
     When `skip_inoperable_valves=True` (default), seized/inoperable valves are
     recorded in `skipped_valves` and traversal continues past them to locate outer
     operable shutoff valves, computing `blast_radius_delta` against a baseline
-    trace where every live valve stops flow.
+    trace where every live valve stops flow. Any valve ID in `bypass_valve_ids`
+    is interactively treated as seized (`inoperable_reason="seized_override"` if
+    not already inoperable) and bypassed the same way.
     """
+    bypass_set: frozenset[int] = frozenset(int(vid) for vid in bypass_valve_ids) if bypass_valve_ids else frozenset()
     target = assets_by_id[start_asset_id]
     adjacency: dict[int, list[int]] = defaultdict(list)
     for a, b in edges:
@@ -278,9 +346,16 @@ def trace_isolation_zone(
             if meta.status.strip().lower() in DEAD_ASSET_STATUSES:
                 continue
             if meta.class_code in valve_class_codes:
-                if skip_inoperable_valves and _summary_is_inoperable_valve(meta, valve_class_codes):
-                    # Seized / inoperable valve cannot close: record and continue BFS past it.
-                    skipped[nxt] = meta
+                is_naturally_inop = _summary_is_inoperable_valve(meta, valve_class_codes)
+                is_override_bypassed = nxt in bypass_set
+                if (skip_inoperable_valves and is_naturally_inop) or is_override_bypassed:
+                    # Seized / inoperable valve (or interactive bypass override): record and continue BFS past it.
+                    skipped_meta = (
+                        meta
+                        if is_naturally_inop
+                        else replace(meta, operable=False, inoperable_reason="seized_override")
+                    )
+                    skipped[nxt] = skipped_meta
                     queue.append(nxt)
                     continue
                 # Operable boundary valve (or baseline mode): close this valve; do not traverse past it.
@@ -308,7 +383,7 @@ def trace_isolation_zone(
         truncated=truncated,
     )
 
-    if skip_inoperable_valves and skipped:
+    if skipped:
         baseline = trace_isolation_zone(
             start_asset_id=start_asset_id,
             edges=edges,
@@ -316,6 +391,7 @@ def trace_isolation_zone(
             valve_class_codes=valve_class_codes,
             max_nodes=max_nodes,
             skip_inoperable_valves=False,
+            bypass_valve_ids=None,
         )
         delta = compute_blast_radius_delta(baseline=baseline, expanded=result)
         return IsolationTraceResult(
@@ -335,7 +411,8 @@ def trace_isolation_zone(
 
 
 def _to_summary(asset: Asset, *, distance_m: float | None = None) -> AssetSummary:
-    inop, reason = _valve_inoperability(asset.class_code, asset.status, asset.attrs)
+    attrs = asset.attrs if isinstance(asset.attrs, dict) else {}
+    inop, reason = _valve_inoperability(asset.class_code, asset.status, attrs)
     return AssetSummary(
         id=asset.id,
         asset_uid=asset.asset_uid,
@@ -350,6 +427,8 @@ def _to_summary(asset: Asset, *, distance_m: float | None = None) -> AssetSummar
         tie_notes=asset.tie_notes,
         operable=not inop,
         inoperable_reason=reason,
+        turns_to_close=_resolve_turns_to_close(asset.class_code, asset.diameter_mm, attrs),
+        bagged=bool(attrs.get("bagged")),
     )
 
 
@@ -370,7 +449,12 @@ def _fetch_affected_water_addresses(main_ids: list[int]) -> list[dict[str, Any]]
     try:
         with db.session.begin_nested():
             rows = db.session.execute(
-                select(GisServiceLateral, GisAddress)
+                select(
+                    GisServiceLateral,
+                    GisAddress,
+                    func.ST_Y(GisAddress.geom).label("addr_lat"),
+                    func.ST_X(GisAddress.geom).label("addr_lng"),
+                )
                 .join(GisAddress, GisAddress.id == GisServiceLateral.address_id)
                 .where(
                     GisServiceLateral.service_type == "water",
@@ -388,7 +472,7 @@ def _fetch_affected_water_addresses(main_ids: list[int]) -> list[dict[str, Any]]
 
     seen_addr_ids: set[int] = set()
     entries: list[dict[str, Any]] = []
-    for lat, addr in rows:
+    for lat, addr, addr_lat, addr_lng in rows:
         addr_id = int(addr.id)
         if addr_id in seen_addr_ids:
             continue
@@ -408,6 +492,9 @@ def _fetch_affected_water_addresses(main_ids: list[int]) -> list[dict[str, Any]]
                 "lateral_id": int(lat.id),
                 "curb_stop_tie_notes": lat.tie_notes,
                 "main_asset_id": int(lat.main_asset_id) if lat.main_asset_id is not None else None,
+                "lat": round(float(addr_lat), 7) if addr_lat is not None else None,
+                "lng": round(float(addr_lng), 7) if addr_lng is not None else None,
+                "lateral_geometry": wkb_to_geojson(lat.geom) if lat.geom is not None else None,
             }
         )
 
@@ -439,8 +526,10 @@ def run_isolation_trace(
     spatial_fallback: bool = True,
     radius_m: float = 150.0,
     skip_inoperable_valves: bool = True,
+    bypass_valve_ids: frozenset[int] | set[int] | None = None,
 ) -> IsolationTraceResult:
     """Run ORO valve isolation trace for `target_asset` within the active tenant."""
+    bypass_set: frozenset[int] = frozenset(int(vid) for vid in bypass_valve_ids) if bypass_valve_ids else frozenset()
     # Load tenant's asset_link edges (session tenant filter applies automatically).
     # Use a savepoint so if migration 0038_asset_link hasn't been applied yet on a
     # rolling deploy, we log a clear warning and degrade cleanly to spatial proximity
@@ -477,17 +566,19 @@ def run_isolation_trace(
             edges=edges,
             assets_by_id=assets_by_id,
             skip_inoperable_valves=skip_inoperable_valves,
+            bypass_valve_ids=bypass_set,
         )
         affected_addresses = _fetch_affected_water_addresses(_isolated_water_main_ids(expanded))
         critical_facilities = _build_critical_facility_alerts(affected_addresses)
 
         delta = _empty_blast_radius_delta()
-        if skip_inoperable_valves and expanded.skipped_valves:
+        if expanded.skipped_valves:
             baseline = trace_isolation_zone(
                 start_asset_id=target_asset.id,
                 edges=edges,
                 assets_by_id=assets_by_id,
                 skip_inoperable_valves=False,
+                bypass_valve_ids=None,
             )
             baseline_addresses = _fetch_affected_water_addresses(_isolated_water_main_ids(baseline))
             delta = compute_blast_radius_delta(
@@ -571,7 +662,10 @@ def run_isolation_trace(
     for asset, dist in nearby_rows:
         summary = _to_summary(asset, distance_m=float(dist) if dist is not None else None)
         if asset.class_code in VALVE_CLASS_CODES:
-            if skip_inoperable_valves and not summary.operable:
+            is_override = asset.id in bypass_set
+            if (skip_inoperable_valves and not summary.operable) or is_override:
+                if summary.operable and is_override:
+                    summary = replace(summary, operable=False, inoperable_reason="seized_override")
                 skipped_valves.append(summary)
             else:
                 valves.append(summary)

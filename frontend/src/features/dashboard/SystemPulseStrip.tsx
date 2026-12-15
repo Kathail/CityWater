@@ -1,6 +1,7 @@
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { DOMAIN_DOT, DOMAIN_LABEL_SHORT } from "../../lib/theme";
-import type { DashboardResponse } from "./api";
+import type { DashboardAreaRow, DashboardResponse } from "./api";
 import type { DashTab } from "./DashboardTabs";
 
 /**
@@ -129,7 +130,94 @@ function Spark({
   );
 }
 
+const UTILITY_KINDS = ["water_system", "sewer_system", "storm_system"] as const;
+
+interface CommunityAreaGroup {
+  community: string;
+  district: DashboardAreaRow | null;
+  domains: Partial<Record<(typeof UTILITY_KINDS)[number], DashboardAreaRow>>;
+  totalActive: number;
+  totalOverdue: number;
+}
+
+/**
+ * Group compound `"Community - Domain"` service areas (e.g. Timmins's 24 zones
+ * across 6 communities x 4 kinds) into one clean row per community. Returns null
+ * when a tenant uses flat, non-compound area names so we fall back to a compact
+ * top-N list.
+ */
+function buildCommunityGroups(areas: DashboardAreaRow[]): CommunityAreaGroup[] | null {
+  const byCommunity = new Map<string, CommunityAreaGroup>();
+  let matchedCompound = 0;
+
+  for (const a of areas) {
+    const sepIdx = a.name.indexOf(" - ");
+    if (sepIdx <= 0) continue;
+    matchedCompound += 1;
+    const community = a.name.slice(0, sepIdx).trim();
+    if (!byCommunity.has(community)) {
+      byCommunity.set(community, {
+        community,
+        district: null,
+        domains: {},
+        totalActive: 0,
+        totalOverdue: 0,
+      });
+    }
+    const group = byCommunity.get(community)!;
+    if (a.kind === "maintenance") {
+      group.district = a;
+    } else {
+      group.domains[a.kind] = a;
+    }
+  }
+
+  // Only activate community matrix mode when most areas share compound naming
+  // and grouping actually reduces row clutter.
+  if (matchedCompound < areas.length * 0.7 || byCommunity.size >= areas.length) {
+    return null;
+  }
+
+  const rows = Array.from(byCommunity.values());
+  for (const row of rows) {
+    const domainList = UTILITY_KINDS.map((k) => row.domains[k]).filter((d): d is DashboardAreaRow =>
+      Boolean(d),
+    );
+    const activeFromDomains = domainList.reduce((sum, d) => sum + d.active_wos + d.active_srs, 0);
+    const overdueFromDomains = domainList.reduce((sum, d) => sum + d.overdue_wos, 0);
+    const districtActive = row.district ? row.district.active_wos + row.district.active_srs : 0;
+    const districtOverdue = row.district ? row.district.overdue_wos : 0;
+    // District polygons spatially overlap water/sewer/storm polygons; take the max
+    // so we don't double-count the same work order in the community summary badge.
+    row.totalActive = Math.max(activeFromDomains, districtActive);
+    row.totalOverdue = Math.max(overdueFromDomains, districtOverdue);
+  }
+
+  rows.sort(
+    (a, b) =>
+      b.totalOverdue - a.totalOverdue ||
+      b.totalActive - a.totalActive ||
+      a.community.localeCompare(b.community),
+  );
+  return rows;
+}
+
 function AreaChips({ areas, slug }: { areas: DashboardResponse["by_area"]; slug: string }) {
+  const [showAll, setShowAll] = useState(false);
+  const encSlug = encodeURIComponent(slug);
+
+  const communityGroups = useMemo(() => buildCommunityGroups(areas), [areas]);
+  const sortedFlat = useMemo(
+    () =>
+      [...areas].sort(
+        (a, b) =>
+          b.overdue_wos - a.overdue_wos ||
+          b.active_wos + b.active_srs - (a.active_wos + a.active_srs) ||
+          a.name.localeCompare(b.name),
+      ),
+    [areas],
+  );
+
   if (areas.length === 0) {
     return (
       <div className="pulse-areas p-4">
@@ -140,67 +228,178 @@ function AreaChips({ areas, slug }: { areas: DashboardResponse["by_area"]; slug:
       </div>
     );
   }
-  // Group by kind for the chip strip - keeps the same visual order as
-  // the map's layer panel.
-  const grouped = new Map<string, DashboardResponse["by_area"]>();
-  for (const a of areas) {
-    if (!grouped.has(a.kind)) grouped.set(a.kind, []);
-    grouped.get(a.kind)!.push(a);
+
+  if (communityGroups) {
+    const activeGroups = communityGroups.filter((g) => g.totalActive > 0 || g.totalOverdue > 0);
+    const hasQuiet = activeGroups.length > 0 && activeGroups.length < communityGroups.length;
+    const visibleGroups = !showAll && hasQuiet ? activeGroups : communityGroups;
+
+    return (
+      <div className="pulse-areas p-4">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h3 className="section-label-strong">Service areas</h3>
+            <span className="hidden items-center gap-2.5 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400 sm:inline-flex">
+              {UTILITY_KINDS.map((kind) => (
+                <span key={kind} className="inline-flex items-center gap-1">
+                  <span
+                    aria-hidden="true"
+                    className={`inline-block h-1.5 w-1.5 rounded-full ${DOMAIN_DOT[kind]}`}
+                  />
+                  {DOMAIN_LABEL_SHORT[kind]}
+                </span>
+              ))}
+            </span>
+          </div>
+          <div className="flex items-center gap-3">
+            {hasQuiet && (
+              <button
+                type="button"
+                onClick={() => setShowAll((v) => !v)}
+                className="font-mono text-[11px] uppercase tracking-[0.14em] text-slate-400 hover:text-signal"
+              >
+                {showAll ? "Active only" : `All ${communityGroups.length}`}
+              </button>
+            )}
+            <Link
+              to={`/${encSlug}/map`}
+              className="section-label whitespace-nowrap hover:text-signal"
+            >
+              Open map →
+            </Link>
+          </div>
+        </div>
+
+        <ul className="divide-y divide-dashed divide-slate-800/80">
+          {visibleGroups.map((group) => {
+            const primaryArea =
+              group.district ??
+              group.domains.water_system ??
+              group.domains.sewer_system ??
+              group.domains.storm_system;
+            return (
+              <li
+                key={group.community}
+                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2 first:pt-0 last:pb-0"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  {primaryArea ? (
+                    <Link
+                      to={`/${encSlug}/map?area=${encodeURIComponent(primaryArea.code)}`}
+                      className="truncate text-[13px] font-medium text-slate-200 hover:text-signal"
+                    >
+                      {group.community}
+                    </Link>
+                  ) : (
+                    <span className="truncate text-[13px] font-medium text-slate-200">
+                      {group.community}
+                    </span>
+                  )}
+                  {group.totalOverdue > 0 && (
+                    <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.12em] text-rose-300">
+                      {group.totalOverdue} overdue
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {UTILITY_KINDS.map((kind) => {
+                    const area = group.domains[kind];
+                    if (!area) return null;
+                    const count = area.active_wos + area.active_srs;
+                    const isHot = area.overdue_wos > 0;
+                    return (
+                      <Link
+                        key={area.id}
+                        to={`/${encSlug}/map?area=${encodeURIComponent(area.code)}`}
+                        title={`${group.community} · ${DOMAIN_LABEL_SHORT[kind]} · ${area.active_wos} open WO · ${area.active_srs} SR · ${area.overdue_wos} overdue`}
+                        aria-label={`${group.community} ${DOMAIN_LABEL_SHORT[kind]}: ${count} active${isHot ? `, ${area.overdue_wos} overdue` : ""}`}
+                        className={`inline-flex min-w-[3.25rem] items-center justify-between gap-1.5 rounded border px-2 py-0.5 font-mono text-[11px] tabular-nums transition-colors ${
+                          isHot
+                            ? "border-rose-500/45 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
+                            : count > 0
+                              ? "border-slate-700/80 bg-slate-900/70 text-slate-200 hover:border-slate-500 hover:bg-slate-800/80"
+                              : "border-slate-800/70 bg-slate-950/40 text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${DOMAIN_DOT[kind]}`}
+                        />
+                        <span>{count}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    );
   }
+
+  const CAP = 6;
+  const visibleFlat = showAll ? sortedFlat : sortedFlat.slice(0, CAP);
   return (
     <div className="pulse-areas p-4">
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-        <h3 className="section-label-strong">Areas</h3>
-        <Link
-          to={`/${encodeURIComponent(slug)}/map`}
-          className="section-label whitespace-nowrap hover:text-signal"
-        >
-          Open map →
-        </Link>
+      <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+        <h3 className="section-label-strong">Service areas</h3>
+        <div className="flex items-center gap-3">
+          {sortedFlat.length > CAP && (
+            <button
+              type="button"
+              onClick={() => setShowAll((v) => !v)}
+              className="font-mono text-[11px] uppercase tracking-[0.14em] text-slate-400 hover:text-signal"
+            >
+              {showAll ? "Top 6" : `All ${sortedFlat.length}`}
+            </button>
+          )}
+          <Link
+            to={`/${encSlug}/map`}
+            className="section-label whitespace-nowrap hover:text-signal"
+          >
+            Open map →
+          </Link>
+        </div>
       </div>
-      <ul className="flex flex-wrap gap-1.5">
-        {Array.from(grouped.entries()).flatMap(([kind, group]) =>
-          group.map((a) => {
-            const total = a.active_wos + a.active_srs;
-            const isHot = a.overdue_wos > 0;
-            return (
-              <li key={a.id} className="max-w-full min-w-0">
-                <Link
-                  to={`/${encodeURIComponent(slug)}/map?area=${encodeURIComponent(a.code)}`}
-                  className={`group/chip inline-flex max-w-full min-w-0 items-center gap-2 rounded-full border px-2.5 py-1 transition-colors ${
-                    isHot
-                      ? "border-rose-500/40 bg-rose-500/5 hover:bg-rose-500/10"
-                      : "border-slate-700/60 bg-slate-900/60 hover:border-slate-600 hover:bg-slate-800/80"
-                  }`}
-                  title={`${DOMAIN_LABEL_SHORT[kind] ?? kind} · ${a.name} · ${a.active_wos} open · ${a.active_srs} SR · ${a.overdue_wos} overdue`}
-                >
-                  {/* Domain dot is the only kind affordance - the
-                      label was redundant when the area name already
-                      includes "maintenance"/"water"/etc. */}
+      <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+        {visibleFlat.map((a) => {
+          const total = a.active_wos + a.active_srs;
+          const isHot = a.overdue_wos > 0;
+          return (
+            <li key={a.id} className="min-w-0">
+              <Link
+                to={`/${encSlug}/map?area=${encodeURIComponent(a.code)}`}
+                className={`flex items-center justify-between gap-2 rounded border px-2.5 py-1.5 transition-colors ${
+                  isHot
+                    ? "border-rose-500/40 bg-rose-500/5 hover:bg-rose-500/10"
+                    : "border-slate-800/80 bg-slate-900/50 hover:border-slate-600 hover:bg-slate-800/70"
+                }`}
+                title={`${DOMAIN_LABEL_SHORT[a.kind] ?? a.kind} · ${a.name} · ${a.active_wos} open · ${a.active_srs} SR · ${a.overdue_wos} overdue`}
+              >
+                <span className="flex min-w-0 items-center gap-2">
                   <span
-                    aria-hidden
-                    className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${DOMAIN_DOT[kind] ?? "bg-slate-500"}`}
+                    aria-hidden="true"
+                    className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${DOMAIN_DOT[a.kind] ?? "bg-slate-500"}`}
                   />
                   <span className="min-w-0 truncate text-[12px] text-slate-200">{a.name}</span>
-                  <span className="shrink-0 font-mono text-[11px] tabular-nums text-slate-400">
-                    {total}
-                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums text-slate-400">
+                  <span>{total}</span>
                   {isHot && (
                     <>
-                      <span
-                        aria-hidden="true"
-                        className="shrink-0 font-mono text-[9px] uppercase tracking-wider text-rose-300"
-                      >
+                      <span aria-hidden="true" className="text-[9px] text-rose-300">
                         ●
                       </span>
                       <span className="sr-only">has overdue work orders</span>
                     </>
                   )}
-                </Link>
-              </li>
-            );
-          }),
-        )}
+                </span>
+              </Link>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

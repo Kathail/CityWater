@@ -55,6 +55,7 @@ from app.services.incident_reports import (
     spawn_cctv_followup_wo,
     watermain_breaks_table,
 )
+from app.services.isolation import parse_bypass_valve_ids
 from app.services.locates import get_locate_info
 from app.services.permissions import can_view_work_order, require_roles, user_roles
 from app.services.report_renderers import render_csv_lines, render_pdf
@@ -691,7 +692,13 @@ def create_wo_locate_request(wo_number: str):
 def asset_door_hanger_pdf(asset_uid: str):
     asset = _get_asset(asset_uid)
     tenant = _current_tenant()
-    snapshot = build_door_hanger_snapshot(tenant=tenant, asset=asset, wo=None)
+    bypass_valve_ids = parse_bypass_valve_ids(request.args.getlist("bypass_valve_ids"))
+    snapshot = build_door_hanger_snapshot(
+        tenant=tenant,
+        asset=asset,
+        wo=None,
+        bypass_valve_ids=bypass_valve_ids or None,
+    )
     pdf_bytes = render_door_hanger_pdf(
         snapshot=snapshot,
         tenant_name=tenant.name,
@@ -706,6 +713,14 @@ def asset_door_hanger_pdf(asset_uid: str):
 def work_order_door_hanger_pdf(wo_number: str):
     wo = _get_wo(wo_number)
     tenant = _current_tenant()
+    bypass_valve_ids = parse_bypass_valve_ids(request.args.getlist("bypass_valve_ids"))
+    if not bypass_valve_ids and isinstance((wo.attrs or {}).get("bypass_valve_ids"), list):
+        stored = [
+            int(v)
+            for v in (wo.attrs or {}).get("bypass_valve_ids", [])
+            if isinstance(v, int) and not isinstance(v, bool) and v > 0
+        ]
+        bypass_valve_ids = frozenset(stored)
     asset: Asset | None = None
     if wo.asset_id is not None:
         asset = db.session.scalar(select(Asset).where(Asset.id == wo.asset_id, Asset.tenant_id == tenant.id))
@@ -720,7 +735,12 @@ def work_order_door_hanger_pdf(wo_number: str):
             asset = db.session.scalar(
                 select(Asset).where(Asset.id == first_link.asset_id, Asset.tenant_id == tenant.id)
             )
-    snapshot = build_door_hanger_snapshot(tenant=tenant, asset=asset, wo=wo)
+    snapshot = build_door_hanger_snapshot(
+        tenant=tenant,
+        asset=asset,
+        wo=wo,
+        bypass_valve_ids=bypass_valve_ids or None,
+    )
     pdf_bytes = render_door_hanger_pdf(
         snapshot=snapshot,
         tenant_name=tenant.name,

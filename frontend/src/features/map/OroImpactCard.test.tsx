@@ -2,8 +2,8 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import type { OroIsolationTraceResponse } from "../../lib/oroApi";
-import { OroImpactCard } from "./OroImpactCard";
+import { doorHangerPdfUrl, type OroIsolationTraceResponse } from "../../lib/oroApi";
+import { OroImpactActionsProvider, OroImpactCard } from "./OroImpactCard";
 
 const FULL_ORO_TRACE: OroIsolationTraceResponse = {
   mode: "topology",
@@ -29,6 +29,7 @@ const FULL_ORO_TRACE: OroIsolationTraceResponse = {
       condition: 3,
       criticality: 3,
       diameter_mm: 200,
+      turns_to_close: 12,
       tie_notes: "3.2m N of hydro pole #14, 1.4m W of curb",
     },
     {
@@ -40,6 +41,7 @@ const FULL_ORO_TRACE: OroIsolationTraceResponse = {
       condition: 3,
       criticality: 3,
       diameter_mm: 200,
+      turns_to_close: 10,
     },
   ],
   skipped_valves: [
@@ -66,6 +68,7 @@ const FULL_ORO_TRACE: OroIsolationTraceResponse = {
       condition: 3,
       criticality: 3,
       diameter_mm: null,
+      bagged: false,
     },
   ],
   affected_mains: [
@@ -93,6 +96,8 @@ const FULL_ORO_TRACE: OroIsolationTraceResponse = {
       is_critical_facility: true,
       critical_facility_type: "clinic",
       curb_stop_tie_notes: "2.1m E of front steps",
+      lat: 48.4758,
+      lng: -81.3305,
     },
     {
       address_id: 502,
@@ -104,6 +109,8 @@ const FULL_ORO_TRACE: OroIsolationTraceResponse = {
       estimated_occupants: 5,
       is_critical_facility: false,
       critical_facility_type: null,
+      lat: 48.4759,
+      lng: -81.3301,
     },
   ],
   critical_facilities: [
@@ -151,10 +158,11 @@ const FULL_ORO_TRACE: OroIsolationTraceResponse = {
 };
 
 describe("OroImpactCard", () => {
-  it("renders single Instrument Serif hero numeral, critical facility alert, blast-radius delta, addresses, and dispatch + PDF actions", async () => {
+  it("renders hero numeral, turns_to_close, critical facility alert, blast-radius delta, addresses, and dispatch + PDF + locate actions", async () => {
     const user = userEvent.setup();
     const onDispatch = vi.fn();
     const onFocusAsset = vi.fn();
+    const onOpenLocate = vi.fn();
 
     render(
       <MemoryRouter>
@@ -165,6 +173,7 @@ describe("OroImpactCard", () => {
           encodedSlug="timmins"
           onDispatchIsolation={onDispatch}
           onFocusAsset={onFocusAsset}
+          onOpenLocate={onOpenLocate}
         />
       </MemoryRouter>,
     );
@@ -183,7 +192,9 @@ describe("OroImpactCard", () => {
     expect(screen.getByText(/\+85 people/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "WAT-VLV-099" })).toBeInTheDocument();
 
-    // Tie notes on valve to close & curb stop on address
+    // Turns to close, tie notes on valve to close & curb stop on address
+    expect(screen.getByText("(12 turns)")).toBeInTheDocument();
+    expect(screen.getByText("(10 turns)")).toBeInTheDocument();
     expect(screen.getByText(/3\.2m N of hydro pole #14/i)).toBeInTheDocument();
     expect(screen.getByText(/CS: 2\.1m E of front steps/i)).toBeInTheDocument();
 
@@ -195,11 +206,134 @@ describe("OroImpactCard", () => {
     await user.click(screen.getByRole("button", { name: /dispatch isolation wo/i }));
     expect(onDispatch).toHaveBeenCalledWith(FULL_ORO_TRACE);
 
-    // Printable Door-Hanger PDF link
-    const pdfLink = screen.getByRole("link", { name: /printable door-hanger pdf/i });
+    // Door-Hanger PDF link
+    const pdfLink = screen.getByRole("link", { name: /door-hanger pdf/i });
     expect(pdfLink).toHaveAttribute(
       "href",
       expect.stringContaining("/api/v1/assets/WAT-MAIN-300/door-hanger.pdf"),
+    );
+
+    // Locate Packet action
+    await user.click(screen.getByRole("button", { name: /locate packet/i }));
+    expect(onOpenLocate).toHaveBeenCalledTimes(1);
+  });
+
+  it("supports 1-tap Seized? Bypass and Restore toggle and carries bypass_valve_ids into Door-Hanger PDF", async () => {
+    const user = userEvent.setup();
+    const onToggleBypassValve = vi.fn();
+
+    render(
+      <MemoryRouter>
+        <OroImpactCard
+          trace={FULL_ORO_TRACE}
+          radiusM={150}
+          bypassedValveIds={[12]}
+          onToggleBypassValve={onToggleBypassValve}
+        />
+      </MemoryRouter>,
+    );
+
+    // Each operable valve exposes a Seized? Bypass button
+    const bypassButtons = screen.getAllByRole("button", { name: /seized\? bypass/i });
+    expect(bypassButtons).toHaveLength(2);
+    await user.click(bypassButtons[0]);
+    expect(onToggleBypassValve).toHaveBeenCalledWith(10);
+
+    // Manually bypassed valve in skipped_valves exposes a Restore button
+    const restoreBtn = screen.getByRole("button", { name: /restore/i });
+    await user.click(restoreBtn);
+    expect(onToggleBypassValve).toHaveBeenCalledWith(12);
+
+    // Door-Hanger PDF link serializes bypass_valve_ids
+    const pdfLink = screen.getByRole("link", { name: /door-hanger pdf/i });
+    expect(pdfLink).toHaveAttribute("href", expect.stringContaining("bypass_valve_ids=12"));
+
+    // Multi-id helper serialization check
+    expect(
+      doorHangerPdfUrl("WAT-MAIN-300", {
+        spatial_fallback: false,
+        radius_m: 150,
+        bypass_valve_ids: [10, 12],
+      }),
+    ).toContain("bypass_valve_ids=10,12");
+  });
+
+  it("supports 1-tap Bag OOS hydrant button, quick strip Bag action, and Bagged OOS pill", async () => {
+    const user = userEvent.setup();
+    const onBagHydrant = vi.fn();
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <OroImpactCard trace={FULL_ORO_TRACE} radiusM={150} onBagHydrant={onBagHydrant} />
+      </MemoryRouter>,
+    );
+
+    // Row-level Bag OOS button
+    await user.click(screen.getByRole("button", { name: /^bag oos$/i }));
+    expect(onBagHydrant).toHaveBeenCalledWith(FULL_ORO_TRACE.affected_hydrants[0]);
+
+    // 1-tap strip quick Bag {HYD-UID} button
+    await user.click(screen.getByRole("button", { name: /bag wat-hyd-044/i }));
+    expect(onBagHydrant).toHaveBeenCalledTimes(2);
+
+    // Once bagged via baggedHydrantUids, shows Bagged OOS pill and hides Bag buttons
+    rerender(
+      <MemoryRouter>
+        <OroImpactCard
+          trace={FULL_ORO_TRACE}
+          radiusM={150}
+          baggedHydrantUids={["WAT-HYD-044"]}
+          onBagHydrant={onBagHydrant}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/bagged oos/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^bag oos$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /bag wat-hyd-044/i })).not.toBeInTheDocument();
+  });
+
+  it("renders Bag all OOS (N) when multiple unbagged hydrants are affected and reads actions from OroImpactActionsProvider", async () => {
+    const user = userEvent.setup();
+    const onBagHydrant = vi.fn();
+    const onToggleBypassValve = vi.fn();
+
+    const multiHydrantTrace: OroIsolationTraceResponse = {
+      ...FULL_ORO_TRACE,
+      affected_hydrants: [
+        FULL_ORO_TRACE.affected_hydrants[0],
+        {
+          id: 21,
+          asset_uid: "WAT-HYD-045",
+          class_code: "WAT_HYD",
+          status: "active",
+          address_cached: "240 Algonquin Blvd E",
+          condition: 3,
+          criticality: 3,
+          diameter_mm: null,
+          bagged: false,
+        },
+      ],
+    };
+
+    render(
+      <MemoryRouter>
+        <OroImpactActionsProvider
+          value={{
+            bypassedValveIds: [12],
+            onToggleBypassValve,
+            onBagHydrant,
+          }}
+        >
+          <OroImpactCard trace={multiHydrantTrace} radiusM={150} />
+        </OroImpactActionsProvider>
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole("button", { name: /bag all oos \(2\)/i }));
+    expect(onBagHydrant).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("link", { name: /door-hanger pdf/i })).toHaveAttribute(
+      "href",
+      expect.stringContaining("bypass_valve_ids=12"),
     );
   });
 });

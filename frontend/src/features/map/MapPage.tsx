@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { type Map as MapLibreMap, type MapMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -8,6 +8,7 @@ import { ErrorBoundary } from "../../components/ErrorBoundary";
 import { gisReverse, prefersReducedMotion, TIMMINS_CENTER, TIMMINS_ZOOM } from "../../lib/gisApi";
 import {
   bagHydrant,
+  type DispatchedWorkOrderSummary,
   dispatchIsolationWorkOrder,
   dispatchSewerClearingWorkOrder,
   doorHangerPdfUrl,
@@ -31,9 +32,12 @@ import { HouseServicePanel } from "./HouseServicePanel";
 import { type ContextMenuAssetTarget, MapContextMenu } from "./MapContextMenu";
 import { AddAssetDialog } from "./AddAssetDialog";
 import { MapSearchBar, type MapSearchHit } from "./MapSearchBar";
+import { OroImpactActionsProvider } from "./OroImpactCard";
 import { QuickResidualModal } from "./QuickResidualModal";
 import { ScadaContextPanel } from "../scada";
 import { CreateWorkOrderDialog } from "../work-orders/CreateWorkOrderDialog";
+import { LocateRequestModal } from "../work-orders/LocateRequestModal";
+import type { WorkOrderDetail, WoStatus } from "../work-orders/api";
 import { IntakeDialog } from "../service-requests/IntakeDialog";
 import { scopedStorageKey, setSerde, usePersistedState } from "../../lib/persistedState";
 import { TONE_HEX } from "../../lib/theme";
@@ -209,6 +213,194 @@ function readCenterZoom(search: URLSearchParams): { center: [number, number]; zo
   return { center, zoom };
 }
 
+/** Enrich the base isolation FeatureCollection with turns_to_close, hydrant bag
+ * state, affected service laterals, and affected building / critical-facility
+ * points so the live MapLibre overlay matches FIG. 01 visual fidelity. */
+function buildIsolationOverlayCollection(
+  trace: OroIsolationTraceResponse | null,
+  baggedHydrantUids: ReadonlySet<string>,
+): GeoJSON.FeatureCollection {
+  const base = isolationToFeatureCollection(trace);
+  if (!trace) return base;
+
+  const valveTurnsByUid = new Map<string, number>();
+  for (const v of trace.isolation_valves) {
+    if (v.turns_to_close != null) valveTurnsByUid.set(v.asset_uid, v.turns_to_close);
+  }
+  const hydrantBaggedByUid = new Map<string, boolean>();
+  for (const h of trace.affected_hydrants) {
+    hydrantBaggedByUid.set(
+      h.asset_uid,
+      Boolean(h.bagged) || h.status === "out_of_service" || baggedHydrantUids.has(h.asset_uid),
+    );
+  }
+
+  const features: GeoJSON.Feature[] = base.features.map((f) => {
+    const props = { ...(f.properties ?? {}) } as Record<string, unknown>;
+    const uid = typeof props.asset_uid === "string" ? props.asset_uid : "";
+    if (props.role === "valve" && uid && valveTurnsByUid.has(uid)) {
+      props.turns_to_close = valveTurnsByUid.get(uid);
+    }
+    if (props.role === "hydrant" && uid) {
+      props.bagged = hydrantBaggedByUid.get(uid) ?? false;
+    }
+    return { ...f, properties: props };
+  });
+
+  for (const addr of trace.affected_addresses ?? []) {
+    if (addr.lateral_geometry && addr.lateral_geometry.type && addr.lateral_geometry.coordinates) {
+      features.push({
+        type: "Feature",
+        geometry: addr.lateral_geometry as unknown as GeoJSON.Geometry,
+        properties: {
+          role: "lateral",
+          address_id: addr.address_id,
+          full_address: addr.full_address,
+          is_critical_facility: Boolean(addr.is_critical_facility),
+          critical_facility_type: addr.critical_facility_type ?? null,
+        },
+      });
+    }
+    if (
+      typeof addr.lng === "number" &&
+      Number.isFinite(addr.lng) &&
+      typeof addr.lat === "number" &&
+      Number.isFinite(addr.lat)
+    ) {
+      features.push({
+        type: "Feature",
+        geometry: {
+          type: "Point",
+          coordinates: [addr.lng, addr.lat],
+        },
+        properties: {
+          role: "affected_building",
+          address_id: addr.address_id,
+          full_address: addr.full_address,
+          unit_count: addr.unit_count,
+          estimated_occupants: addr.estimated_occupants,
+          is_critical_facility: Boolean(addr.is_critical_facility),
+          critical_facility_type: addr.critical_facility_type ?? null,
+        },
+      });
+    }
+  }
+
+  return { type: "FeatureCollection", features };
+}
+
+/** Expand isolation bounds to include affected building coordinates when present. */
+function enrichedIsolationBounds(
+  trace: OroIsolationTraceResponse | null,
+): [[number, number], [number, number]] | null {
+  if (!trace) return null;
+  const base = isolationBounds(trace);
+  let west = base ? base[0][0] : Infinity;
+  let south = base ? base[0][1] : Infinity;
+  let east = base ? base[1][0] : -Infinity;
+  let north = base ? base[1][1] : -Infinity;
+  for (const addr of trace.affected_addresses ?? []) {
+    if (
+      typeof addr.lng === "number" &&
+      Number.isFinite(addr.lng) &&
+      typeof addr.lat === "number" &&
+      Number.isFinite(addr.lat)
+    ) {
+      if (addr.lng < west) west = addr.lng;
+      if (addr.lng > east) east = addr.lng;
+      if (addr.lat < south) south = addr.lat;
+      if (addr.lat > north) north = addr.lat;
+    }
+  }
+  if (!Number.isFinite(west)) return null;
+  if (west === east && south === north) {
+    return [
+      [west - 0.001, south - 0.001],
+      [east + 0.001, north + 0.001],
+    ];
+  }
+  return [
+    [west, south],
+    [east, north],
+  ];
+}
+
+/** Build a prefilled WorkOrderDetail for LocateRequestModal from an active ORO
+ * isolation trace (using the dispatched WO when available, or a draft summary
+ * for the selected broken water main). */
+function buildIsolationLocateWorkOrder(
+  trace: OroIsolationTraceResponse,
+  dispatchedWo: DispatchedWorkOrderSummary | null,
+): WorkOrderDetail {
+  const pt = representativePoint(trace.target.geometry);
+  const primaryAddress =
+    trace.target.address_cached ?? trace.affected_addresses?.[0]?.full_address ?? null;
+  const valveList = trace.isolation_valves.map((v) => v.asset_uid).join(", ");
+  const nowIso = new Date().toISOString();
+  const statusVal = (dispatchedWo?.status ?? "open") as WoStatus;
+
+  return {
+    id: dispatchedWo?.id ?? 0,
+    wo_number: dispatchedWo?.wo_number ?? `ISO-${trace.target.asset_uid}`,
+    type: "reactive",
+    category: "main_break",
+    priority: "emergency",
+    status: statusVal,
+    title: dispatchedWo?.title ?? `Watermain Break Isolation - ${trace.target.asset_uid}`,
+    description:
+      dispatchedWo?.description ??
+      `Emergency watermain break isolation for ${trace.target.asset_uid}${primaryAddress ? ` at ${primaryAddress}` : ""}. Valves to close: ${valveList || "none"}.`,
+    asset_uid: trace.target.asset_uid,
+    assigned_to: dispatchedWo?.assigned_to ?? null,
+    assignee_full_name: null,
+    assignee_employee_number: null,
+    crew_id: dispatchedWo?.crew_id ?? null,
+    due_by: null,
+    created_at: dispatchedWo?.created_at ?? nowIso,
+    updated_at: dispatchedWo?.updated_at ?? nowIso,
+    location: pt ? { type: "Point", coordinates: pt } : null,
+    template_id: null,
+    scheduled_for: null,
+    started_at: null,
+    completed_at: null,
+    reported_by: dispatchedWo?.reported_by ?? null,
+    resolution: null,
+    attrs: dispatchedWo?.attrs ?? {},
+    task_definition_code: null,
+    task_data: {},
+    tasks: [],
+    assets: [
+      {
+        asset_uid: trace.target.asset_uid,
+        class_code: trace.target.class_code,
+        address_cached: primaryAddress,
+        role: "primary",
+        sequence: 1,
+        completed_at: null,
+        completion_notes: null,
+        notes: null,
+        task_data: {},
+      },
+      ...trace.isolation_valves.map((v, idx) => ({
+        asset_uid: v.asset_uid,
+        class_code: v.class_code,
+        address_cached: v.address_cached,
+        role: "isolated_by" as const,
+        sequence: idx + 2,
+        completed_at: null,
+        completion_notes: null,
+        notes: v.tie_notes ?? null,
+        task_data: {},
+      })),
+    ],
+    areas: [],
+    time_logs: [],
+    materials: [],
+    attachments: [],
+    materials_total: null,
+  };
+}
+
 export function MapPage() {
   const { slug } = useParams<{ slug: string }>();
   const encSlug = encodeURIComponent(slug ?? "");
@@ -305,8 +497,22 @@ export function MapPage() {
   const [isolationLoading, setIsolationLoading] = useState(false);
   const [isolationError, setIsolationError] = useState<string | null>(null);
   const [isolationRadiusM, setIsolationRadiusM] = useState(150);
+  const [bypassValveIds, setBypassValveIds] = useState<number[]>([]);
   const [isolationDispatching, setIsolationDispatching] = useState(false);
   const [dispatchedIsolationWo, setDispatchedIsolationWo] = useState<string | null>(null);
+  const [dispatchedIsolationWoDetail, setDispatchedIsolationWoDetail] =
+    useState<DispatchedWorkOrderSummary | null>(null);
+  const [baggingHydrantUid, setBaggingHydrantUid] = useState<string | null>(null);
+  const [baggedHydrantUids, setBaggedHydrantUids] = useState<Set<string>>(() => new Set());
+  const [locateModalOpen, setLocateModalOpen] = useState(false);
+  const bypassValveIdsRef = useRef<number[]>(bypassValveIds);
+  const isolationTargetUidRef = useRef<string | null>(null);
+  useEffect(() => {
+    bypassValveIdsRef.current = bypassValveIds;
+  }, [bypassValveIds]);
+  useEffect(() => {
+    isolationTargetUidRef.current = isolationTrace?.target.asset_uid ?? null;
+  }, [isolationTrace]);
   const [sewerTrace, setSewerTrace] = useState<SewerTraceResponse | null>(null);
   const [sewerLoading, setSewerLoading] = useState(false);
   const [sewerError, setSewerError] = useState<string | null>(null);
@@ -621,21 +827,31 @@ export function MapPage() {
   }, []);
 
   const runIsolationForAsset = useCallback(
-    async (assetUid: string, radiusM = isolationRadiusM) => {
+    async (assetUid: string, radiusM = isolationRadiusM, nextBypassIds?: number[]) => {
+      const sameTarget = isolationTargetUidRef.current === assetUid;
+      const effectiveBypassIds =
+        nextBypassIds !== undefined ? nextBypassIds : sameTarget ? bypassValveIdsRef.current : [];
       setIsolationRadiusM(radiusM);
+      setBypassValveIds(effectiveBypassIds);
+      if (!sameTarget) {
+        setBaggedHydrantUids(new Set());
+        setLocateModalOpen(false);
+      }
       setIsolationLoading(true);
       setIsolationError(null);
       setDispatchedIsolationWo(null);
+      setDispatchedIsolationWoDetail(null);
       setSewerTrace(null);
       setSewerError(null);
       try {
         const trace = await getOroIsolationTrace(assetUid, {
           spatial_fallback: true,
           radius_m: radiusM,
+          bypass_valve_ids: effectiveBypassIds,
         });
         setIsolationTrace(trace);
         const map = mapRef.current;
-        const bounds = isolationBounds(trace);
+        const bounds = enrichedIsolationBounds(trace);
         if (map && bounds) {
           map.fitBounds(bounds, {
             padding: 90,
@@ -657,6 +873,20 @@ export function MapPage() {
     },
     [isolationRadiusM],
   );
+
+  // Reset simulated valve bypasses when switching to a different selected asset.
+  const selectedAssetUidForBypass = selected?.kind === "asset" ? selected.asset_uid : null;
+  const prevSelectedAssetUidRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      prevSelectedAssetUidRef.current !== null &&
+      selectedAssetUidForBypass !== prevSelectedAssetUidRef.current
+    ) {
+      setBypassValveIds([]);
+      setLocateModalOpen(false);
+    }
+    prevSelectedAssetUidRef.current = selectedAssetUidForBypass;
+  }, [selectedAssetUidForBypass]);
 
   const runSewerTraceForAsset = useCallback(async (assetUid: string, radiusM = 150) => {
     setSewerLoading(true);
@@ -1227,19 +1457,55 @@ export function MapPage() {
         },
       });
 
-      // Live valve isolation highlight layers - rendered on top of everything
-      // when an operator traces shutoff valves for a selected water asset.
+      // Live valve isolation highlight layers (FIG. 01 fidelity) - rendered on top
+      // of everything when an operator traces shutoff valves for a water asset.
+      map.addLayer({
+        id: "isolation-affected-laterals",
+        type: "line",
+        source: "isolation-overlay",
+        filter: ["==", ["get", "role"], "lateral"],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": [
+            "case",
+            ["==", ["get", "is_critical_facility"], true],
+            "#f59e0b",
+            "#f43f5e",
+          ],
+          "line-width": ["case", ["==", ["get", "is_critical_facility"], true], 2.5, 1.8],
+          "line-opacity": 0.9,
+        },
+      });
+      map.addLayer({
+        id: "isolation-affected-lines-halo",
+        type: "line",
+        source: "isolation-overlay",
+        filter: [
+          "all",
+          ["==", ["geometry-type"], "LineString"],
+          ["in", ["get", "role"], ["literal", ["main", "target"]]],
+        ],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": "#f43f5e",
+          "line-width": 11,
+          "line-opacity": 0.22,
+        },
+      });
       map.addLayer({
         id: "isolation-affected-lines",
         type: "line",
         source: "isolation-overlay",
-        filter: ["all", ["==", ["geometry-type"], "LineString"], ["!=", ["get", "role"], "target"]],
+        filter: [
+          "all",
+          ["==", ["geometry-type"], "LineString"],
+          ["in", ["get", "role"], ["literal", ["main", "other"]]],
+        ],
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
-          "line-color": "#f97316",
-          "line-width": 4,
-          "line-opacity": 0.9,
-          "line-dasharray": [2, 1.5],
+          "line-color": "#f43f5e",
+          "line-width": 4.5,
+          "line-opacity": 0.95,
         },
       });
       map.addLayer({
@@ -1251,7 +1517,55 @@ export function MapPage() {
         paint: {
           "line-color": "#fb7185",
           "line-width": 5.5,
-          "line-opacity": 0.95,
+          "line-opacity": 1,
+        },
+      });
+      map.addLayer({
+        id: "isolation-affected-buildings",
+        type: "circle",
+        source: "isolation-overlay",
+        filter: [
+          "all",
+          ["==", ["get", "role"], "affected_building"],
+          ["!=", ["get", "is_critical_facility"], true],
+        ],
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 3, 16, 4.8, 18, 6],
+          "circle-color": "#f43f5e",
+          "circle-stroke-width": 1.5,
+          "circle-stroke-color": "#020617",
+        },
+      });
+      map.addLayer({
+        id: "isolation-critical-facilities-halo",
+        type: "circle",
+        source: "isolation-overlay",
+        filter: [
+          "all",
+          ["==", ["get", "role"], "affected_building"],
+          ["==", ["get", "is_critical_facility"], true],
+        ],
+        paint: {
+          "circle-radius": 14,
+          "circle-color": "rgba(245, 158, 11, 0.22)",
+          "circle-stroke-width": 1.5,
+          "circle-stroke-color": "#f59e0b",
+        },
+      });
+      map.addLayer({
+        id: "isolation-critical-facilities",
+        type: "circle",
+        source: "isolation-overlay",
+        filter: [
+          "all",
+          ["==", ["get", "role"], "affected_building"],
+          ["==", ["get", "is_critical_facility"], true],
+        ],
+        paint: {
+          "circle-radius": 6.5,
+          "circle-color": "#451a03",
+          "circle-stroke-width": 2.5,
+          "circle-stroke-color": "#f59e0b",
         },
       });
       map.addLayer({
@@ -1267,15 +1581,42 @@ export function MapPage() {
         },
       });
       map.addLayer({
+        id: "isolation-hydrants-halo",
+        type: "circle",
+        source: "isolation-overlay",
+        filter: ["==", ["get", "role"], "hydrant"],
+        paint: {
+          "circle-radius": 15,
+          "circle-color": [
+            "case",
+            ["==", ["get", "bagged"], true],
+            "rgba(244, 63, 94, 0.28)",
+            "rgba(245, 158, 11, 0.24)",
+          ],
+        },
+      });
+      map.addLayer({
         id: "isolation-hydrants",
         type: "circle",
         source: "isolation-overlay",
         filter: ["==", ["get", "role"], "hydrant"],
         paint: {
-          "circle-radius": 10,
-          "circle-color": "rgba(245, 158, 11, 0.22)",
-          "circle-stroke-width": 2.25,
-          "circle-stroke-color": "#f59e0b",
+          "circle-radius": 8,
+          "circle-color": ["case", ["==", ["get", "bagged"], true], "#881337", "#451a03"],
+          "circle-stroke-width": 2.5,
+          "circle-stroke-color": ["case", ["==", ["get", "bagged"], true], "#fb7185", "#f59e0b"],
+        },
+      });
+      map.addLayer({
+        id: "isolation-skipped-valves-halo",
+        type: "circle",
+        source: "isolation-overlay",
+        filter: ["==", ["get", "role"], "skipped_valve"],
+        paint: {
+          "circle-radius": 18,
+          "circle-color": "rgba(245, 158, 11, 0.28)",
+          "circle-stroke-width": 1.5,
+          "circle-stroke-color": "rgba(245, 158, 11, 0.7)",
         },
       });
       map.addLayer({
@@ -1285,7 +1626,7 @@ export function MapPage() {
         filter: ["==", ["get", "role"], "skipped_valve"],
         paint: {
           "circle-radius": 9.5,
-          "circle-color": "#020617",
+          "circle-color": "#451a03",
           "circle-stroke-width": 3,
           "circle-stroke-color": "#f59e0b",
         },
@@ -1297,7 +1638,7 @@ export function MapPage() {
         filter: ["==", ["get", "role"], "valve"],
         paint: {
           "circle-radius": 18,
-          "circle-color": "rgba(244, 63, 94, 0.26)",
+          "circle-color": "rgba(103, 232, 249, 0.24)",
         },
       });
       map.addLayer({
@@ -1306,10 +1647,10 @@ export function MapPage() {
         source: "isolation-overlay",
         filter: ["==", ["get", "role"], "valve"],
         paint: {
-          "circle-radius": 8.5,
+          "circle-radius": 9,
           "circle-color": "#020617",
           "circle-stroke-width": 3.5,
-          "circle-stroke-color": "#fb7185",
+          "circle-stroke-color": TONE_HEX.signal,
         },
       });
 
@@ -1601,7 +1942,7 @@ export function MapPage() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const fc = isolationToFeatureCollection(isolationTrace);
+    const fc = buildIsolationOverlayCollection(isolationTrace, baggedHydrantUids);
     const apply = () => {
       (map.getSource("isolation-overlay") as maplibregl.GeoJSONSource | undefined)?.setData(fc);
     };
@@ -1613,7 +1954,7 @@ export function MapPage() {
     return () => {
       map.off("idle", apply);
     };
-  }, [isolationTrace, basemap, layersAddedTick]);
+  }, [isolationTrace, baggedHydrantUids, basemap, layersAddedTick]);
 
   // Sync live sewer clearing overlay GeoJSON whenever the trace updates (or basemap reloads).
   useEffect(() => {
@@ -1983,6 +2324,10 @@ export function MapPage() {
       const f = e.features?.[0];
       if (!f || f.geometry.type !== "Point") return;
       const uid = String(f.properties?.asset_uid ?? "");
+      const turns =
+        f.properties?.turns_to_close !== undefined && f.properties?.turns_to_close !== null
+          ? ` (${Number(f.properties.turns_to_close)} turns)`
+          : "";
       const diam = f.properties?.diameter_mm ? ` · ${f.properties.diameter_mm}mm` : "";
       const dist =
         f.properties?.distance_m !== undefined && f.properties?.distance_m !== null
@@ -1990,7 +2335,7 @@ export function MapPage() {
           : "";
       clusterPopup
         .setLngLat(f.geometry.coordinates as [number, number])
-        .setText(`CLOSE VALVE · ${uid}${diam}${dist}`)
+        .setText(`SHUT VALVE · ${uid}${turns}${diam}${dist}`)
         .addTo(map);
     };
     const onSkippedValveEnter = (
@@ -2006,6 +2351,41 @@ export function MapPage() {
       clusterPopup
         .setLngLat(f.geometry.coordinates as [number, number])
         .setText(`SEIZED / BYPASSED VALVE · ${uid}${reason}`)
+        .addTo(map);
+    };
+    const onIsolationHydrantEnter = (
+      e: MapMouseEvent & { features?: maplibregl.MapGeoJSONFeature[] },
+    ) => {
+      map.getCanvas().style.cursor = "pointer";
+      const f = e.features?.[0];
+      if (!f || f.geometry.type !== "Point") return;
+      const uid = String(f.properties?.asset_uid ?? "");
+      const bagged = f.properties?.bagged === true || f.properties?.bagged === "true";
+      const addr = f.properties?.address_cached ? ` · ${String(f.properties.address_cached)}` : "";
+      clusterPopup
+        .setLngLat(f.geometry.coordinates as [number, number])
+        .setText(`${bagged ? "BAGGED OOS HYDRANT" : "OOS HYDRANT"} · ${uid}${addr}`)
+        .addTo(map);
+    };
+    const onIsolationBuildingEnter = (
+      e: MapMouseEvent & { features?: maplibregl.MapGeoJSONFeature[] },
+    ) => {
+      map.getCanvas().style.cursor = "pointer";
+      const f = e.features?.[0];
+      if (!f || f.geometry.type !== "Point") return;
+      const addr = String(f.properties?.full_address ?? "");
+      const isCrit =
+        f.properties?.is_critical_facility === true ||
+        f.properties?.is_critical_facility === "true";
+      const critType = f.properties?.critical_facility_type
+        ? String(f.properties.critical_facility_type).replace(/_/g, " ").toUpperCase()
+        : "CRITICAL FACILITY";
+      const units = Number(f.properties?.unit_count ?? 1);
+      const occ = Number(f.properties?.estimated_occupants ?? 0);
+      const prefix = isCrit ? `CRITICAL (${critType})` : "AFFECTED";
+      clusterPopup
+        .setLngLat(f.geometry.coordinates as [number, number])
+        .setText(`${prefix} · ${addr} (${units}u · ~${occ}p)`)
         .addTo(map);
     };
     const onSewerMhEnter =
@@ -2039,6 +2419,12 @@ export function MapPage() {
     map.on("mouseleave", "isolation-valves", onClusterLeave);
     map.on("mouseenter", "isolation-skipped-valves", onSkippedValveEnter);
     map.on("mouseleave", "isolation-skipped-valves", onClusterLeave);
+    map.on("mouseenter", "isolation-hydrants", onIsolationHydrantEnter);
+    map.on("mouseleave", "isolation-hydrants", onClusterLeave);
+    map.on("mouseenter", "isolation-affected-buildings", onIsolationBuildingEnter);
+    map.on("mouseleave", "isolation-affected-buildings", onClusterLeave);
+    map.on("mouseenter", "isolation-critical-facilities", onIsolationBuildingEnter);
+    map.on("mouseleave", "isolation-critical-facilities", onClusterLeave);
     map.on("mouseenter", "sewer-trace-setup-mh", onSetupMhEnter);
     map.on("mouseleave", "sewer-trace-setup-mh", onClusterLeave);
     map.on("mouseenter", "sewer-trace-check-mh", onCheckMhEnter);
@@ -2063,6 +2449,12 @@ export function MapPage() {
       map.off("mouseleave", "isolation-valves", onClusterLeave);
       map.off("mouseenter", "isolation-skipped-valves", onSkippedValveEnter);
       map.off("mouseleave", "isolation-skipped-valves", onClusterLeave);
+      map.off("mouseenter", "isolation-hydrants", onIsolationHydrantEnter);
+      map.off("mouseleave", "isolation-hydrants", onClusterLeave);
+      map.off("mouseenter", "isolation-affected-buildings", onIsolationBuildingEnter);
+      map.off("mouseleave", "isolation-affected-buildings", onClusterLeave);
+      map.off("mouseenter", "isolation-critical-facilities", onIsolationBuildingEnter);
+      map.off("mouseleave", "isolation-critical-facilities", onClusterLeave);
       map.off("mouseenter", "sewer-trace-setup-mh", onSetupMhEnter);
       map.off("mouseleave", "sewer-trace-setup-mh", onClusterLeave);
       map.off("mouseenter", "sewer-trace-check-mh", onCheckMhEnter);
@@ -2164,6 +2556,10 @@ export function MapPage() {
     setIsolationTrace(null);
     setIsolationError(null);
     setDispatchedIsolationWo(null);
+    setDispatchedIsolationWoDetail(null);
+    setBypassValveIds([]);
+    setBaggedHydrantUids(new Set());
+    setLocateModalOpen(false);
   }
 
   function clearSewerTrace() {
@@ -2191,8 +2587,10 @@ export function MapPage() {
         spatial_fallback: trace.mode === "spatial_fallback",
         radius_m: trace.radius_m ?? isolationRadiusM,
         priority: "emergency",
+        bypass_valve_ids: bypassValveIds.length > 0 ? bypassValveIds : undefined,
       });
       setDispatchedIsolationWo(res.work_order.wo_number);
+      setDispatchedIsolationWoDetail(res.work_order);
       await queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
       showToast({
         tone: "success",
@@ -2204,6 +2602,181 @@ export function MapPage() {
       setIsolationDispatching(false);
     }
   }
+
+  const handleToggleBypassValve = useCallback(
+    (valveId: number) => {
+      if (!isolationTrace) return;
+      const nextBypass = bypassValveIds.includes(valveId)
+        ? bypassValveIds.filter((id) => id !== valveId)
+        : [...bypassValveIds, valveId];
+      void runIsolationForAsset(
+        isolationTrace.target.asset_uid,
+        isolationTrace.radius_m ?? isolationRadiusM,
+        nextBypass,
+      );
+    },
+    [isolationTrace, bypassValveIds, isolationRadiusM, runIsolationForAsset],
+  );
+
+  const handleOroBagHydrant = useCallback(
+    async (hydrant: OroAssetSummary) => {
+      setBaggingHydrantUid(hydrant.asset_uid);
+      try {
+        await bagHydrant(hydrant.asset_uid, {
+          reason: `Out of service - main break isolation (${isolationTrace?.target.asset_uid ?? "watermain"})`,
+          fire_dept_notified: true,
+          fire_dept_notified_at: new Date().toISOString(),
+        });
+        setBaggedHydrantUids((prev) => {
+          const next = new Set(prev);
+          next.add(hydrant.asset_uid);
+          return next;
+        });
+        setIsolationTrace((prev) =>
+          prev
+            ? {
+                ...prev,
+                affected_hydrants: prev.affected_hydrants.map((h) =>
+                  h.asset_uid === hydrant.asset_uid
+                    ? { ...h, bagged: true, status: "out_of_service" }
+                    : h,
+                ),
+              }
+            : prev,
+        );
+        refreshAssetTiles();
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["map-asset-detail", hydrant.asset_uid] }),
+          queryClient.invalidateQueries({ queryKey: ["map-overlays"] }),
+        ]);
+        showToast({
+          tone: "warning",
+          message: `${hydrant.asset_uid} bagged out of service (Fire Dept notified).`,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              void unbagHydrant(hydrant.asset_uid, {
+                fire_dept_notified: true,
+                fire_dept_return_notified_at: new Date().toISOString(),
+              })
+                .then(() => {
+                  setBaggedHydrantUids((prev) => {
+                    const next = new Set(prev);
+                    next.delete(hydrant.asset_uid);
+                    return next;
+                  });
+                  setIsolationTrace((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          affected_hydrants: prev.affected_hydrants.map((h) =>
+                            h.asset_uid === hydrant.asset_uid
+                              ? { ...h, bagged: false, status: "active" }
+                              : h,
+                          ),
+                        }
+                      : prev,
+                  );
+                  refreshAssetTiles();
+                  void queryClient.invalidateQueries({
+                    queryKey: ["map-asset-detail", hydrant.asset_uid],
+                  });
+                  void queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
+                })
+                .catch((err) => showToast({ tone: "danger", message: translateApiError(err) }));
+            },
+          },
+        });
+      } catch (err) {
+        showToast({ tone: "danger", message: translateApiError(err) });
+      } finally {
+        setBaggingHydrantUid(null);
+      }
+    },
+    [isolationTrace?.target.asset_uid, queryClient],
+  );
+
+  const handleOroBagAllHydrants = useCallback(
+    async (hydrants: OroAssetSummary[]) => {
+      if (hydrants.length === 0) return;
+      const baggedNow: string[] = [];
+      try {
+        for (const hydrant of hydrants) {
+          setBaggingHydrantUid(hydrant.asset_uid);
+          await bagHydrant(hydrant.asset_uid, {
+            reason: `Out of service - main break isolation (${isolationTrace?.target.asset_uid ?? "watermain"})`,
+            fire_dept_notified: true,
+            fire_dept_notified_at: new Date().toISOString(),
+          });
+          baggedNow.push(hydrant.asset_uid);
+        }
+        if (baggedNow.length > 0) {
+          const baggedNowSet = new Set(baggedNow);
+          setBaggedHydrantUids((prev) => {
+            const next = new Set(prev);
+            for (const uid of baggedNow) next.add(uid);
+            return next;
+          });
+          setIsolationTrace((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  affected_hydrants: prev.affected_hydrants.map((h) =>
+                    baggedNowSet.has(h.asset_uid)
+                      ? { ...h, bagged: true, status: "out_of_service" }
+                      : h,
+                  ),
+                }
+              : prev,
+          );
+          refreshAssetTiles();
+          await queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
+          showToast({
+            tone: "warning",
+            message: `Bagged ${baggedNow.length} OOS hydrant${baggedNow.length === 1 ? "" : "s"} (Fire Dept notified).`,
+          });
+        }
+      } catch (err) {
+        showToast({ tone: "danger", message: translateApiError(err) });
+      } finally {
+        setBaggingHydrantUid(null);
+      }
+    },
+    [isolationTrace?.target.asset_uid, queryClient],
+  );
+
+  const oroImpactActions = useMemo(
+    () => ({
+      bypassedValveIds: bypassValveIds,
+      baggingHydrantUid,
+      baggedHydrantUids,
+      onToggleBypassValve: handleToggleBypassValve,
+      onBagHydrant: canEditAssets
+        ? (hydrant: OroAssetSummary) => void handleOroBagHydrant(hydrant)
+        : undefined,
+      onBagAllHydrants: canEditAssets
+        ? (hydrants: OroAssetSummary[]) => void handleOroBagAllHydrants(hydrants)
+        : undefined,
+      onOpenLocate: () => setLocateModalOpen(true),
+    }),
+    [
+      bypassValveIds,
+      baggingHydrantUid,
+      baggedHydrantUids,
+      handleToggleBypassValve,
+      canEditAssets,
+      handleOroBagHydrant,
+      handleOroBagAllHydrants,
+    ],
+  );
+
+  const isolationLocateWo = useMemo(
+    () =>
+      locateModalOpen && isolationTrace
+        ? buildIsolationLocateWorkOrder(isolationTrace, dispatchedIsolationWoDetail)
+        : null,
+    [locateModalOpen, isolationTrace, dispatchedIsolationWoDetail],
+  );
 
   async function handleDispatchSewerVac(trace: SewerTraceResponse) {
     setSewerDispatching(true);
@@ -2704,6 +3277,7 @@ export function MapPage() {
                 href={doorHangerPdfUrl(isolationTrace.target.asset_uid, {
                   spatial_fallback: isolationTrace.mode === "spatial_fallback",
                   radius_m: isolationTrace.radius_m ?? isolationRadiusM,
+                  bypass_valve_ids: bypassValveIds,
                 })}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -2775,32 +3349,34 @@ export function MapPage() {
           </div>
         )}
         {selected && !selectedHouse && (
-          <AssetSidePanel
-            feature={selected}
-            onClose={() => setSelected(null)}
-            isolationTrace={isolationTrace}
-            isolationLoading={isolationLoading}
-            isolationError={isolationError}
-            isolationRadiusM={isolationRadiusM}
-            isolationDispatching={isolationDispatching}
-            dispatchedIsolationWo={dispatchedIsolationWo}
-            sewerTrace={sewerTrace}
-            sewerLoading={sewerLoading}
-            sewerError={sewerError}
-            sewerDispatching={sewerDispatching}
-            dispatchedSewerWo={dispatchedSewerWo}
-            canCreateWo={canCreateWo}
-            canEditAssets={canEditAssets}
-            onRunIsolation={(uid, r) => void runIsolationForAsset(uid, r)}
-            onClearIsolation={clearIsolation}
-            onFocusIsolationAsset={focusOroAsset}
-            onDispatchIsolation={(trace) => void handleDispatchIsolation(trace)}
-            onRunSewerTrace={(uid) => void runSewerTraceForAsset(uid)}
-            onClearSewerTrace={clearSewerTrace}
-            onFocusSewerAsset={focusOroAsset}
-            onDispatchSewerVac={(trace) => void handleDispatchSewerVac(trace)}
-            onAssetMutated={refreshAssetTiles}
-          />
+          <OroImpactActionsProvider value={oroImpactActions}>
+            <AssetSidePanel
+              feature={selected}
+              onClose={() => setSelected(null)}
+              isolationTrace={isolationTrace}
+              isolationLoading={isolationLoading}
+              isolationError={isolationError}
+              isolationRadiusM={isolationRadiusM}
+              isolationDispatching={isolationDispatching}
+              dispatchedIsolationWo={dispatchedIsolationWo}
+              sewerTrace={sewerTrace}
+              sewerLoading={sewerLoading}
+              sewerError={sewerError}
+              sewerDispatching={sewerDispatching}
+              dispatchedSewerWo={dispatchedSewerWo}
+              canCreateWo={canCreateWo}
+              canEditAssets={canEditAssets}
+              onRunIsolation={(uid, r) => void runIsolationForAsset(uid, r)}
+              onClearIsolation={clearIsolation}
+              onFocusIsolationAsset={focusOroAsset}
+              onDispatchIsolation={(trace) => void handleDispatchIsolation(trace)}
+              onRunSewerTrace={(uid) => void runSewerTraceForAsset(uid)}
+              onClearSewerTrace={clearSewerTrace}
+              onFocusSewerAsset={focusOroAsset}
+              onDispatchSewerVac={(trace) => void handleDispatchSewerVac(trace)}
+              onAssetMutated={refreshAssetTiles}
+            />
+          </OroImpactActionsProvider>
         )}
         {selectedHouse && (
           <HouseServicePanel
@@ -2873,6 +3449,14 @@ export function MapPage() {
         )}
         {newSrCoords && (
           <IntakeDialog defaultCoords={newSrCoords} onClose={() => setNewSrCoords(null)} />
+        )}
+        {isolationLocateWo && (
+          <LocateRequestModal
+            wo={isolationLocateWo}
+            open={locateModalOpen}
+            onClose={() => setLocateModalOpen(false)}
+            readOnly={!canEditAssets || !dispatchedIsolationWoDetail}
+          />
         )}
         {addCoords && (
           <AddAssetDialog
