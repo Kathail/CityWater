@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 from app.extensions import db
 from app.models import Inspection
+from app.services.geometry import geojson_to_wkb
 from tests.conftest import login_client, make_asset, make_tenant, make_user
 
 
@@ -20,19 +21,23 @@ def test_asset_connections_and_isolation_trace(app, client, tenant, admin_user, 
     main = make_asset(tenant, class_code="WAT_MAIN", asset_uid="MAIN-ISO-1", coords=(-79.40, 43.65))
     make_asset(tenant, class_code="WAT_VLV", asset_uid="VLV-ISO-1", coords=(-79.4005, 43.65))
     make_asset(tenant, class_code="WAT_HYD", asset_uid="HYD-ISO-1", coords=(-79.4002, 43.6502))
+    main_line = make_asset(tenant, class_code="WAT_MAIN", asset_uid="MAIN-ISO-LINE", coords=(-79.4001, 43.6501))
+    main_line.geom = geojson_to_wkb({"type": "LineString", "coordinates": [[-79.4004, 43.6501], [-79.3998, 43.6501]]})
     make_asset(tenant, class_code="WAT_MAIN", asset_uid="MAIN-ISO-SAFE", coords=(-79.4020, 43.65))
     db.session.commit()
 
     login_client(client, "acme", "admin@acme.io")
 
-    # Before any links exist, spatial fallback finds nearby valve & hydrant within 150m.
+    # Before any links exist, spatial fallback finds nearby valve, hydrant, and LineString main within 150m.
     fb = client.get("/api/v1/assets/MAIN-ISO-1/isolation?radius_m=150").get_json()
     assert fb["mode"] == "spatial_fallback"
     assert [v["asset_uid"] for v in fb["isolation_valves"]] == ["VLV-ISO-1"]
     assert [h["asset_uid"] for h in fb["affected_hydrants"]] == ["HYD-ISO-1"]
+    assert [m["asset_uid"] for m in fb["affected_mains"]] == ["MAIN-ISO-LINE"]
     assert fb["target"]["geometry"]["type"] == "Point"
     assert fb["isolation_valves"][0]["geometry"]["type"] == "Point"
     assert fb["affected_hydrants"][0]["geometry"]["type"] == "Point"
+    assert fb["affected_mains"][0]["geometry"]["type"] == "LineString"
 
     # Connect topology: MAIN-ISO-1 -> VLV-ISO-1 -> MAIN-ISO-SAFE, MAIN-ISO-1 -> HYD-ISO-1.
     r1 = client.post(

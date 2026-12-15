@@ -14,17 +14,21 @@ nearby valves and hydrants within the requested radius (clearly tagged
 
 from __future__ import annotations
 
+import logging
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from typing import Any
 
 from geoalchemy2 import Geography
 from sqlalchemy import cast, func, select
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import aliased
 
 from app.extensions import db
 from app.models import Asset, AssetLink
 from app.services.geometry import wkb_to_geojson
+
+logger = logging.getLogger(__name__)
 
 VALVE_CLASS_CODES: frozenset[str] = frozenset({"WAT_VLV"})
 HYDRANT_CLASS_CODES: frozenset[str] = frozenset({"WAT_HYD"})
@@ -178,11 +182,25 @@ def run_isolation_trace(
 ) -> IsolationTraceResult:
     """Run valve isolation trace for `target_asset` within the active tenant."""
     # Load tenant's asset_link edges (session tenant filter applies automatically).
-    link_rows = db.session.execute(
-        select(AssetLink.from_asset_id, AssetLink.to_asset_id).where(
-            AssetLink.link_type.in_(("connected_to", "feeds", "isolates"))
+    # Use a savepoint so if migration 0038_asset_link hasn't been applied yet on a
+    # rolling deploy, we log a clear warning and degrade cleanly to spatial proximity
+    # instead of aborting the transaction with HTTP 500.
+    try:
+        with db.session.begin_nested():
+            link_rows = db.session.execute(
+                select(AssetLink.from_asset_id, AssetLink.to_asset_id).where(
+                    AssetLink.link_type.in_(("connected_to", "feeds", "isolates"))
+                )
+            ).all()
+    except ProgrammingError as err:
+        sqlstate = getattr(err.orig, "sqlstate", None) or getattr(err.orig, "pgcode", None)
+        if sqlstate != "42P01":
+            raise
+        logger.warning(
+            "asset_link table missing (run 'flask --app app.wsgi db upgrade' to apply 0038_asset_link); "
+            "falling back to spatial proximity trace"
         )
-    ).all()
+        link_rows = []
     edges = [(int(r[0]), int(r[1])) for r in link_rows]
 
     has_direct_links = any(a == target_asset.id or b == target_asset.id for a, b in edges)
@@ -216,9 +234,10 @@ def run_isolation_trace(
     # a Python WKBElement directly into CAST(... AS geography)) and prefilter via the GIST index.
     clamped_radius = max(10.0, min(500.0, float(radius_m)))
     radius_deg = clamped_radius / 15_000.0
+    geog_type = Geography(geometry_type="GEOMETRY", srid=4326)
     target_alias = aliased(Asset)
-    target_geog = cast(target_alias.geom, Geography)
-    asset_geog = cast(Asset.geom, Geography)
+    target_geog = cast(target_alias.geom, geog_type)
+    asset_geog = cast(Asset.geom, geog_type)
     dist_expr = func.ST_Distance(asset_geog, target_geog).label("distance_m")
     nearby_rows = db.session.execute(
         select(Asset, dist_expr)
