@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Any, Literal
 
 from geojson_pydantic import Point
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 WoType = Literal["planned", "reactive"]
 WoCategory = Literal[
@@ -97,6 +97,13 @@ class WorkOrderRead(BaseModel):
     reported_by: int | None = None
     assigned_to: int | None = None
     crew_id: int | None = None
+    contractor_id: int | None = None
+    contractor_name: str | None = None
+    po_number: str | None = None
+    quoted_cost: Decimal | None = None
+    invoiced_cost: Decimal | None = None
+    contractor_signed_off_at: datetime | None = None
+    contractor_signed_off_by: int | None = None
     resolution: str | None = None
     attrs: dict[str, Any] = Field(default_factory=dict)
     task_definition_code: str | None = None
@@ -122,6 +129,9 @@ class WorkOrderListItem(BaseModel):
     assigned_to: int | None = None
     assigned_to_name: str | None = None
     crew_id: int | None = None
+    contractor_id: int | None = None
+    contractor_name: str | None = None
+    po_number: str | None = None
     due_by: datetime | None = None
     created_at: datetime
 
@@ -150,6 +160,10 @@ class WorkOrderCreate(BaseModel):
     due_by: datetime | None = None
     assigned_to: int | None = None
     crew_id: int | None = None
+    contractor_id: int | None = None
+    po_number: str | None = Field(default=None, max_length=64)
+    quoted_cost: Decimal | None = Field(default=None, ge=0, le=Decimal("9999999999.99"))
+    invoiced_cost: Decimal | None = Field(default=None, ge=0, le=Decimal("9999999999.99"))
     attrs: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -162,9 +176,48 @@ class WorkOrderUpdate(BaseModel):
     due_by: datetime | None = None
     assigned_to: int | None = None
     crew_id: int | None = None
+    contractor_id: int | None = None
+    po_number: str | None = Field(default=None, max_length=64)
+    quoted_cost: Decimal | None = Field(default=None, ge=0, le=Decimal("9999999999.99"))
+    invoiced_cost: Decimal | None = Field(default=None, ge=0, le=Decimal("9999999999.99"))
     resolution: str | None = None
     attrs: dict[str, Any] | None = None
     task_data: dict[str, Any] | None = None
+
+
+class WorkOrderContractorSignOff(BaseModel):
+    invoiced_cost: Decimal | None = Field(default=None, ge=0, le=Decimal("9999999999.99"))
+    note: str | None = Field(default=None, max_length=500)
+
+
+class WorkOrderSpawnRestoration(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=4000)
+    priority: WoPriority = "normal"
+    scheduled_for: datetime | None = None
+    due_by: datetime | None = None
+    contractor_id: int | None = None
+    po_number: str | None = Field(default=None, max_length=64)
+    quoted_cost: Decimal | None = Field(default=None, ge=0, le=Decimal("9999999999.99"))
+    surface_type: str = Field(default="asphalt", min_length=1, max_length=64)
+    dimensions: str | None = Field(default=None, max_length=120)
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("surface_type")
+    @classmethod
+    def _clean_surface_type(cls, v: str) -> str:
+        cleaned = v.strip().lower()
+        if not cleaned:
+            raise ValueError("surface_type must not be blank")
+        return cleaned
+
+    @field_validator("po_number", "dimensions", "notes")
+    @classmethod
+    def _clean_optional_text(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        return cleaned or None
 
 
 class WorkOrderTransition(BaseModel):

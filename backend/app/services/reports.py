@@ -11,15 +11,25 @@ to filter by tenant_id explicitly.
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime, time
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import case, cast, func, select
 
 from app.errors import ValidationError
 from app.extensions import db
-from app.models import Asset, AssetClass, Inspection, WorkOrder
+from app.models import (
+    Asset,
+    AssetClass,
+    Inspection,
+    ServiceArea,
+    WorkOrder,
+    WorkOrderMaterial,
+    WorkOrderTimeLog,
+)
 
 # Allowed domain values mirror SPEC §3.4 / §3.7 enum.
 DOMAINS = ("water", "sewer", "storm")
@@ -509,4 +519,237 @@ def pacp_rehab_prioritization(
             "Surveyed",
         ],
         rows=[row for _, _, row in scored_rows],
+    )
+
+
+_AREA_KIND_TO_DOMAIN: dict[str, str] = {
+    "water_system": "water",
+    "sewer_system": "sewer",
+    "storm_system": "storm",
+}
+
+_CATEGORY_TO_DOMAIN: dict[str, str] = {
+    "main_break": "water",
+    "flushing": "water",
+    "valve_exercise": "water",
+    "cleaning": "sewer",
+}
+
+
+def resolve_wo_district_and_domain(
+    *,
+    areas: list[tuple[str, str]],
+    asset_domain: str | None,
+    category: str | None,
+) -> tuple[str, str]:
+    """Resolve a single `(district, domain)` bucket for a work order.
+
+    `areas` is a list of `(service_area_name, service_area_kind)` tuples
+    spatially intersecting the WO's location or primary asset.
+    """
+    maintenance_names = sorted(name for name, kind in areas if kind == "maintenance" and name)
+    if maintenance_names:
+        district = maintenance_names[0]
+    else:
+        any_names = sorted(name for name, _kind in areas if name)
+        district = any_names[0] if any_names else "Unassigned"
+
+    if asset_domain in DOMAINS:
+        resolved_domain = asset_domain
+    else:
+        area_domains = sorted(_AREA_KIND_TO_DOMAIN[kind] for _name, kind in areas if kind in _AREA_KIND_TO_DOMAIN)
+        if area_domains:
+            resolved_domain = area_domains[0]
+        elif category in _CATEGORY_TO_DOMAIN:
+            resolved_domain = _CATEGORY_TO_DOMAIN[category]
+        else:
+            resolved_domain = "general"
+
+    return district, resolved_domain
+
+
+def build_maintenance_summary_rows(
+    wo_records: list[dict[str, Any]],
+    *,
+    domain_filter: str | None = None,
+) -> list[list[Any]]:
+    """Aggregate WO spend records into sorted Internal vs. Contracted rows."""
+    buckets: dict[tuple[str, str], dict[str, Any]] = {}
+    for rec in wo_records:
+        district, resolved_domain = resolve_wo_district_and_domain(
+            areas=rec.get("areas") or [],
+            asset_domain=rec.get("asset_domain"),
+            category=rec.get("category"),
+        )
+        if domain_filter and resolved_domain != domain_filter:
+            continue
+
+        key = (district, resolved_domain)
+        agg = buckets.setdefault(
+            key,
+            {
+                "internal_wos": 0,
+                "contracted_wos": 0,
+                "internal_hours": Decimal("0"),
+                "internal_material_cost": Decimal("0"),
+                "contracted_quoted": Decimal("0"),
+                "contracted_invoiced": Decimal("0"),
+                "contracted_effective": Decimal("0"),
+            },
+        )
+        is_contracted = rec.get("contractor_id") is not None
+        if is_contracted:
+            agg["contracted_wos"] += 1
+        else:
+            agg["internal_wos"] += 1
+
+        agg["internal_hours"] += Decimal(str(rec.get("hours") or 0))
+        agg["internal_material_cost"] += Decimal(str(rec.get("material_cost") or 0))
+
+        quoted = rec.get("quoted_cost")
+        invoiced = rec.get("invoiced_cost")
+        if quoted is not None:
+            agg["contracted_quoted"] += Decimal(str(quoted))
+        if invoiced is not None:
+            agg["contracted_invoiced"] += Decimal(str(invoiced))
+            agg["contracted_effective"] += Decimal(str(invoiced))
+        elif quoted is not None:
+            agg["contracted_effective"] += Decimal(str(quoted))
+
+    sorted_keys = sorted(
+        buckets.keys(),
+        key=lambda item: (item[0] == "Unassigned", item[0].lower(), item[1].lower()),
+    )
+    rows: list[list[Any]] = []
+    for district, resolved_domain in sorted_keys:
+        agg = buckets[(district, resolved_domain)]
+        total_spend = agg["internal_material_cost"] + agg["contracted_effective"]
+        rows.append(
+            [
+                district,
+                resolved_domain,
+                int(agg["internal_wos"]),
+                int(agg["contracted_wos"]),
+                round(float(agg["internal_hours"]), 2),
+                round(float(agg["internal_material_cost"]), 2),
+                round(float(agg["contracted_quoted"]), 2),
+                round(float(agg["contracted_invoiced"]), 2),
+                round(float(total_spend), 2),
+            ]
+        )
+    return rows
+
+
+def maintenance_summary(
+    *,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    domain: str | None = None,
+) -> ReportResult:
+    """Internal vs. Contracted maintenance spend grouped by district and domain/system."""
+    df = _parse_date(date_from, name="from")
+    dt = _parse_date(date_to, name="to")
+    if domain is not None and domain != "" and domain not in DOMAINS:
+        raise ValidationError(f"`domain` must be one of {DOMAINS}", code="bad_domain")
+    domain_filter = domain if domain else None
+
+    wo_stmt = (
+        select(
+            WorkOrder.id,
+            WorkOrder.contractor_id,
+            WorkOrder.quoted_cost,
+            WorkOrder.invoiced_cost,
+            WorkOrder.category,
+            AssetClass.domain,
+        )
+        .select_from(WorkOrder)
+        .outerjoin(Asset, WorkOrder.asset_id == Asset.id)
+        .outerjoin(AssetClass, Asset.class_code == AssetClass.code)
+        .where(WorkOrder.status != "cancelled")
+    )
+    if df:
+        wo_stmt = wo_stmt.where(WorkOrder.created_at >= df)
+    if dt:
+        wo_stmt = wo_stmt.where(WorkOrder.created_at <= dt)
+
+    wo_rows = db.session.execute(wo_stmt).all()
+    wo_ids = [r[0] for r in wo_rows]
+
+    hours_by_wo: dict[int, Decimal] = {}
+    materials_by_wo: dict[int, Decimal] = {}
+    areas_by_wo: dict[int, list[tuple[str, str]]] = defaultdict(list)
+
+    if wo_ids:
+        for wo_id, total_hours in db.session.execute(
+            select(
+                WorkOrderTimeLog.work_order_id,
+                func.coalesce(func.sum(WorkOrderTimeLog.hours_decimal), 0),
+            )
+            .where(WorkOrderTimeLog.work_order_id.in_(wo_ids))
+            .group_by(WorkOrderTimeLog.work_order_id)
+        ).all():
+            hours_by_wo[wo_id] = Decimal(str(total_hours or 0))
+
+        for wo_id, total_mat in db.session.execute(
+            select(
+                WorkOrderMaterial.work_order_id,
+                func.coalesce(
+                    func.sum(WorkOrderMaterial.quantity * func.coalesce(WorkOrderMaterial.unit_cost, 0)),
+                    0,
+                ),
+            )
+            .where(WorkOrderMaterial.work_order_id.in_(wo_ids))
+            .group_by(WorkOrderMaterial.work_order_id)
+        ).all():
+            materials_by_wo[wo_id] = Decimal(str(total_mat or 0))
+
+        wo_geom = func.coalesce(WorkOrder.location, Asset.geom)
+        for wo_id, area_name, area_kind in db.session.execute(
+            select(WorkOrder.id, ServiceArea.name, ServiceArea.kind)
+            .select_from(WorkOrder)
+            .outerjoin(Asset, WorkOrder.asset_id == Asset.id)
+            .join(ServiceArea, func.ST_Intersects(ServiceArea.geom, wo_geom))
+            .where(
+                WorkOrder.id.in_(wo_ids),
+                wo_geom.is_not(None),
+            )
+            .order_by(ServiceArea.name.asc())
+        ).all():
+            areas_by_wo[wo_id].append((area_name, area_kind))
+
+    records = [
+        {
+            "wo_id": wo_id,
+            "contractor_id": contractor_id,
+            "quoted_cost": quoted_cost,
+            "invoiced_cost": invoiced_cost,
+            "category": category,
+            "asset_domain": asset_domain,
+            "hours": hours_by_wo.get(wo_id, Decimal("0")),
+            "material_cost": materials_by_wo.get(wo_id, Decimal("0")),
+            "areas": areas_by_wo.get(wo_id, []),
+        }
+        for wo_id, contractor_id, quoted_cost, invoiced_cost, category, asset_domain in wo_rows
+    ]
+    rows = build_maintenance_summary_rows(records, domain_filter=domain_filter)
+
+    subtitle_parts = [_range_subtitle(df, dt)]
+    if domain_filter:
+        subtitle_parts.append(f"domain={domain_filter}")
+
+    return ReportResult(
+        title="Maintenance & operations spend summary",
+        subtitle=" · ".join(subtitle_parts),
+        headers=[
+            "District",
+            "System / Domain",
+            "Internal WOs",
+            "Contracted WOs",
+            "Internal Hours",
+            "Internal Material Cost",
+            "Contracted Quoted Cost",
+            "Contracted Invoiced Cost",
+            "Total Spend",
+        ],
+        rows=rows,
     )

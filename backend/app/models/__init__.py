@@ -5,6 +5,7 @@ from app.models.asset_link import ASSET_LINK_TYPES, AssetLink
 from app.models.audit import AuditLog
 from app.models.comment import ENTITY_TYPES as COMMENT_ENTITY_TYPES
 from app.models.comment import Comment
+from app.models.contractor import CONTRACTOR_TRADES, Contractor
 from app.models.crew import Crew, CrewMember
 from app.models.daily_assignment import DailyAssignment
 from app.models.entity_link import (
@@ -53,6 +54,7 @@ __all__ = [
     "ASSET_LINK_TYPES",
     "ASSET_VALID_STATUSES",
     "COMMENT_ENTITY_TYPES",
+    "CONTRACTOR_TRADES",
     "INSPECTION_VALID_KINDS",
     "LINK_ENTITY_TYPES",
     "LINK_KINDS",
@@ -71,6 +73,7 @@ __all__ = [
     "AuditLog",
     "AuditableMixin",
     "Comment",
+    "Contractor",
     "Crew",
     "CrewMember",
     "DailyAssignment",

@@ -73,6 +73,7 @@ def test_list_reports_catalog(admin_client):
         "age-distribution",
         "condition-criticality-matrix",
         "pacp-rehab",
+        "maintenance-summary",
     }
 
 

@@ -18,6 +18,7 @@ from app.services.reports import (
     break_history,
     condition_criticality_matrix,
     inspection_summary,
+    maintenance_summary,
     pacp_rehab_prioritization,
     wo_summary,
 )
@@ -178,6 +179,19 @@ def list_reports() -> Response:
                     {"name": "min_grade", "type": "number"},
                 ],
             },
+            {
+                "slug": "maintenance-summary",
+                "title": "Maintenance & operations spend summary",
+                "description": (
+                    "Internal labour hours & material costs versus contracted quoted/invoiced spend, "
+                    "grouped by service area district and system."
+                ),
+                "filters": [
+                    {"name": "from", "type": "date"},
+                    {"name": "to", "type": "date"},
+                    {"name": "domain", "type": "domain"},
+                ],
+            },
         ]
     )
 
@@ -241,5 +255,16 @@ reports_bp.add_url_rule(
         pacp_rehab_prioritization,
         domain="domain",
         min_grade="min_grade",
+    ),
+)
+reports_bp.add_url_rule(
+    "/maintenance-summary",
+    view_func=_route(
+        "maintenance_summary",
+        "maintenance-summary",
+        maintenance_summary,
+        date_from="from",
+        date_to="to",
+        domain="domain",
     ),
 )

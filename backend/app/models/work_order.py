@@ -15,6 +15,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Identity,
+    Index,
     Integer,
     Numeric,
     String,
@@ -69,6 +70,9 @@ class WorkOrder(Base, TenantScopedMixin, TimestampMixin, SoftDeleteMixin, Audita
         CheckConstraint(_enum_check(VALID_CATEGORIES, "category"), name="ck_work_order_category"),
         CheckConstraint(_enum_check(VALID_PRIORITIES, "priority"), name="ck_work_order_priority"),
         CheckConstraint(_enum_check(VALID_STATUSES, "status"), name="ck_work_order_status"),
+        CheckConstraint("quoted_cost IS NULL OR quoted_cost >= 0", name="quoted_cost_nonneg"),
+        CheckConstraint("invoiced_cost IS NULL OR invoiced_cost >= 0", name="invoiced_cost_nonneg"),
+        Index("ix_work_order_tenant_contractor", "tenant_id", "contractor_id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=False), primary_key=True)
@@ -112,6 +116,20 @@ class WorkOrder(Base, TenantScopedMixin, TimestampMixin, SoftDeleteMixin, Audita
         BigInteger, ForeignKey("user.id", ondelete="SET NULL"), nullable=True
     )
     crew_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("crew.id", ondelete="SET NULL"), nullable=True)
+    contractor_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("contractor.id", ondelete="SET NULL", name="fk_work_order_contractor_id_contractor"),
+        nullable=True,
+    )
+    po_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    quoted_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    invoiced_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    contractor_signed_off_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    contractor_signed_off_by: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("user.id", ondelete="SET NULL", name="fk_work_order_contractor_signed_off_by_user"),
+        nullable=True,
+    )
     resolution: Mapped[str | None] = mapped_column(Text, nullable=True)
     attrs: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
     # Free-text override populated when the operator's address differs

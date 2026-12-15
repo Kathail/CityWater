@@ -18,6 +18,7 @@ from app.api.asset_links import asset_links_bp
 from app.api.assets import assets_bp
 from app.api.auth import auth_bp
 from app.api.comments import comments_bp
+from app.api.contractors import contractors_bp
 from app.api.crews import crews_bp
 from app.api.daily_assignments import daily_assignments_bp
 from app.api.dashboard import dashboard_bp
@@ -158,6 +159,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     app.register_blueprint(assets_bp)
     app.register_blueprint(gis_bp)
     app.register_blueprint(tiles_bp)
+    app.register_blueprint(contractors_bp)
     app.register_blueprint(crews_bp)
     app.register_blueprint(daily_assignments_bp)
     app.register_blueprint(operators_bp)

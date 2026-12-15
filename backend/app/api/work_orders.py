@@ -6,7 +6,7 @@ from decimal import Decimal
 from io import BytesIO
 from typing import Any
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 from flask_login import current_user, login_required
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -18,7 +18,10 @@ from app.errors import CityWaterError, ConflictError, ForbiddenError, NotFoundEr
 from app.extensions import db
 from app.models import (
     Asset,
+    Contractor,
     Crew,
+    EntityLink,
+    Tenant,
     User,
     WorkOrder,
     WorkOrderAsset,
@@ -42,10 +45,12 @@ from app.schemas.work_order import (
     WorkOrderBulkAction,
     WorkOrderBulkResponse,
     WorkOrderBulkResultRow,
+    WorkOrderContractorSignOff,
     WorkOrderCreate,
     WorkOrderListItem,
     WorkOrderListResponse,
     WorkOrderLocateUpdate,
+    WorkOrderSpawnRestoration,
     WorkOrderTransition,
     WorkOrderUpdate,
 )
@@ -53,12 +58,14 @@ from app.services.audit import emit_event
 from app.services.exif import extract_metadata, strip_non_gps_exif
 from app.services.geometry import geojson_to_wkb, wkb_to_geojson
 from app.services.locates import check_locate_clearance, get_locate_info
+from app.services.pdf import render_contractor_packet_pdf, safe_pdf_filename
 from app.services.permissions import (
     can_view_work_order,
     is_supervisor_or_admin,
     require_roles,
     user_roles,
 )
+from app.services.resolve import resolve_work_order
 from app.services.storage import delete_attachment, presigned_download_url, upload_attachment
 from app.services.wo_number import next_wo_number
 from app.services.wo_state import is_reopen, validate_transition
@@ -179,6 +186,20 @@ def _require_crew_in_tenant(crew_id: int) -> None:
         raise ValidationError(f"crew {crew_id} not found", code="unknown_crew")
 
 
+def _require_contractor_in_tenant(contractor_id: int) -> Contractor:
+    """Reject a client-supplied contractor_id that doesn't belong to the caller's tenant
+    (or has been soft-deleted)."""
+    contractor = db.session.scalar(
+        select(Contractor).where(
+            Contractor.id == contractor_id,
+            Contractor.tenant_id == current_user.tenant_id,
+        )
+    )
+    if contractor is None or contractor.deleted_at is not None:
+        raise ValidationError(f"contractor {contractor_id} not found", code="unknown_contractor")
+    return contractor
+
+
 def _require_mutable_wo(wo: WorkOrder) -> None:
     """Lock terminal WOs (completed/cancelled) against edits until an admin reopens."""
     if wo.status in _TERMINAL_WO_STATUSES:
@@ -289,6 +310,11 @@ def _wo_payload(wo: WorkOrder) -> dict[str, Any]:
         if assignee is not None:
             assignee_full_name = assignee.full_name
             assignee_employee_number = assignee.employee_number
+    contractor_name: str | None = None
+    if wo.contractor_id is not None:
+        contractor_name = db.session.scalar(
+            select(Contractor.name).where(Contractor.id == wo.contractor_id).execution_options(include_deleted=True)
+        )
     payload = {
         "id": wo.id,
         "wo_number": wo.wo_number,
@@ -312,6 +338,13 @@ def _wo_payload(wo: WorkOrder) -> dict[str, Any]:
         "assignee_full_name": assignee_full_name,
         "assignee_employee_number": assignee_employee_number,
         "crew_id": wo.crew_id,
+        "contractor_id": wo.contractor_id,
+        "contractor_name": contractor_name,
+        "po_number": wo.po_number,
+        "quoted_cost": str(wo.quoted_cost) if wo.quoted_cost is not None else None,
+        "invoiced_cost": str(wo.invoiced_cost) if wo.invoiced_cost is not None else None,
+        "contractor_signed_off_at": wo.contractor_signed_off_at.isoformat() if wo.contractor_signed_off_at else None,
+        "contractor_signed_off_by": wo.contractor_signed_off_by,
         "resolution": wo.resolution,
         "attrs": wo.attrs or {},
         "created_at": wo.created_at.isoformat(),
@@ -328,7 +361,12 @@ def _wo_payload(wo: WorkOrder) -> dict[str, Any]:
     return payload
 
 
-def _list_item(wo: WorkOrder, *, assigned_to_name: str | None = None) -> dict[str, Any]:
+def _list_item(
+    wo: WorkOrder,
+    *,
+    assigned_to_name: str | None = None,
+    contractor_name: str | None = None,
+) -> dict[str, Any]:
     # asset_obj is eager-loaded (lazy="joined") so reading it costs zero
     # extra round-trips even on a 50-row page (WO-P1-12).
     asset_uid = wo.asset_obj.asset_uid if wo.asset_obj else None
@@ -343,6 +381,9 @@ def _list_item(wo: WorkOrder, *, assigned_to_name: str | None = None) -> dict[st
         "assigned_to": wo.assigned_to,
         "assigned_to_name": assigned_to_name,
         "crew_id": wo.crew_id,
+        "contractor_id": wo.contractor_id,
+        "contractor_name": contractor_name,
+        "po_number": wo.po_number,
         "due_by": wo.due_by.isoformat() if wo.due_by else None,
         "created_at": wo.created_at.isoformat(),
     }
@@ -451,6 +492,10 @@ def list_work_orders():
     if crew_id:
         stmt = stmt.where(WorkOrder.crew_id == crew_id)
 
+    contractor_id = request.args.get("contractor_id", type=int)
+    if contractor_id:
+        stmt = stmt.where(WorkOrder.contractor_id == contractor_id)
+
     asset_uid = request.args.get("asset_uid")
     if asset_uid:
         # Match WOs where the asset is the primary (wo.asset_id) OR a
@@ -490,6 +535,16 @@ def list_work_orders():
         ).all():
             assignee_names[uid] = full_name
 
+    contractor_ids = {w.contractor_id for w in items if w.contractor_id is not None}
+    contractor_names: dict[int, str] = {}
+    if contractor_ids:
+        for cid, cname in db.session.execute(
+            select(Contractor.id, Contractor.name)
+            .where(Contractor.id.in_(contractor_ids))
+            .execution_options(include_deleted=True)
+        ).all():
+            contractor_names[cid] = cname
+
     return jsonify(
         WorkOrderListResponse(
             items=[
@@ -497,6 +552,7 @@ def list_work_orders():
                     _list_item(
                         w,
                         assigned_to_name=assignee_names.get(w.assigned_to) if w.assigned_to is not None else None,
+                        contractor_name=contractor_names.get(w.contractor_id) if w.contractor_id is not None else None,
                     )
                 )
                 for w in items
@@ -515,7 +571,16 @@ def create_work_order():
     data = _validate(WorkOrderCreate, request.get_json(silent=True) or {})
 
     if not _is_supervisor_or_admin():
-        forbidden = {"assigned_to", "crew_id", "priority", "due_by"}
+        forbidden = {
+            "assigned_to",
+            "crew_id",
+            "contractor_id",
+            "po_number",
+            "quoted_cost",
+            "invoiced_cost",
+            "priority",
+            "due_by",
+        }
         offending = sorted(forbidden & data.model_fields_set)
         if offending:
             raise ValidationError(
@@ -556,6 +621,8 @@ def create_work_order():
         _require_user_in_tenant(assigned_to)
     if data.crew_id is not None:
         _require_crew_in_tenant(data.crew_id)
+    if data.contractor_id is not None:
+        _require_contractor_in_tenant(data.contractor_id)
     if assigned_to is None:
         from app.services.territory import primary_operator_for
 
@@ -587,6 +654,10 @@ def create_work_order():
                     reported_by=current_user.id,
                     assigned_to=assigned_to,
                     crew_id=data.crew_id,
+                    contractor_id=data.contractor_id,
+                    po_number=(data.po_number or "").strip() or None if data.po_number is not None else None,
+                    quoted_cost=data.quoted_cost,
+                    invoiced_cost=data.invoiced_cost,
                     attrs=data.attrs,
                 )
                 db.session.add(wo)
@@ -764,8 +835,18 @@ def update_work_order(wo_number: str):
     is_supervisor = _is_supervisor_or_admin()
     fields_set = data.model_fields_set
     if not is_supervisor:
-        # Tech: can edit description, resolution; cannot reassign or change priority/due
-        forbidden = {"assigned_to", "crew_id", "priority", "due_by", "category"}
+        # Tech: can edit description, resolution; cannot reassign or change priority/due/contracting
+        forbidden = {
+            "assigned_to",
+            "crew_id",
+            "contractor_id",
+            "po_number",
+            "quoted_cost",
+            "invoiced_cost",
+            "priority",
+            "due_by",
+            "category",
+        }
         offending = sorted(forbidden & fields_set)
         if offending:
             raise ValidationError(
@@ -779,11 +860,13 @@ def update_work_order(wo_number: str):
     # frontend does on any "save" click) must not re-trigger the email.
     prev_assigned_to = wo.assigned_to
 
-    # Reject a cross-tenant assigned_to / crew_id before mutating.
+    # Reject a cross-tenant assigned_to / crew_id / contractor_id before mutating.
     if data.assigned_to is not None:
         _require_user_in_tenant(data.assigned_to)
     if data.crew_id is not None:
         _require_crew_in_tenant(data.crew_id)
+    if data.contractor_id is not None:
+        _require_contractor_in_tenant(data.contractor_id)
 
     for field in (
         "description",
@@ -791,10 +874,16 @@ def update_work_order(wo_number: str):
         "due_by",
         "assigned_to",
         "crew_id",
+        "contractor_id",
+        "quoted_cost",
+        "invoiced_cost",
         "resolution",
     ):
         if field in fields_set:
             setattr(wo, field, getattr(data, field))
+
+    if "po_number" in fields_set:
+        wo.po_number = (data.po_number or "").strip() or None if data.po_number is not None else None
 
     for field in (
         "category",
@@ -941,6 +1030,264 @@ def update_work_order_locate(wo_number: str):
     db.session.commit()
     db.session.refresh(wo)
     return jsonify(_wo_payload(wo))
+
+
+@work_orders_bp.post("/<string:wo_number>/sign-off-contractor")
+@login_required
+@require_roles("admin", "supervisor")
+def sign_off_contractor(wo_number: str):
+    """Record municipal supervisor/admin sign-off on contracted work and optional final invoice."""
+    data = _validate(WorkOrderContractorSignOff, request.get_json(silent=True) or {})
+    wo = _get_wo(wo_number)
+    _require_mutable_wo(wo)
+    if wo.contractor_id is None:
+        raise ConflictError(
+            f"work order {wo.wo_number} has no contractor assigned",
+            code="no_contractor_assigned",
+        )
+
+    prev = {
+        "contractor_signed_off_at": wo.contractor_signed_off_at.isoformat() if wo.contractor_signed_off_at else None,
+        "contractor_signed_off_by": wo.contractor_signed_off_by,
+        "invoiced_cost": str(wo.invoiced_cost) if wo.invoiced_cost is not None else None,
+    }
+    now = datetime.now(UTC)
+    wo.contractor_signed_off_at = now
+    wo.contractor_signed_off_by = current_user.id
+    if "invoiced_cost" in data.model_fields_set and data.invoiced_cost is not None:
+        wo.invoiced_cost = data.invoiced_cost
+
+    emit_event(
+        action="wo_contractor_sign_off",
+        entity_type="WorkOrder",
+        entity_id=str(wo.id),
+        tenant_id=wo.tenant_id,
+        before=prev,
+        after={
+            "contractor_signed_off_at": now.isoformat(),
+            "contractor_signed_off_by": current_user.id,
+            "invoiced_cost": str(wo.invoiced_cost) if wo.invoiced_cost is not None else None,
+            "note": (data.note or "").strip() or None,
+        },
+    )
+    db.session.commit()
+    db.session.refresh(wo)
+    return jsonify(_wo_payload(wo))
+
+
+@work_orders_bp.post("/<string:wo_number>/spawn-restoration")
+@login_required
+@require_roles("admin", "supervisor")
+def spawn_restoration_work_order(wo_number: str):
+    """Spawn a linked planned spring restoration WO (asphalt/curb/sod) from a break/repair WO."""
+    data = _validate(WorkOrderSpawnRestoration, request.get_json(silent=True) or {})
+    parent = _get_wo(wo_number)
+    if parent.status == "cancelled":
+        raise ConflictError(
+            f"cannot spawn restoration from cancelled work order {parent.wo_number}",
+            code="wo_cancelled",
+        )
+
+    contractor = _require_contractor_in_tenant(data.contractor_id) if data.contractor_id is not None else None
+    po_number = data.po_number or (contractor.active_po_number if contractor else None)
+
+    resolved_loc = resolve_work_order(parent)
+    surface = data.surface_type
+    default_title = (
+        f"Restoration ({surface}) — {resolved_loc.address}"
+        if resolved_loc.address
+        else f"Restoration ({surface}) — {parent.wo_number}"
+    )[:200]
+    title = (data.title or default_title).strip()
+    description = (
+        data.description.strip()
+        if data.description and data.description.strip()
+        else f"Surface restoration ({surface}) spawned from {parent.wo_number}: {parent.title}"
+    )
+
+    now = datetime.now(UTC)
+    restoration_meta: dict[str, Any] = {
+        "parent_wo_number": parent.wo_number,
+        "parent_wo_id": parent.id,
+        "surface_type": surface,
+        "dimensions": data.dimensions,
+        "notes": data.notes,
+        "address": resolved_loc.address,
+        "spawned_at": now.isoformat(),
+        "spawned_by": current_user.id,
+    }
+
+    new_wo_number = next_wo_number(current_user.tenant_id)
+    last_error: IntegrityError | None = None
+    for _attempt in range(3):
+        try:
+            with db.session.begin_nested():
+                child = WorkOrder(
+                    tenant_id=current_user.tenant_id,
+                    wo_number=new_wo_number,
+                    type="planned",
+                    category="repair",
+                    priority=data.priority,
+                    status="open",
+                    title=title,
+                    description=description,
+                    asset_id=parent.asset_id,
+                    location=parent.location,
+                    address_override=parent.address_override,
+                    scheduled_for=data.scheduled_for,
+                    due_by=data.due_by,
+                    reported_by=current_user.id,
+                    contractor_id=contractor.id if contractor else None,
+                    po_number=po_number,
+                    quoted_cost=data.quoted_cost,
+                    attrs={"restoration": restoration_meta},
+                )
+                db.session.add(child)
+                db.session.flush()
+
+                if parent.asset_id is not None:
+                    db.session.add(
+                        WorkOrderAsset(
+                            work_order_id=child.id,
+                            asset_id=parent.asset_id,
+                            tenant_id=child.tenant_id,
+                            role="primary",
+                            sequence=1,
+                            created_at=now,
+                        )
+                    )
+
+                db.session.add(
+                    EntityLink(
+                        tenant_id=current_user.tenant_id,
+                        source_type="work_order",
+                        source_id=parent.id,
+                        target_type="work_order",
+                        target_id=child.id,
+                        kind="parent_of",
+                        note=f"Spring restoration ({surface})",
+                        created_by=current_user.id,
+                    )
+                )
+                emit_event(
+                    action="wo_spawn_restoration",
+                    entity_type="WorkOrder",
+                    entity_id=str(child.id),
+                    tenant_id=child.tenant_id,
+                    before=None,
+                    after={
+                        "parent_wo_number": parent.wo_number,
+                        "child_wo_number": child.wo_number,
+                        "surface_type": surface,
+                        "contractor_id": child.contractor_id,
+                        "po_number": child.po_number,
+                    },
+                )
+                db.session.flush()
+        except IntegrityError as e:
+            last_error = e
+            new_wo_number = next_wo_number(current_user.tenant_id)
+            continue
+
+        db.session.commit()
+        db.session.refresh(child)
+        return jsonify(_wo_payload(child)), 201
+
+    raise ConflictError("could not generate unique wo_number after retries", code="wo_number_collision") from last_error
+
+
+@work_orders_bp.get("/<string:wo_number>/contractor-packet.pdf")
+@login_required
+@require_roles("admin", "supervisor", "tech", "readonly")
+def contractor_work_packet_pdf(wo_number: str):
+    """Generate a printable Contractor Work Packet PDF for a work order."""
+    wo = _get_wo(wo_number)
+    tenant = db.session.get(Tenant, current_user.tenant_id)
+    tenant_name = tenant.name if tenant else "(unknown tenant)"
+    logo_url = (tenant.settings or {}).get("logo_url") if tenant else None
+
+    loc = resolve_work_order(wo)
+    areas = _wo_or_sr_areas(location=wo.location, asset_id=wo.asset_id)
+    area_names = [a["name"] for a in areas if a.get("name")]
+
+    contractor_dict: dict[str, Any] | None = None
+    if wo.contractor_id is not None:
+        contractor = db.session.scalar(
+            select(Contractor).where(Contractor.id == wo.contractor_id).execution_options(include_deleted=True)
+        )
+        if contractor is not None:
+            contractor_dict = {
+                "name": contractor.name,
+                "trade": contractor.trade,
+                "contact_name": contractor.contact_name,
+                "phone": contractor.phone,
+                "email": contractor.email,
+                "contract_ref": contractor.contract_ref,
+                "active_po_number": contractor.active_po_number,
+            }
+
+    signed_off_by_name: str | None = None
+    if wo.contractor_signed_off_by is not None:
+        signed_off_by_name = db.session.scalar(
+            select(User.full_name).where(User.id == wo.contractor_signed_off_by).execution_options(include_deleted=True)
+        )
+
+    asset_uid: str | None = None
+    asset_summary: str | None = None
+    if wo.asset_obj is not None:
+        asset_uid = wo.asset_obj.asset_uid
+        summary_parts = [
+            wo.asset_obj.class_code,
+            wo.asset_obj.material,
+            f"{wo.asset_obj.diameter_mm}mm" if wo.asset_obj.diameter_mm else None,
+        ]
+        asset_summary = " · ".join(p for p in summary_parts if p) or None
+
+    tasks_list = [
+        {
+            "title": t.title,
+            "description": t.description,
+            "is_complete": t.is_complete,
+        }
+        for t in sorted(wo.tasks, key=lambda x: (x.sequence, x.id))
+    ]
+
+    pdf_bytes = render_contractor_packet_pdf(
+        tenant_name=tenant_name,
+        wo_number=wo.wo_number,
+        title=wo.title,
+        status=wo.status,
+        priority=wo.priority,
+        category=wo.category,
+        wo_type=wo.type,
+        description=wo.description,
+        address=loc.address,
+        coords=loc.coords,
+        asset_uid=asset_uid,
+        asset_summary=asset_summary,
+        areas=area_names,
+        scheduled_for=wo.scheduled_for,
+        due_by=wo.due_by,
+        contractor=contractor_dict,
+        po_number=wo.po_number,
+        quoted_cost=wo.quoted_cost,
+        invoiced_cost=wo.invoiced_cost,
+        contractor_signed_off_at=wo.contractor_signed_off_at,
+        contractor_signed_off_by_name=signed_off_by_name,
+        locate=get_locate_info(wo.attrs),
+        restoration=(wo.attrs or {}).get("restoration"),
+        tasks=tasks_list,
+        logo_data_uri=logo_url if isinstance(logo_url, str) else None,
+    )
+    filename = safe_pdf_filename("contractor-packet", wo.wo_number)
+    return Response(
+        pdf_bytes,
+        mimetype="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 # ---------- Multi-asset endpoints ----------
