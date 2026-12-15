@@ -77,7 +77,7 @@ backend/      Flask app, SQLAlchemy models, Alembic migrations, pytest
 frontend/     Vite + React 18 + TypeScript + Tailwind (the product UI)
 marketing/    Static brochure for citywater.ca (Tailwind v4, no JS framework)
 infra/        docker-compose, pg_tileserv config, railway.toml
-docs/         SPEC.md, DATA_MODEL.md, API.md, DEPLOY.md, RUNBOOKS.md, HANDOFF.md
+docs/         SPEC.md, DATA_MODEL.md, API.md, DEPLOY.md
 .github/      CI workflows
 ```
 
@@ -87,8 +87,6 @@ docs/         SPEC.md, DATA_MODEL.md, API.md, DEPLOY.md, RUNBOOKS.md, HANDOFF.md
 - `docs/DATA_MODEL.md` — ERD overview, asset class catalog, JSONB schemas
 - `docs/API.md` — endpoint catalog (auto-discoverable at `/api/v1/openapi.json` once running)
 - `docs/DEPLOY.md` — Railway deployment runbook
-- `docs/RUNBOOKS.md` — operational runbooks (audit-log retention, data backups, etc.)
-- `docs/HANDOFF.md` — current state of the codebase between work sessions
 
 ## Deployment
 

@@ -25,9 +25,10 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# Frontend builds
+# Frontend & marketing builds
 frontend/dist/
 frontend/.vite/
+marketing/dist/
 *.tsbuildinfo
 
 # Env files
@@ -43,8 +44,17 @@ frontend/.vite/
 *.swo
 *~
 
-# Claude Code local settings (per-user; .claude/settings.json is committable)
-.claude/settings.local.json
+# Local AI assistant settings
+.claude/
+
+# Internal / non-public docs & audit reports (kept locally, not published)
+docs/HANDOFF.md
+docs/RUNBOOKS.md
+docs/BACKLOG.md
+docs/KICKOFF.md
+docs/AUDIT_FRAMEWORK.md
+docs/AUDIT_TEMPLATES_AND_SCRIPTS.md
+docs/audits/
 
 # OS
 .DS_Store
@@ -60,9 +70,11 @@ secrets/
 *.log
 logs/
 
-# Database dumps
+# Database dumps & encrypted backups
+*.sql
 *.sql.gz
 *.dump
+*.age
 
 # Docker volumes (if accidentally bind-mounted)
 infra/postgres_data/
