@@ -17,6 +17,7 @@ import { useDebouncedTaskDataSave } from "../../lib/useDebouncedTaskDataSave";
 import type { WorkOrderWithContracting } from "../../lib/contractorsApi";
 import { inferIncidentKind } from "../../lib/incidentReportsApi";
 import { ActivityTimeline } from "../activity/ActivityTimeline";
+import { QuickCloseoutBar } from "../field";
 import { LinkedItems } from "../links/LinkedItems";
 import { AreaChips } from "../tasks/AreaChips";
 import { ProcedureRunner } from "../tasks/ProcedureRunner";
@@ -441,6 +442,24 @@ export function WorkOrderDetailPage() {
         readOnly={readOnly}
         onAssetCompleted={recordCompletedAsset}
       />
+
+      {(() => {
+        const activeStop = wo.assets.find((a) => !a.completed_at) ?? wo.assets[0];
+        const targetAssetUid = activeStop?.asset_uid ?? wo.asset_uid;
+        return (
+          <QuickCloseoutBar
+            woNumber={wo.wo_number}
+            woCategory={wo.category}
+            assetUid={targetAssetUid}
+            assetClassCode={activeStop?.class_code ?? null}
+            address={activeStop?.address_cached ?? null}
+            checkedSteps={wo.tasks.filter((t) => t.is_complete).map((t) => t.title)}
+            taskData={wo.task_data}
+            readOnly={readOnly}
+            userUid={user?.user_uid}
+          />
+        );
+      })()}
 
       <TasksSection wo={wo} readOnly={readOnly} />
       <TimeSection wo={wo} readOnly={readOnly} />

@@ -23,6 +23,7 @@ import { AppFooter } from "./AppFooter";
 import { CommandPalette } from "./CommandPalette";
 import { ConflictDrawer } from "./ConflictDrawer";
 import { DemoBanner } from "./DemoBanner";
+import { DemoGuideStrip } from "./DemoGuideStrip";
 import { Logo } from "./Logo";
 import { OfflineBanner } from "./OfflineBanner";
 
@@ -323,6 +324,7 @@ function TenantShellContent() {
         Skip to main content
       </a>
       {isDemo && <DemoBanner />}
+      {isDemo && tenant && <DemoGuideStrip slug={tenant.slug} />}
 
       {/* Mobile / Field Mode top bar — always shown in Field Mode or below md breakpoint. */}
       <header

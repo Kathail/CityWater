@@ -1,0 +1,155 @@
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { apiJson } from "../lib/apiClient";
+import { listWatermainBreakReports, watermainBreakReportPdfUrl } from "../lib/incidentReportsApi";
+import { showToast } from "../lib/toast";
+
+const DISMISS_STORAGE_KEY = "citywater.demoGuide.dismissed";
+
+interface AssetLookupPage {
+  items: Array<{ asset_uid: string }>;
+}
+
+function readDismissed(): boolean {
+  try {
+    return window.sessionStorage.getItem(DISMISS_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeDismissed(): void {
+  try {
+    window.sessionStorage.setItem(DISMISS_STORAGE_KEY, "1");
+  } catch {
+    // Ignore storage errors in private browsing or restricted contexts.
+  }
+}
+
+export interface DemoGuideStripProps {
+  slug: string;
+}
+
+/**
+ * Slim, dismissible 3-button self-guided strip shown ONLY on the public
+ * `/try-demo` sandbox tenant (`slug === "demo"`), giving unattended visitors
+ * 1-click entry points into the flagship Timmins workflows.
+ */
+export function DemoGuideStrip({ slug }: DemoGuideStripProps) {
+  const navigate = useNavigate();
+  const [dismissed, setDismissed] = useState<boolean>(readDismissed);
+  const [busyAction, setBusyAction] = useState<"isolate" | "sewer" | "pdf" | null>(null);
+
+  if (dismissed) {
+    return null;
+  }
+
+  const encSlug = encodeURIComponent(slug);
+
+  const handleIsolate = async () => {
+    setBusyAction("isolate");
+    try {
+      const res = await apiJson<AssetLookupPage>("/api/v1/assets?class=WAT_MAIN&page_size=1");
+      const uid = res.items[0]?.asset_uid;
+      if (uid) {
+        navigate(`/${encSlug}/map?isolate=${encodeURIComponent(uid)}`);
+      } else {
+        navigate(`/${encSlug}/map`);
+      }
+    } catch {
+      navigate(`/${encSlug}/map`);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSewerTrace = async () => {
+    setBusyAction("sewer");
+    try {
+      let res = await apiJson<AssetLookupPage>("/api/v1/assets?class=SAN_MAIN&page_size=1");
+      let uid = res.items[0]?.asset_uid;
+      if (!uid) {
+        res = await apiJson<AssetLookupPage>("/api/v1/assets?class=SEW_MAIN&page_size=1");
+        uid = res.items[0]?.asset_uid;
+      }
+      if (uid) {
+        navigate(`/${encSlug}/map?sewer_trace=${encodeURIComponent(uid)}`);
+      } else {
+        navigate(`/${encSlug}/map`);
+      }
+    } catch {
+      navigate(`/${encSlug}/map`);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handlePreviewBreakPdf = async () => {
+    setBusyAction("pdf");
+    try {
+      const res = await listWatermainBreakReports();
+      const reportNumber = res.items[0]?.report_number;
+      if (reportNumber) {
+        window.open(watermainBreakReportPdfUrl(reportNumber), "_blank", "noopener,noreferrer");
+        showToast({ message: `Opened ${reportNumber} PDF preview`, tone: "info" });
+      } else {
+        navigate(`/${encSlug}/reports`);
+      }
+    } catch {
+      navigate(`/${encSlug}/reports`);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleDismiss = () => {
+    writeDismissed();
+    setDismissed(true);
+  };
+
+  return (
+    <div
+      role="region"
+      aria-label="Guided demo workflows"
+      className="console-panel flex flex-wrap items-center justify-between gap-2 border-x-0 border-t-0 border-b border-slate-800 bg-slate-900/90 px-4 py-2 text-xs print:hidden"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-slate-400">
+          Quick Tour
+        </span>
+        <button
+          type="button"
+          disabled={busyAction !== null}
+          onClick={handleIsolate}
+          className="inline-flex min-h-8 items-center rounded border border-signal/50 bg-signal/15 px-2.5 py-1 text-xs font-medium text-signal transition-colors hover:bg-signal/25 disabled:opacity-50"
+        >
+          {busyAction === "isolate" ? "Opening isolation…" : "Try: Isolate a Watermain Break"}
+        </button>
+        <button
+          type="button"
+          disabled={busyAction !== null}
+          onClick={handleSewerTrace}
+          className="inline-flex min-h-8 items-center rounded border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-slate-600 hover:text-white disabled:opacity-50"
+        >
+          {busyAction === "sewer" ? "Tracing manholes…" : "Try: Find Sewer Jetting Manholes"}
+        </button>
+        <button
+          type="button"
+          disabled={busyAction !== null}
+          onClick={handlePreviewBreakPdf}
+          className="inline-flex min-h-8 items-center rounded border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-slate-600 hover:text-white disabled:opacity-50"
+        >
+          {busyAction === "pdf" ? "Opening PDF…" : "Try: Preview a Break Report PDF"}
+        </button>
+      </div>
+      <button
+        type="button"
+        onClick={handleDismiss}
+        aria-label="Dismiss guided tour"
+        className="inline-flex min-h-8 items-center rounded px-2 py-1 text-xs text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-100"
+      >
+        Dismiss
+      </button>
+    </div>
+  );
+}
