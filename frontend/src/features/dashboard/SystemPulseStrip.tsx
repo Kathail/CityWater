@@ -140,21 +140,25 @@ interface CommunityAreaGroup {
   totalOverdue: number;
 }
 
+const DOMAIN_SUFFIX_RE =
+  /\s*(?:-\s*)?(?:water\s+(?:system|distribution)|sewer\s+system|sanitary\s+(?:system|collection)|storm\s+(?:system|drainage)|district|maintenance)$/i;
+
+function extractCommunityName(name: string): string {
+  const stripped = name.replace(DOMAIN_SUFFIX_RE, "").trim();
+  return stripped || name.trim();
+}
+
 /**
- * Group compound `"Community - Domain"` service areas (e.g. Timmins's 24 zones
- * across 6 communities x 4 kinds) into one clean row per community. Returns null
- * when a tenant uses flat, non-compound area names so we fall back to a compact
- * top-N list.
+ * Group multi-domain service areas sharing a community prefix (e.g. Timmins's 24
+ * zones: "Timmins Central", "Timmins Central Water System", "Timmins Central Sewer
+ * System", "Timmins Central Storm System", or "Timmins - Water Distribution") into
+ * one clean row per community. Returns null when grouping does not reduce row count.
  */
 function buildCommunityGroups(areas: DashboardAreaRow[]): CommunityAreaGroup[] | null {
   const byCommunity = new Map<string, CommunityAreaGroup>();
-  let matchedCompound = 0;
 
   for (const a of areas) {
-    const sepIdx = a.name.indexOf(" - ");
-    if (sepIdx <= 0) continue;
-    matchedCompound += 1;
-    const community = a.name.slice(0, sepIdx).trim();
+    const community = extractCommunityName(a.name);
     if (!byCommunity.has(community)) {
       byCommunity.set(community, {
         community,
@@ -172,9 +176,9 @@ function buildCommunityGroups(areas: DashboardAreaRow[]): CommunityAreaGroup[] |
     }
   }
 
-  // Only activate community matrix mode when most areas share compound naming
-  // and grouping actually reduces row clutter.
-  if (matchedCompound < areas.length * 0.7 || byCommunity.size >= areas.length) {
+  // Only activate community matrix mode when grouping meaningfully reduces clutter
+  // (reducing total rows by at least 30%).
+  if (byCommunity.size === 0 || byCommunity.size > areas.length * 0.7) {
     return null;
   }
 
@@ -187,10 +191,17 @@ function buildCommunityGroups(areas: DashboardAreaRow[]): CommunityAreaGroup[] |
     const overdueFromDomains = domainList.reduce((sum, d) => sum + d.overdue_wos, 0);
     const districtActive = row.district ? row.district.active_wos + row.district.active_srs : 0;
     const districtOverdue = row.district ? row.district.overdue_wos : 0;
-    // District polygons spatially overlap water/sewer/storm polygons; take the max
-    // so we don't double-count the same work order in the community summary badge.
-    row.totalActive = Math.max(activeFromDomains, districtActive);
-    row.totalOverdue = Math.max(overdueFromDomains, districtOverdue);
+    const domainCounts = domainList.map((d) => d.active_wos + d.active_srs);
+    const overlapsIdentically =
+      domainCounts.length >= 2 &&
+      domainCounts.every((c) => c === domainCounts[0]) &&
+      (districtActive === 0 || districtActive === domainCounts[0]);
+    row.totalActive = overlapsIdentically
+      ? domainCounts[0]
+      : Math.max(activeFromDomains, districtActive);
+    row.totalOverdue = overlapsIdentically
+      ? Math.max(districtOverdue, ...domainList.map((d) => d.overdue_wos))
+      : Math.max(overdueFromDomains, districtOverdue);
   }
 
   rows.sort(
@@ -277,6 +288,16 @@ function AreaChips({ areas, slug }: { areas: DashboardResponse["by_area"]; slug:
               group.domains.water_system ??
               group.domains.sewer_system ??
               group.domains.storm_system;
+            const domainEntries = UTILITY_KINDS.map((kind) => ({
+              kind,
+              area: group.domains[kind],
+            })).filter((e): e is { kind: (typeof UTILITY_KINDS)[number]; area: DashboardAreaRow } =>
+              Boolean(e.area),
+            );
+            const counts = domainEntries.map((e) => e.area.active_wos + e.area.active_srs);
+            const identicalDomainCounts =
+              counts.length >= 2 && counts.every((c) => c === counts[0]);
+
             return (
               <li
                 key={group.community}
@@ -302,34 +323,57 @@ function AreaChips({ areas, slug }: { areas: DashboardResponse["by_area"]; slug:
                   )}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {UTILITY_KINDS.map((kind) => {
-                    const area = group.domains[kind];
-                    if (!area) return null;
-                    const count = area.active_wos + area.active_srs;
-                    const isHot = area.overdue_wos > 0;
-                    return (
-                      <Link
-                        key={area.id}
-                        to={`/${encSlug}/map?area=${encodeURIComponent(area.code)}`}
-                        title={`${group.community} · ${DOMAIN_LABEL_SHORT[kind]} · ${area.active_wos} open WO · ${area.active_srs} SR · ${area.overdue_wos} overdue`}
-                        aria-label={`${group.community} ${DOMAIN_LABEL_SHORT[kind]}: ${count} active${isHot ? `, ${area.overdue_wos} overdue` : ""}`}
-                        className={`inline-flex min-w-[3.25rem] items-center justify-between gap-1.5 rounded border px-2 py-0.5 font-mono text-[11px] tabular-nums transition-colors ${
-                          isHot
-                            ? "border-rose-500/45 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
-                            : count > 0
-                              ? "border-slate-700/80 bg-slate-900/70 text-slate-200 hover:border-slate-500 hover:bg-slate-800/80"
-                              : "border-slate-800/70 bg-slate-950/40 text-slate-400 hover:border-slate-700 hover:text-slate-200"
-                        }`}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${DOMAIN_DOT[kind]}`}
-                        />
-                        <span>{count}</span>
-                      </Link>
-                    );
-                  })}
+                <div className="flex shrink-0 items-center gap-2">
+                  {identicalDomainCounts ? (
+                    <>
+                      <span className="font-mono text-xs font-medium tabular-nums text-slate-200">
+                        {group.totalActive}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {domainEntries.map(({ kind, area }) => (
+                          <Link
+                            key={area.id}
+                            to={`/${encSlug}/map?area=${encodeURIComponent(area.code)}`}
+                            title={`${group.community} · ${DOMAIN_LABEL_SHORT[kind]} · ${area.active_wos} open WO · ${area.active_srs} SR · ${area.overdue_wos} overdue`}
+                            aria-label={`${group.community} ${DOMAIN_LABEL_SHORT[kind]}: ${area.active_wos + area.active_srs} active${area.overdue_wos > 0 ? `, ${area.overdue_wos} overdue` : ""}`}
+                            className="inline-flex items-center gap-1 rounded border border-slate-800 bg-slate-900/60 px-1.5 py-0.5 font-mono text-[10px] uppercase text-slate-300 transition-colors hover:border-slate-600 hover:text-slate-100"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${DOMAIN_DOT[kind]}`}
+                            />
+                            <span>{DOMAIN_LABEL_SHORT[kind]?.slice(0, 1)}</span>
+                          </Link>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    domainEntries.map(({ kind, area }) => {
+                      const count = area.active_wos + area.active_srs;
+                      const isHot = area.overdue_wos > 0;
+                      return (
+                        <Link
+                          key={area.id}
+                          to={`/${encSlug}/map?area=${encodeURIComponent(area.code)}`}
+                          title={`${group.community} · ${DOMAIN_LABEL_SHORT[kind]} · ${area.active_wos} open WO · ${area.active_srs} SR · ${area.overdue_wos} overdue`}
+                          aria-label={`${group.community} ${DOMAIN_LABEL_SHORT[kind]}: ${count} active${isHot ? `, ${area.overdue_wos} overdue` : ""}`}
+                          className={`inline-flex min-w-[3.25rem] items-center justify-between gap-1.5 rounded border px-2 py-0.5 font-mono text-[11px] tabular-nums transition-colors ${
+                            isHot
+                              ? "border-rose-500/45 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
+                              : count > 0
+                                ? "border-slate-700/80 bg-slate-900/70 text-slate-200 hover:border-slate-500 hover:bg-slate-800/80"
+                                : "border-slate-800/70 bg-slate-950/40 text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${DOMAIN_DOT[kind]}`}
+                          />
+                          <span>{count}</span>
+                        </Link>
+                      );
+                    })
+                  )}
                 </div>
               </li>
             );

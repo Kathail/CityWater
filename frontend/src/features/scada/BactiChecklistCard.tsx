@@ -358,48 +358,36 @@ export function BactiChecklistCard({
           )}
 
           {summary && (
-            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <div className="rounded border border-slate-800 bg-slate-900/60 px-2.5 py-2">
-                <dt className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
-                  Awaiting 1st
-                </dt>
-                <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-slate-100">
-                  {summary.awaiting_1st_sample}
-                </dd>
-              </div>
-              <div className="rounded border border-slate-800 bg-slate-900/60 px-2.5 py-2">
-                <dt className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
-                  Awaiting 2nd
-                </dt>
-                <dd
-                  className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${
-                    summary.awaiting_2nd_clear_sample > 0 ? "text-amber-200" : "text-slate-100"
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] uppercase tracking-[0.12em] text-slate-400">
+              <span>
+                1st{" "}
+                <span className="tabular-nums text-slate-200">{summary.awaiting_1st_sample}</span>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                2nd{" "}
+                <span
+                  className={`tabular-nums ${
+                    summary.awaiting_2nd_clear_sample > 0 ? "text-amber-200" : "text-slate-200"
                   }`}
                 >
                   {summary.awaiting_2nd_clear_sample}
-                </dd>
-              </div>
-              <div className="rounded border border-slate-800 bg-slate-900/60 px-2.5 py-2">
-                <dt className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
-                  Resample
-                </dt>
-                <dd
-                  className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${
-                    summary.failed_resample_required > 0 ? "text-rose-200" : "text-slate-100"
-                  }`}
-                >
-                  {summary.failed_resample_required}
-                </dd>
-              </div>
-              <div className="rounded border border-slate-800 bg-slate-900/60 px-2.5 py-2">
-                <dt className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
-                  ORO Cleared
-                </dt>
-                <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-emerald-200">
-                  {summary.cleared}
-                </dd>
-              </div>
-            </dl>
+                </span>
+              </span>
+              {summary.failed_resample_required > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-rose-200">
+                    Resample{" "}
+                    <span className="tabular-nums">{summary.failed_resample_required}</span>
+                  </span>
+                </>
+              )}
+              <span aria-hidden="true">·</span>
+              <span>
+                Cleared <span className="tabular-nums text-emerald-200">{summary.cleared}</span>
+              </span>
+            </div>
           )}
 
           {bactiQuery.data && activeItems.length === 0 && (

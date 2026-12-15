@@ -128,6 +128,89 @@ describe("SystemPulseStrip service areas", () => {
     expect(screen.getByRole("link", { name: "Connaught" })).toBeInTheDocument();
   });
 
+  it("groups live Timmins 'Community Water/Sewer/Storm System' zones without repeating identical overlap counts", async () => {
+    const user = userEvent.setup();
+    const areas: DashboardAreaRow[] = [
+      {
+        id: 10,
+        code: "TIM-CEN",
+        name: "Timmins Central",
+        kind: "maintenance",
+        color: null,
+        active_wos: 89,
+        overdue_wos: 0,
+        active_srs: 0,
+      },
+      {
+        id: 11,
+        code: "TIM-CEN-WAT",
+        name: "Timmins Central Water System",
+        kind: "water_system",
+        color: null,
+        active_wos: 89,
+        overdue_wos: 0,
+        active_srs: 0,
+      },
+      {
+        id: 12,
+        code: "TIM-CEN-SAN",
+        name: "Timmins Central Sewer System",
+        kind: "sewer_system",
+        color: null,
+        active_wos: 89,
+        overdue_wos: 0,
+        active_srs: 0,
+      },
+      {
+        id: 13,
+        code: "TIM-CEN-STM",
+        name: "Timmins Central Storm System",
+        kind: "storm_system",
+        color: null,
+        active_wos: 89,
+        overdue_wos: 0,
+        active_srs: 0,
+      },
+      {
+        id: 14,
+        code: "CON",
+        name: "Connaught",
+        kind: "maintenance",
+        color: null,
+        active_wos: 0,
+        overdue_wos: 0,
+        active_srs: 0,
+      },
+      {
+        id: 15,
+        code: "CON-WAT",
+        name: "Connaught Water System",
+        kind: "water_system",
+        color: null,
+        active_wos: 0,
+        overdue_wos: 0,
+        active_srs: 0,
+      },
+    ];
+
+    render(
+      <MemoryRouter>
+        <SystemPulseStrip data={makeDashboard(areas)} slug="demo" tab="supervisor" />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("link", { name: "Timmins Central" })).toHaveAttribute(
+      "href",
+      "/demo/map?area=TIM-CEN",
+    );
+    // Count 89 appears once instead of 4x across overlapping domain polygons
+    expect(screen.getAllByText("89")).toHaveLength(1);
+    expect(screen.queryByRole("link", { name: "Connaught" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "All 2" }));
+    expect(screen.getByRole("link", { name: "Connaught" })).toBeInTheDocument();
+  });
+
   it("caps non-compound service areas to top 6 with an expand toggle", async () => {
     const user = userEvent.setup();
     const areas: DashboardAreaRow[] = Array.from({ length: 8 }, (_, idx) => ({
