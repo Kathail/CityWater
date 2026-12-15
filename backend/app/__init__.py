@@ -35,6 +35,7 @@ from app.api.map_overlays import map_overlays_bp
 from app.api.openapi import openapi_bp
 from app.api.operators import operators_bp
 from app.api.pacp_codes import pacp_codes_bp
+from app.api.planner import planner_bp
 from app.api.public_portal import public_portal_bp
 from app.api.reports import reports_bp
 from app.api.resolved import resolved_bp
@@ -182,6 +183,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     app.register_blueprint(inspections_bp)
     app.register_blueprint(invitations_bp)
     app.register_blueprint(pacp_codes_bp)
+    app.register_blueprint(planner_bp)
     app.register_blueprint(public_portal_bp)
     app.register_blueprint(comments_bp)
     app.register_blueprint(history_bp)

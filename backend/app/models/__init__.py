@@ -41,6 +41,17 @@ from app.models.mixins import (
     TimestampMixin,
 )
 from app.models.pacp_code import PacpCode
+from app.models.planner import (
+    BACKLOG_SEVERITIES,
+    BACKLOG_SOURCE_TYPES,
+    BACKLOG_STATUSES,
+    INSPECTION_PROGRAM_STATUSES,
+    INSPECTION_PROGRAM_TYPES,
+    PM_REGULATORY_FRAMEWORKS,
+    InspectionProgram,
+    PlannerBacklogItem,
+    PmRule,
+)
 from app.models.scada_bacti import (
     VALID_BACTI_CATEGORIES,
     VALID_BACTI_SAMPLE_RESULTS,
@@ -80,11 +91,17 @@ from app.models.work_order_asset import WO_ASSET_ROLES, WorkOrderAsset
 __all__ = [
     "ASSET_LINK_TYPES",
     "ASSET_VALID_STATUSES",
+    "BACKLOG_SEVERITIES",
+    "BACKLOG_SOURCE_TYPES",
+    "BACKLOG_STATUSES",
     "COMMENT_ENTITY_TYPES",
     "CONTRACTOR_TRADES",
+    "INSPECTION_PROGRAM_STATUSES",
+    "INSPECTION_PROGRAM_TYPES",
     "INSPECTION_VALID_KINDS",
     "LINK_ENTITY_TYPES",
     "LINK_KINDS",
+    "PM_REGULATORY_FRAMEWORKS",
     "SCHEDULE_KINDS",
     "SERVICE_AREA_VALID_KINDS",
     "VALID_ATTACHMENT_KINDS",
@@ -128,9 +145,12 @@ __all__ = [
     "GisStreet",
     "IncidentReport",
     "Inspection",
+    "InspectionProgram",
     "Invitation",
     "MaterialPreset",
     "PacpCode",
+    "PlannerBacklogItem",
+    "PmRule",
     "Role",
     "ScadaAlarm",
     "ScadaTelemetryPoint",
