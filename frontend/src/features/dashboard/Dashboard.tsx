@@ -1,4 +1,4 @@
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
@@ -170,6 +170,23 @@ function DashboardGrid({
   canOroClear: boolean;
   readOnly: boolean;
 }) {
+  const saveData =
+    typeof navigator !== "undefined" &&
+    Boolean(
+      (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData,
+    );
+  const [mapReady, setMapReady] = useState(false);
+
+  useEffect(() => {
+    if (mapReady || saveData) return;
+    if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(() => setMapReady(true), { timeout: 250 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(() => setMapReady(true), 250);
+    return () => window.clearTimeout(id);
+  }, [mapReady, saveData]);
+
   return (
     <div
       id={`dash-tabpanel-${tab}`}
@@ -182,17 +199,39 @@ function DashboardGrid({
           <CockpitGauges data={data} slug={slug} tab={tab} />
         </div>
         <div className="dash-area-center space-y-4">
-          <ErrorBoundary>
-            <Suspense
-              fallback={
-                <section aria-label="Map preview" className="console-panel">
-                  <LoadingState label="Loading map preview…" />
-                </section>
-              }
+          {mapReady ? (
+            <ErrorBoundary>
+              <Suspense
+                fallback={
+                  <section aria-label="Map preview" className="console-panel">
+                    <LoadingState label="Loading map preview…" />
+                  </section>
+                }
+              >
+                <MapPreview slug={slug} tab={tab} />
+              </Suspense>
+            </ErrorBoundary>
+          ) : saveData ? (
+            <section
+              aria-label="Map preview"
+              className="console-panel flex min-h-[240px] items-center justify-center p-6"
             >
-              <MapPreview slug={slug} tab={tab} />
-            </Suspense>
-          </ErrorBoundary>
+              <div className="space-y-2 text-center">
+                <p className="text-xs text-slate-400">Data Saver is enabled.</p>
+                <button
+                  type="button"
+                  onClick={() => setMapReady(true)}
+                  className="rounded border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-signal hover:border-signal/60 hover:bg-slate-800"
+                >
+                  Load live map
+                </button>
+              </div>
+            </section>
+          ) : (
+            <section aria-label="Map preview" className="console-panel">
+              <LoadingState label="Loading map preview…" />
+            </section>
+          )}
           <SystemPulseStrip data={data} slug={slug} tab={tab} />
         </div>
         <div className="dash-area-rail space-y-4">

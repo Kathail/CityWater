@@ -1082,21 +1082,21 @@ export function MapPage() {
       });
       map.addSource("timmins-streets", {
         type: "vector",
-        tiles: [`${window.location.origin}/api/v1/tiles/streets/{z}/{x}/{y}.pbf`],
+        tiles: [`${window.location.origin}/api/v1/tiles/streets/{z}/{x}/{y}.pbf?t=${encSlug}`],
         minzoom: 11,
         maxzoom: 16,
         promoteId: "id",
       });
       map.addSource("timmins-services", {
         type: "vector",
-        tiles: [`${window.location.origin}/api/v1/tiles/services/{z}/{x}/{y}.pbf`],
+        tiles: [`${window.location.origin}/api/v1/tiles/services/{z}/{x}/{y}.pbf?t=${encSlug}`],
         minzoom: 15,
         maxzoom: 17,
         promoteId: "id",
       });
       map.addSource("assets", {
         type: "vector",
-        tiles: [`${window.location.origin}/api/v1/tiles/assets/{z}/{x}/{y}.pbf`],
+        tiles: [`${window.location.origin}/api/v1/tiles/assets/{z}/{x}/{y}.pbf?t=${encSlug}`],
         minzoom: 0,
         maxzoom: 16,
         promoteId: "asset_uid",
@@ -1794,7 +1794,7 @@ export function MapPage() {
       map.off("load", maybeRun);
       map.off("styledata", maybeRun);
     };
-  }, [tileLayersQuery.data, basemap, mapReadyTick]);
+  }, [tileLayersQuery.data, basemap, mapReadyTick, encSlug]);
 
   // Sync layer visibility. `layersAddedTick` ensures this runs once
   // ensureLayers has actually added the layers - without that, this
@@ -2582,6 +2582,16 @@ export function MapPage() {
     [isolationTrace, bypassValveIds, isolationRadiusM, runIsolationForAsset],
   );
 
+  const refreshAssetTiles = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const source = map.getSource("assets");
+    // @ts-expect-error setTiles exists at runtime on vector sources
+    source?.setTiles?.([
+      `${window.location.origin}/api/v1/tiles/assets/{z}/{x}/{y}.pbf?t=${encSlug}&ts=${Date.now()}`,
+    ]);
+  }, [encSlug]);
+
   const handleOroBagHydrant = useCallback(
     async (hydrant: OroAssetSummary) => {
       setBaggingHydrantUid(hydrant.asset_uid);
@@ -2657,7 +2667,7 @@ export function MapPage() {
         setBaggingHydrantUid(null);
       }
     },
-    [isolationTrace?.target.asset_uid, queryClient],
+    [isolationTrace?.target.asset_uid, queryClient, refreshAssetTiles],
   );
 
   const handleOroBagAllHydrants = useCallback(
@@ -2706,7 +2716,7 @@ export function MapPage() {
         setBaggingHydrantUid(null);
       }
     },
-    [isolationTrace?.target.asset_uid, queryClient],
+    [isolationTrace?.target.asset_uid, queryClient, refreshAssetTiles],
   );
 
   const oroImpactActions = useMemo(
@@ -2763,23 +2773,13 @@ export function MapPage() {
     }
   }
 
-  function refreshAssetTiles() {
-    const map = mapRef.current;
-    if (!map) return;
-    const source = map.getSource("assets");
-    // @ts-expect-error setTiles exists at runtime on vector sources
-    source?.setTiles?.([
-      `${window.location.origin}/api/v1/tiles/assets/{z}/{x}/{y}.pbf?ts=${Date.now()}`,
-    ]);
-  }
-
   function refreshServicesTiles() {
     const map = mapRef.current;
     if (!map) return;
     const source = map.getSource("timmins-services");
     // @ts-expect-error setTiles exists at runtime on vector sources
     source?.setTiles?.([
-      `${window.location.origin}/api/v1/tiles/services/{z}/{x}/{y}.pbf?ts=${Date.now()}`,
+      `${window.location.origin}/api/v1/tiles/services/{z}/{x}/{y}.pbf?t=${encSlug}&ts=${Date.now()}`,
     ]);
   }
 
@@ -3448,7 +3448,9 @@ function MapHeader() {
       >
         ← Home
       </Link>
-      <span className="text-slate-700">/</span>
+      <span className="text-slate-700" aria-hidden="true">
+        /
+      </span>
       <span className="section-label-strong">Map</span>
     </div>
   );

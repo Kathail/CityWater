@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from flask import Blueprint, current_app, jsonify
+from flask_login import current_user, login_required
 
 from app.schemas.asset import (
     AssetClassRead,
@@ -25,6 +26,7 @@ from app.schemas.user import (
     UserRolesUpdate,
     UserUpdate,
 )
+from app.services.permissions import is_supervisor_or_admin
 
 openapi_bp = Blueprint("openapi", __name__, url_prefix="/api/v1")
 
@@ -70,6 +72,7 @@ _SCHEMAS = [
 
 
 @openapi_bp.get("/openapi.json")
+@login_required
 def openapi_spec():
     """Minimal OpenAPI 3.1 doc — components.schemas only.
 
@@ -78,6 +81,7 @@ def openapi_spec():
     references them in hand-written `features/*/api.ts` wrappers.
     """
     settings = current_app.config["SETTINGS"]
+    version = (settings.effective_git_sha or "dev") if is_supervisor_or_admin(current_user) else "1.0.0"
     schemas: dict = {}
     for model in _SCHEMAS:
         schema = model.model_json_schema(ref_template="#/components/schemas/{model}")
@@ -88,7 +92,7 @@ def openapi_spec():
             "openapi": "3.1.0",
             "info": {
                 "title": "CityWater API",
-                "version": settings.effective_git_sha or "dev",
+                "version": version,
             },
             "components": {"schemas": schemas},
             "paths": {},

@@ -55,6 +55,13 @@ export function login(input: LoginInput, signal?: AbortSignal): Promise<AuthEnve
   });
 }
 
+export function loginDemoSession(signal?: AbortSignal): Promise<AuthEnvelope> {
+  return apiJson<AuthEnvelope>("/api/v1/auth/demo-session", {
+    method: "POST",
+    signal,
+  });
+}
+
 export function logout(): Promise<void> {
   return apiJson<void>("/api/v1/auth/logout", { method: "POST" });
 }

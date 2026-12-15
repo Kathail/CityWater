@@ -7,22 +7,16 @@ import { translateApiError } from "../../lib/translateApiError";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { Logo } from "../../components/Logo";
-import { login } from "./api";
+import { loginDemoSession } from "./api";
 import { ME_QUERY_KEY } from "./useAuth";
 
 /**
  * Auto-login landing page for the public "Try the demo" CTA.
  *
- * Posts the sandbox demo credentials with an AbortController timeout so
+ * Requests a passwordless demo session with an AbortController timeout so
  * React StrictMode double-mounts and manual retries cancel cleanly without
  * stalling, then navigates into the demo tenant on success.
  */
-
-const DEMO_LOGIN = {
-  tenant_slug: "demo",
-  email: "admin@demo.citywater.io",
-  password: "DemoPassword123!",
-};
 
 type Step = "starting" | "posting" | "navigating" | "done";
 
@@ -69,7 +63,7 @@ export function DemoLoginPage() {
     (async () => {
       try {
         setPhase({ kind: "loading", step: "posting" });
-        const data = await login(DEMO_LOGIN, controller.signal);
+        const data = await loginDemoSession(controller.signal);
         if (controller.signal.aborted) return;
 
         setPhase({ kind: "loading", step: "navigating" });

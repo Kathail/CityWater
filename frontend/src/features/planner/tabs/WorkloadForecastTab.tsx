@@ -4,9 +4,7 @@ import { Panel } from "../../../components/Panel";
 import { EmptyState, ErrorState, LoadingState } from "../../../components/States";
 import { StatusPill } from "../../../components/StatusPill";
 import { formatDate } from "../../../lib/format";
-import {
-  getWorkloadForecast,
-} from "../../../lib/plannerApi";
+import { getWorkloadForecast } from "../../../lib/plannerApi";
 import { translateApiError } from "../../../lib/translateApiError";
 import { useDebouncedValue } from "../../../lib/useDebouncedValue";
 
@@ -361,4 +359,3 @@ export function ForecastTab() {
 // ============================================================================
 // Tab 6: Multi-Year Inspection Programs
 // ============================================================================
-

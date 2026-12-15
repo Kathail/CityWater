@@ -8,6 +8,15 @@ import type { IsolationTraceResponse } from "../assets/api";
 import type { TileLayerDescriptor } from "./api";
 import { MAP_ICON_IDS } from "./mapIcons";
 
+/**
+ * Append a tenant-scoped query parameter to MVT vector tile URL templates
+ * so browser cache entries cannot collide across tenants on shared devices.
+ */
+export function buildTenantTileUrl(path: string, tenantSlug: string): string {
+  const separator = path.includes("?") ? "&" : "?";
+  return `${path}${separator}t=${encodeURIComponent(tenantSlug)}`;
+}
+
 export type MapPresetId = "operations" | "water" | "sewer" | "storm" | "all";
 
 export interface MapPreset {

@@ -22,9 +22,7 @@ import {
 } from "../../../lib/plannerApi";
 import { showToast } from "../../../lib/toast";
 import { translateApiError } from "../../../lib/translateApiError";
-import {
-  programStatusTone,
-} from "../plannerShared";
+import { programStatusTone } from "../plannerShared";
 
 interface ProgramFormState {
   name: string;

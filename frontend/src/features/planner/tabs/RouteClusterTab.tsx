@@ -15,12 +15,15 @@ import {
 } from "../../../lib/plannerApi";
 import { showToast } from "../../../lib/toast";
 import { translateApiError } from "../../../lib/translateApiError";
-import {
-  CLUSTER_COLORS,
-  SafeWoLink,
-} from "../plannerShared";
+import { CLUSTER_COLORS, SafeWoLink } from "../plannerShared";
 
-export function RouteClustersTab({ canManage, tenantSlug }: { canManage: boolean; tenantSlug?: string }) {
+export function RouteClustersTab({
+  canManage,
+  tenantSlug,
+}: {
+  canManage: boolean;
+  tenantSlug?: string;
+}) {
   const queryClient = useQueryClient();
   const [classCode, setClassCode] = useState("WAT_HYD");
   const [statusFilter, setStatusFilter] = useState<ClusterAssetStatusFilter>("overdue");
@@ -620,4 +623,3 @@ function ClusterSpatialSvg({
 // ============================================================================
 // Tab 4: Closed-Loop Defect Backlog
 // ============================================================================
-

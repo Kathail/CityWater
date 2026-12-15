@@ -11,7 +11,7 @@ import {
 } from "react-router-dom";
 import { logout } from "../features/auth/api";
 import { useAuth } from "../features/auth/useAuth";
-import { type DashboardResponse, getDashboard } from "../features/dashboard/api";
+import { type DashboardNavCounts, getDashboardNavCounts } from "../features/dashboard/api";
 import {
   FieldModeProvider,
   GpsDistrictBanner,
@@ -129,15 +129,14 @@ function TenantShellContent() {
   const drawerRef = useRef<HTMLElement>(null);
   const closeDrawerBtnRef = useRef<HTMLButtonElement>(null);
 
-  // Live count badges for the nav. Reuses the dashboard's payload —
-  // already polled every 60s for the home page, so the cache hit is
-  // free everywhere else. `enabled: !!user` keeps this query from
+  // Live count badges for the nav, polled every 60s.
+  // `enabled: !!user && !!tenant` keeps this query from
   // firing before the auth state resolves (and before the early
   // return below), which would otherwise trip
   // react-hooks/rules-of-hooks.
-  const dash = useQuery<DashboardResponse, Error>({
-    queryKey: ["dashboard"],
-    queryFn: getDashboard,
+  const navCounts = useQuery<DashboardNavCounts, Error>({
+    queryKey: ["nav-counts", tenant?.slug, user?.id],
+    queryFn: getDashboardNavCounts,
     staleTime: 30_000,
     refetchInterval: 60_000,
     refetchIntervalInBackground: false,
@@ -272,8 +271,8 @@ function TenantShellContent() {
     setDemoDismissed(false);
   };
 
-  const woOpen = dash.data?.wo_kpis.open ?? null;
-  const srNew = dash.data?.sr_kpis.new ?? null;
+  const woOpen = navCounts.data?.wo_open ?? null;
+  const srNew = navCounts.data?.sr_new ?? null;
 
   // Operations-console nav: signal-cyan rail on active, monospace
   // section labels for grouping. Tighter padding than before so more
@@ -647,7 +646,9 @@ function TenantShellContent() {
         </nav>
       )}
 
-      {!fieldMode && !isMapWorkspace && <AppFooter user={user} tenant={tenant} fieldMode={fieldMode} />}
+      {!fieldMode && !isMapWorkspace && (
+        <AppFooter user={user} tenant={tenant} fieldMode={fieldMode} />
+      )}
 
       {conflictsOpen && <ConflictDrawer onClose={() => setConflictsOpen(false)} />}
       <CommandPalette

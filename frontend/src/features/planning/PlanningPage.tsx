@@ -35,7 +35,7 @@ function todayISO(): string {
 }
 
 export function PlanningPage() {
-  const { user } = useAuth();
+  const { user, tenant } = useAuth();
   const isAdmin = !!user?.roles.some((r) => r.code === "admin");
   const isSupervisor = !!user?.roles.some((r) => r.code === "supervisor");
   const canEdit = isAdmin || isSupervisor;
@@ -49,10 +49,16 @@ export function PlanningPage() {
   } | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
 
-  const areasQuery = useQuery({ queryKey: ["service-areas"], queryFn: listServiceAreas });
-  const usersQuery = useQuery({ queryKey: ["admin", "users"], queryFn: listUsers });
+  const areasQuery = useQuery({
+    queryKey: ["service-areas", tenant?.slug],
+    queryFn: listServiceAreas,
+  });
+  const usersQuery = useQuery({
+    queryKey: ["admin", "users", tenant?.slug],
+    queryFn: listUsers,
+  });
   const assignmentsQuery = useQuery({
-    queryKey: ["daily-assignments", date],
+    queryKey: ["daily-assignments", tenant?.slug, date],
     queryFn: () => listDailyAssignments(date),
   });
 
@@ -61,7 +67,7 @@ export function PlanningPage() {
     mutationFn: createDailyAssignment,
     onSuccess: () => {
       setErrorMessage(null);
-      queryClient.invalidateQueries({ queryKey: ["daily-assignments", date] });
+      queryClient.invalidateQueries({ queryKey: ["daily-assignments", tenant?.slug, date] });
     },
     onError: (e: Error) => setErrorMessage(translateApiError(e)),
   });
@@ -71,7 +77,7 @@ export function PlanningPage() {
       setErrorMessage(null);
       setRemoveError(null);
       setRemoveTarget(null);
-      queryClient.invalidateQueries({ queryKey: ["daily-assignments", date] });
+      queryClient.invalidateQueries({ queryKey: ["daily-assignments", tenant?.slug, date] });
     },
     onError: (e: Error) => {
       const msg = translateApiError(e);

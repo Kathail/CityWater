@@ -42,7 +42,11 @@ export interface DemoGuideStripProps {
  * nightly`), 1-click Quick Tour entry points into flagship Timmins
  * workflows, and a return link to `citywater.ca`.
  */
-export function DemoGuideStrip({ slug, dismissed: controlledDismissed, onDismiss }: DemoGuideStripProps) {
+export function DemoGuideStrip({
+  slug,
+  dismissed: controlledDismissed,
+  onDismiss,
+}: DemoGuideStripProps) {
   const navigate = useNavigate();
   const [internalDismissed, setInternalDismissed] = useState<boolean>(readDemoTourDismissed);
   const [busyAction, setBusyAction] = useState<"isolate" | "sewer" | "pdf" | null>(null);

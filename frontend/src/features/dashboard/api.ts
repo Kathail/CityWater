@@ -84,3 +84,12 @@ export interface DashboardResponse {
 export function getDashboard(): Promise<DashboardResponse> {
   return apiJson<DashboardResponse>("/api/v1/dashboard");
 }
+
+export interface DashboardNavCounts {
+  wo_open: number;
+  sr_new: number;
+}
+
+export function getDashboardNavCounts(): Promise<DashboardNavCounts> {
+  return apiJson<DashboardNavCounts>("/api/v1/dashboard/nav-counts");
+}

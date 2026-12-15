@@ -73,6 +73,13 @@ export default defineConfig({
           ) {
             return "vendor-react";
           }
+          if (
+            /[\\/]node_modules[\\/](react-router|react-router-dom|@tanstack[\\/]react-query)[\\/]/.test(
+              id,
+            )
+          ) {
+            return "vendor-app";
+          }
           if (/[\\/]node_modules[\\/]maplibre-gl[\\/]/.test(id)) {
             return "maplibre";
           }

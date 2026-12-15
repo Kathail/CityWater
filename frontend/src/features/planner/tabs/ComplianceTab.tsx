@@ -12,11 +12,7 @@ import {
 } from "../../../lib/plannerApi";
 import { translateApiError } from "../../../lib/translateApiError";
 import { useDebouncedValue } from "../../../lib/useDebouncedValue";
-import {
-  SafeAssetLink,
-  complianceStatusLabel,
-  complianceStatusTone,
-} from "../plannerShared";
+import { SafeAssetLink, complianceStatusLabel, complianceStatusTone } from "../plannerShared";
 
 // ============================================================================
 // Tab 1: Regulatory Compliance
@@ -323,4 +319,3 @@ export function ComplianceTab({ tenantSlug }: { tenantSlug?: string }) {
 // ============================================================================
 // Tab 2: Conditional JSONB PM Rules
 // ============================================================================
-

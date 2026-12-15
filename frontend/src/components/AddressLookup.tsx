@@ -186,7 +186,7 @@ export function AddressLookup({
                       <span
                         aria-hidden="true"
                         className={`shrink-0 font-mono text-xs transition-colors ${
-                          selected ? "text-signal" : "text-slate-500 group-hover:text-signal"
+                          selected ? "text-signal" : "text-slate-400 group-hover:text-signal"
                         }`}
                       >
                         →

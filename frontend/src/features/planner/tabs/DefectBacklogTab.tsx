@@ -31,7 +31,13 @@ import {
   severityTone,
 } from "../plannerShared";
 
-export function DefectBacklogTab({ canManage, tenantSlug }: { canManage: boolean; tenantSlug?: string }) {
+export function DefectBacklogTab({
+  canManage,
+  tenantSlug,
+}: {
+  canManage: boolean;
+  tenantSlug?: string;
+}) {
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<BacklogStatus | "all">("all");
   const [sourceFilter, setSourceFilter] = useState<BacklogSourceType | "all">("all");
@@ -610,4 +616,3 @@ export function DefectBacklogTab({ canManage, tenantSlug }: { canManage: boolean
 // ============================================================================
 // Tab 5: 90-Day Forecast & Deferred-PM Aging
 // ============================================================================
-

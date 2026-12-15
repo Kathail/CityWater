@@ -1,4 +1,4 @@
-.PHONY: help dev dev-stop test lint fmt typecheck mt-iso audit-deps db-upgrade db-revision seed seed-demo simulate-year clean
+.PHONY: help dev dev-stop test lint fmt typecheck mt-iso audit-deps db-upgrade db-revision seed seed-demo seed-timmins simulate-year clean
 
 help:
 	@echo "CityWater make targets:"
@@ -13,6 +13,7 @@ help:
 	@echo "  db-upgrade     Apply pending Alembic migrations."
 	@echo "  db-revision    Create a new migration. Usage: make db-revision NAME=add_assets"
 	@echo "  seed-demo      Seed the local demo tenant."
+	@echo "  seed-timmins   Wipe demo tenant, seed Timmins network, and simulate 12 months."
 	@echo "  simulate-year  Backfill a year of synthetic activity into the demo tenant."
 	@echo "  seed           Alias for seed-demo."
 	@echo "  clean          Remove caches and build artifacts."
@@ -58,6 +59,9 @@ db-revision:
 
 seed-demo:
 	cd backend && uv run flask --app app.wsgi seed-demo
+
+seed-timmins:
+	cd backend && uv run flask --app app.wsgi wipe-demo-data --tenant demo --yes && uv run flask --app app.wsgi seed-timmins-network --tenant demo --seed 42 && uv run flask --app app.wsgi simulate-timmins-year --tenant demo --seed 42 --months 12 --scale 1.0
 
 simulate-year:
 	cd backend && uv run flask --app app.wsgi simulate-year

@@ -7,9 +7,7 @@ import { useAuth } from "../auth/useAuth";
 const ComplianceTab = lazy(() =>
   import("./tabs/ComplianceTab").then((m) => ({ default: m.ComplianceTab })),
 );
-const PmRulesTab = lazy(() =>
-  import("./tabs/PmRulesTab").then((m) => ({ default: m.PmRulesTab })),
-);
+const PmRulesTab = lazy(() => import("./tabs/PmRulesTab").then((m) => ({ default: m.PmRulesTab })));
 const RouteClustersTab = lazy(() =>
   import("./tabs/RouteClusterTab").then((m) => ({ default: m.RouteClustersTab })),
 );
