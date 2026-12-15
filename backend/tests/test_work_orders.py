@@ -346,11 +346,14 @@ def test_create_crew(admin_client):
     assert resp.get_json()["name"] == "North side"
 
 
-def test_attachment_upload_minio_or_skip(admin_client):
+def test_attachment_upload_minio_or_skip(app, admin_client):
     """Smoke test against moto's mock S3."""
     pytest.importorskip("moto")
     from moto import mock_aws
 
+    from app.services.storage import _cached_client, ensure_bucket
+
+    orig_settings = app.config["SETTINGS"]
     with mock_aws():
         os.environ.update(
             {
@@ -361,20 +364,32 @@ def test_attachment_upload_minio_or_skip(admin_client):
             }
         )
         os.environ.pop("S3_ENDPOINT_URL", None)
-        from app.services.storage import ensure_bucket
-
-        ensure_bucket()
-
-        wo = _create_wo(admin_client)
-        resp = admin_client.post(
-            f"/api/v1/work-orders/{wo['wo_number']}/attachments",
-            data={
-                "kind": "doc",
-                "file": (io.BytesIO(b"hello world"), "note.txt"),
-            },
-            content_type="multipart/form-data",
+        app.config["SETTINGS"] = orig_settings.model_copy(
+            update={
+                "s3_endpoint": "",
+                "s3_region": "us-east-1",
+                "s3_access_key": "test",
+                "s3_secret_key": "test",
+                "s3_bucket": "citywater-test",
+            }
         )
-        assert resp.status_code == 201, resp.get_json()
-        body = resp.get_json()
-        assert body["original_filename"] == "note.txt"
-        assert body["size_bytes"] == 11
+        _cached_client.cache_clear()
+        try:
+            ensure_bucket()
+
+            wo = _create_wo(admin_client)
+            resp = admin_client.post(
+                f"/api/v1/work-orders/{wo['wo_number']}/attachments",
+                data={
+                    "kind": "doc",
+                    "file": (io.BytesIO(b"hello world"), "note.txt"),
+                },
+                content_type="multipart/form-data",
+            )
+            assert resp.status_code == 201, resp.get_json()
+            body = resp.get_json()
+            assert body["original_filename"] == "note.txt"
+            assert body["size_bytes"] == 11
+        finally:
+            app.config["SETTINGS"] = orig_settings
+            _cached_client.cache_clear()

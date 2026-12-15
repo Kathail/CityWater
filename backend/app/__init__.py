@@ -114,8 +114,12 @@ def create_app(settings: Settings | None = None) -> Flask:
 
     @login_manager.user_loader
     def load_user(user_id: str):
-        # justified: session user_loader resolves current_user before g.tenant_id is populated
-        return db.session.scalar(select(User).where(User.id == int(user_id)).execution_options(skip_tenant_filter=True))
+        return db.session.scalar(
+            select(User)
+            .where(User.id == int(user_id))
+            # justified: session user_loader resolves current_user before g.tenant_id is populated
+            .execution_options(skip_tenant_filter=True, populate_existing=True)
+        )
 
     @login_manager.unauthorized_handler
     def _unauthorized():
@@ -133,11 +137,14 @@ def create_app(settings: Settings | None = None) -> Flask:
 
     @app.before_request
     def _set_tenant_context():
+        # Clear any cached Flask-Login user or tenant left on a shared outer
+        # app_context (e.g. multiple test clients in one app context) so each
+        # request resolves current_user fresh from its own session cookie.
+        g.pop("_login_user", None)
+        g.tenant_id = None
         g.skip_tenant_filter = False
         if current_user and current_user.is_authenticated:
             g.tenant_id = current_user.tenant_id
-        else:
-            g.tenant_id = None
 
     @app.after_request
     def _set_csrf_cookie(resp):

@@ -3129,7 +3129,7 @@ def simulate_timmins_year(
                         "occurred_at": row["sampled_at"],
                         "entity_type": "WaterQualityReading",
                         "entity_id": str(wq_id),
-                        "action": "water_quality.low_residual_flagged",
+                        "action": "water_quality.low_residual",
                         "before": None,
                         "after": {
                             "reading_id": wq_id,

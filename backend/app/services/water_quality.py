@@ -257,7 +257,7 @@ def create_water_quality_reading(
     )
     if low_flag:
         emit_event(
-            action="water_quality.low_residual_flagged",
+            action="water_quality.low_residual",
             entity_type="WaterQualityReading",
             entity_id=str(reading.id),
             tenant_id=tenant_id,

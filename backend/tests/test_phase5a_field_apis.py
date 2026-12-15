@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from flask import g
 from sqlalchemy import select
@@ -134,7 +135,7 @@ def test_shift_profiles_self_and_supervisor_and_cross_tenant_guards(
         f"/api/v1/users/{tech_user.user_uid}/shift-profile",
         json={"home_crew_id": crew_b.id},
     )
-    assert bad_crew.status_code == 400
+    assert bad_crew.status_code == 422
 
     # Cross-tenant user_uid returns 404
     bad_user = supervisor_client.patch(
@@ -331,7 +332,7 @@ def test_gps_context_and_quick_complete_with_material_presets(app, tenant, tech_
         f"/api/v1/work-orders/{daily_wo.wo_number}/assets/HYD-001/quick-complete",
         json={"preset_codes": ["DOES-NOT-EXIST"]},
     )
-    assert bad_qc.status_code == 400
+    assert bad_qc.status_code == 422
 
 
 def test_auto_attach_sr_to_daily_wo_and_split_to_standalone(app, tenant, tech_user, supervisor_client, tech_client):
@@ -466,26 +467,27 @@ def test_shift_timesheet_json_csv_pdf_and_visibility(app, tenant, tech_user, adm
     db.session.add_all([wo_reg, wo_emerg])
     db.session.flush()
 
-    # Shift 1: Mon 2026-06-08 07:00-15:00 (8h regular on assigned TRK-412)
+    local_tz = ZoneInfo("America/Toronto")
+    # Shift 1: Mon 2026-06-08 07:00-15:00 local (8h regular on assigned TRK-412)
     db.session.add(
         WorkOrderTimeLog(
             tenant_id=tenant.id,
             work_order_id=wo_reg.id,
             user_id=tech_user.id,
-            started_at=datetime(2026, 6, 8, 7, 0, tzinfo=UTC),
-            ended_at=datetime(2026, 6, 8, 15, 0, tzinfo=UTC),
+            started_at=datetime(2026, 6, 8, 7, 0, tzinfo=local_tz),
+            ended_at=datetime(2026, 6, 8, 15, 0, tzinfo=local_tz),
             hours_decimal=Decimal("8.00"),
             notes="Regular shift",
         )
     )
-    # Shift 2: Tue 2026-06-09 22:00-23:00 (1h emergency sewer call-in on spare TRK-888 -> 2h top-up!)
+    # Shift 2: Tue 2026-06-09 22:00-23:00 local (1h emergency sewer call-in on spare TRK-888 -> 2h top-up!)
     db.session.add(
         WorkOrderTimeLog(
             tenant_id=tenant.id,
             work_order_id=wo_emerg.id,
             user_id=tech_user.id,
-            started_at=datetime(2026, 6, 9, 22, 0, tzinfo=UTC),
-            ended_at=datetime(2026, 6, 9, 23, 0, tzinfo=UTC),
+            started_at=datetime(2026, 6, 9, 22, 0, tzinfo=local_tz),
+            ended_at=datetime(2026, 6, 9, 23, 0, tzinfo=local_tz),
             hours_decimal=Decimal("1.00"),
             notes="Emergency call-in confined space",
         )
@@ -496,8 +498,8 @@ def test_shift_timesheet_json_csv_pdf_and_visibility(app, tenant, tech_user, adm
             tenant_id=tenant.id,
             work_order_id=wo_reg.id,
             user_id=other_tech.id,
-            started_at=datetime(2026, 6, 8, 8, 0, tzinfo=UTC),
-            ended_at=datetime(2026, 6, 8, 10, 0, tzinfo=UTC),
+            started_at=datetime(2026, 6, 8, 8, 0, tzinfo=local_tz),
+            ended_at=datetime(2026, 6, 8, 10, 0, tzinfo=local_tz),
             hours_decimal=Decimal("2.00"),
             notes="Assist",
         )

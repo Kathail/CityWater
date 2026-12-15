@@ -155,11 +155,13 @@ def login():
         raise AuthError("invalid credentials", code="bad_credentials")
 
     user = db.session.scalar(
-        select(User).where(
+        select(User)
+        .where(
             User.tenant_id == tenant.id,
             User.email == data.email.lower(),
             User.deleted_at.is_(None),
         )
+        .execution_options(populate_existing=True)
     )
 
     if not user:

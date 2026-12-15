@@ -523,7 +523,7 @@ def test_water_quality_readings_low_residual_flag_oro_review_rbac_and_tenant_iso
         ).all()
     }
     assert "water_quality.logged" in actions
-    assert "water_quality.low_residual_flagged" in actions
+    assert "water_quality.low_residual" in actions
 
     # Tech logs an acceptable reading (0.050 mg/L) via alias POST /api/v1/assets/<uid>/residuals
     r_ok = client.post(
