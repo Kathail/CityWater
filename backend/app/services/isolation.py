@@ -20,6 +20,7 @@ from typing import Any
 
 from geoalchemy2 import Geography
 from sqlalchemy import cast, func, select
+from sqlalchemy.orm import aliased
 
 from app.extensions import db
 from app.models import Asset, AssetLink
@@ -206,16 +207,22 @@ def run_isolation_trace(
         )
 
     # Spatial proximity fallback: find nearby active water valves/hydrants/mains within radius_m.
+    # Self-join onto Asset so both operands are native PostGIS geometry columns (avoids binding
+    # a Python WKBElement directly into CAST(... AS geography)) and prefilter via the GIST index.
     clamped_radius = max(10.0, min(500.0, float(radius_m)))
-    target_geog = cast(target_asset.geom, Geography)
+    radius_deg = clamped_radius / 15_000.0
+    target_alias = aliased(Asset)
+    target_geog = cast(target_alias.geom, Geography)
     asset_geog = cast(Asset.geom, Geography)
     dist_expr = func.ST_Distance(asset_geog, target_geog).label("distance_m")
     nearby_rows = db.session.execute(
         select(Asset, dist_expr)
+        .join(target_alias, target_alias.id == target_asset.id)
         .where(
             Asset.id != target_asset.id,
             Asset.status == "active",
             Asset.class_code.in_(("WAT_VLV", "WAT_HYD", "WAT_MAIN")),
+            func.ST_DWithin(Asset.geom, target_alias.geom, radius_deg),
             func.ST_DWithin(asset_geog, target_geog, clamped_radius),
         )
         .order_by(dist_expr.asc())

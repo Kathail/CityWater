@@ -227,7 +227,7 @@ def test_admin_audit_log_date_filters_and_validation(client, admin_user, tech_us
     assert bad.status_code == 422
 
     future = (datetime.now(UTC) + timedelta(days=2)).isoformat()
-    resp = client.get(f"/api/v1/admin/audit-log?since={future}")
+    resp = client.get("/api/v1/admin/audit-log", query_string={"since": future})
     assert resp.status_code == 200
     assert resp.get_json()["items"] == []
 
