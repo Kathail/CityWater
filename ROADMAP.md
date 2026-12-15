@@ -77,9 +77,9 @@ Multi-tenant municipal asset and work management platform for water distribution
 - [x] ORO Impact Review Card (single `Instrument Serif` hero numeral), Sewer Clearing map overlay (`SETUP MH` / `CHECK MH`), and 1-tap **`Log Residual`** & **`Bag Out of Service`** controls
 
 ### Phase 4B: Report Drawers, Contractor UI & Printable Truck Sheets (Frontend)
-- [ ] Auto-populated **Post-Incident Report Review** drawer on Watermain Break and Sewer Backup WO closeout (1-tap field chips + **`Finalize & Export PDF`**)
-- [ ] 1-click **`Generate Locate Request`**, `Internal Crew` / `Contractor` WO toggle, Admin Contractors list, and 1-click **`Spawn Restoration WO`** on break closeout
-- [ ] `@media print` door-hanger truck sheets and **Reports Hub** (`Watermain Breaks`, `Sewer Backups`, `Maintenance Rollup`) with click-to-replay-on-map
+- [x] Auto-populated **Post-Incident Report Review** drawer on Watermain Break and Sewer Backup WO closeout (1-tap field chips + **`Finalize & Export PDF`**)
+- [x] 1-click **`Generate Locate Request`**, `Internal Crew` / `Contractor` WO toggle, Admin Contractors list, and 1-click **`Spawn Restoration WO`** on break closeout
+- [x] `@media print` door-hanger truck sheets and **Reports Hub** (`Watermain Breaks`, `Sewer Backups`, `Maintenance Rollup`) with click-to-replay-on-map
 
 ### Phase 5A: Operator Shift Profiles, CBA Rules Engine, Auto-Attached SRs, GPS Context & Shift Timesheets (Backend)
 - [x] **Per-Tenant CBA Shift Rules Engine:** Configurable Collective Bargaining Agreement pay logic (regular shift windows, call-in minimums such as 3-hour minimum, after-hours/weekend/holiday OT, standby, sewer/confined-space premiums)
