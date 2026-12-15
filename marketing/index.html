@@ -35,16 +35,17 @@
       content="Work orders, ORO valve isolation, sewer jetting traces, and 1-click field reports for municipal water, sewer, and storm crews."
     />
     <meta name="twitter:image" content="https://citywater.ca/og-image.png" />
+    <meta name="twitter:image:alt" content="CityWater: public-works software for small water utilities" />
 
     <!-- Favicon + raster Apple touch icon (root-relative so nested routes never break) -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 
-    <!-- Fonts: Fraunces (display) + Public Sans (body) + JetBrains Mono (accent) -->
+    <!-- Fonts: Fraunces (display, trimmed to 500..600 + italic 500) + Public Sans (body) + JetBrains Mono (accent) -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT,WONK@0,9..144,400..700,0..100,0..1;1,9..144,400..700,0..100,0..1&family=Public+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,WONK@0,9..144,500..600,0..1;1,9..144,500,1&family=JetBrains+Mono:wght@400;500&family=Public+Sans:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
 
@@ -77,12 +78,12 @@
 
   <body class="min-h-screen">
     <!-- Skip-to-content for keyboard users; pushed off-screen until focused. -->
-    <a href="#main" class="skip-link">Skip to content</a>
+    <a href="#main" class="skip-link">Skip to main content</a>
 
-    <!-- Header: switches from compact menu to full horizontal nav at lg (1024px)
-         with nowrap links so 1024px-1280px viewports stay single-line with zero overlap. -->
-    <header class="border-b border-[var(--color-rule)]">
-      <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8 xl:px-10">
+    <!-- Sticky header: switches from compact menu to full horizontal nav at lg (1024px)
+         with nowrap links so 390px-1440px viewports stay single-line with zero overlap. -->
+    <header class="sticky top-0 z-40 border-b border-[var(--color-rule-strong)] bg-[#faf7f0]/90 backdrop-blur">
+      <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8 xl:px-10">
         <a href="/" class="flex shrink-0 items-center gap-2">
           <!-- Same droplet SVG as frontend/public/favicon.svg + in-app <Logo /> -->
           <svg
@@ -99,7 +100,7 @@
             />
           </svg>
           <span class="font-display text-2xl font-semibold tracking-tight">CityWater</span>
-          <span class="section-num">CA</span>
+          <span class="section-num whitespace-nowrap">CA</span>
         </a>
         <nav aria-label="Primary" class="flex min-w-0 items-center gap-3 lg:gap-5 xl:gap-7">
           <div class="hidden items-center gap-5 lg:flex xl:gap-7">
@@ -143,47 +144,47 @@
           <details class="mobile-menu relative shrink-0 lg:hidden">
             <summary
               aria-label="Navigation menu"
-              class="inline-flex min-h-[44px] cursor-pointer items-center rounded-sm border border-[var(--color-rule-strong)] px-3 py-2 font-mono text-xs uppercase tracking-wider text-[var(--color-ink)]"
+              class="inline-flex min-h-[44px] cursor-pointer items-center rounded-sm border border-[var(--color-border-control)] px-3 py-2 font-mono text-xs uppercase tracking-wider text-[var(--color-ink)]"
             >
               Menu
             </summary>
             <div
-              class="absolute right-0 top-full z-20 mt-2 w-56 border border-[var(--color-rule-strong)] bg-[var(--color-paper)] py-2"
+              class="absolute right-0 top-full z-50 mt-2 w-56 border border-[var(--color-border-control)] bg-[var(--color-paper)] py-2"
             >
               <a
                 href="#compare"
-                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="flex min-h-[44px] items-center px-4 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >Compare</a
               >
               <a
                 href="#features"
-                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="flex min-h-[44px] items-center px-4 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >Features</a
               >
               <a
                 href="#stories"
-                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="flex min-h-[44px] items-center px-4 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >Shift stories</a
               >
               <a
                 href="#setup"
-                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="flex min-h-[44px] items-center px-4 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >Setup</a
               >
               <a
                 href="#pricing"
-                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="flex min-h-[44px] items-center px-4 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >Pricing</a
               >
               <hr class="rule-dotted my-1" />
               <a
                 href="https://app.citywater.ca/try-demo"
-                class="block px-4 py-3 text-sm font-medium text-[var(--color-blueprint)] hover:bg-[var(--color-paper-2)]"
+                class="flex min-h-[44px] items-center px-4 text-sm font-medium text-[var(--color-blueprint)] hover:bg-[var(--color-paper-2)]"
                 >Try the demo &rarr;</a
               >
               <a
                 href="https://app.citywater.ca/login"
-                class="block px-4 py-3 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-2)]"
+                class="flex min-h-[44px] items-center px-4 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-2)]"
                 >Sign in</a
               >
             </div>
@@ -193,256 +194,64 @@
     </header>
 
     <main id="main">
-      <!-- § 01 / Hero -->
-      <section class="mx-auto max-w-6xl px-6 pb-20 pt-16 md:px-10 md:pb-28 md:pt-24">
-        <div class="grid grid-cols-12 gap-x-6">
-          <div class="col-span-12 md:col-span-2">
-            <span class="section-num reveal reveal-1" aria-hidden="true">§ 01 / Hero</span>
+      <!-- § 01 / Hero + Immediate Fig. 01 Product Schematic -->
+      <section aria-labelledby="hero-heading" class="mx-auto max-w-6xl px-6 pb-12 pt-8 md:px-10 md:pb-16 md:pt-12">
+        <div class="grid grid-cols-12 gap-x-6 gap-y-3">
+          <div class="col-span-12 md:col-span-3 lg:col-span-2">
+            <span class="section-num whitespace-nowrap reveal reveal-1" aria-hidden="true">§ 01 / Hero</span>
           </div>
-          <div class="col-span-12 md:col-span-10">
+          <div class="col-span-12 md:col-span-9 lg:col-span-10">
             <span class="annotation reveal reveal-1">Now in beta · Built for 5,000 to 50,000 population utilities</span>
 
             <h1
-              class="font-display reveal reveal-2 mt-6 text-5xl font-medium leading-[1.05] tracking-tight md:text-7xl"
+              id="hero-heading"
+              class="font-display reveal reveal-2 mt-4 text-4xl font-medium leading-[1.06] tracking-tight sm:text-5xl md:text-6xl"
             >
               Field-ready utility software <br class="hidden md:inline" />for
               <em class="italic font-display-wonk">water and sewer crews</em>.
             </h1>
 
             <p
-              class="reveal reveal-3 mt-8 max-w-2xl text-lg leading-relaxed text-[var(--color-ink-soft)] md:text-xl"
+              class="reveal reveal-3 mt-5 max-w-[65ch] text-base leading-relaxed text-[var(--color-ink-soft)] md:text-lg"
             >
               Work orders, valve isolation, sewer jetting traces, inspections, and shift reports built
               for municipal water, wastewater, and storm departments. One flat price, every feature
               included, and fast enough that operators actually open it in the truck.
             </p>
 
-            <div class="reveal reveal-4 mt-10 flex flex-wrap items-center gap-x-6 gap-y-3">
+            <div class="reveal reveal-4 mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
               <a href="https://app.citywater.ca/try-demo" class="btn-primary"
-                >Try the live Timmins demo <span class="arrow" aria-hidden="true">&rarr;</span></a
+                >Open the live Timmins demo <span class="arrow" aria-hidden="true">&rarr;</span></a
               >
-              <!-- email_off prevents Cloudflare Email Obfuscation from breaking mailto links under CSP script-src 'none' -->
-              <!--email_off--><a href="mailto:contact@citywater.ca" class="btn-secondary text-sm"
-                >or email contact@citywater.ca</a
-              ><!--/email_off-->
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <hr class="rule-dotted mx-auto max-w-6xl" />
-
-      <!-- § 02 / Problem -->
-      <section class="section-band">
-        <div class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
-          <div class="grid grid-cols-12 gap-x-6">
-            <div class="col-span-12 md:col-span-2">
-              <span class="section-num" aria-hidden="true">§ 02 / Problem</span>
-            </div>
-            <div class="col-span-12 md:col-span-10">
-              <h2
-                class="font-display max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
+              <a href="#compare" class="btn-secondary text-sm"
+                >See how it compares <span aria-hidden="true">&darr;</span></a
               >
-                Built for the gap between clipboards and a six-figure CMMS.
-              </h2>
-
-              <div class="mt-10 grid grid-cols-1 gap-x-12 gap-y-6 md:grid-cols-2">
-                <p class="text-lg leading-relaxed text-[var(--color-ink-soft)]">
-                  Most water and sewer departments serving 5,000 to 50,000 residents are stuck with
-                  two bad choices. Paper binders and shared spreadsheets fall out of sync within a
-                  month, leaving supervisors to re-type break forms, timecards, and locate logs at
-                  the end of a long shift.
-                </p>
-                <p class="text-lg leading-relaxed text-[var(--color-ink-soft)]">
-                  The other choice is a big-city enterprise suite. Those quotes start at six figures,
-                  charge extra for every module and user seat, take a year of consultant workshops,
-                  and still hand field operators ten dropdowns to close a single curb-stop job.
-                </p>
-              </div>
             </div>
           </div>
         </div>
-      </section>
 
-      <hr class="rule-dotted mx-auto max-w-6xl" />
-
-      <!-- § 02B / 3-Column Blueprint Comparison -->
-      <section id="compare" class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
-        <div class="grid grid-cols-12 gap-x-6">
-          <div class="col-span-12 md:col-span-2">
-            <span class="section-num" aria-hidden="true">§ 02B / Compare</span>
+        <!-- Fig. 01 directly below hero so visitors see the operations console immediately -->
+        <figure class="mt-8 md:mt-10">
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <span class="section-num whitespace-nowrap" aria-hidden="true">Fig. 01 / Timmins console</span>
+            <span class="font-mono text-xs text-[var(--color-ink-faint)]">Algonquin Blvd E · ORO Valve Isolation</span>
           </div>
-          <div class="col-span-12 md:col-span-10">
-            <h2
-              class="font-display max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
-            >
-              Not just more affordable. Faster and better built for actual crews.
-            </h2>
-            <p class="mt-5 max-w-2xl text-lg leading-relaxed text-[var(--color-ink-soft)]">
-              Big-city enterprise platforms were designed for desk administrators and IT committees.
-              CityWater is built around the utility shop, the truck cab, and the ORO desk.
-            </p>
-
-            <div class="compare-wrap mt-10 overflow-x-auto">
-              <table class="w-full min-w-[680px] border-collapse text-left text-sm">
-                <caption class="sr-only">
-                  Comparison between Paper and Spreadsheets, Big-City Enterprise CMMS, and CityWater
-                </caption>
-                <thead>
-                  <tr class="border-b border-[var(--color-rule-strong)]">
-                    <th
-                      scope="col"
-                      class="w-[19%] px-4 py-4 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink-faint)]"
-                    >
-                      Dimension
-                    </th>
-                    <th
-                      scope="col"
-                      class="w-[25%] border-l border-[var(--color-rule)] px-4 py-4 font-display text-lg font-medium text-[var(--color-ink)]"
-                    >
-                      Paper &amp; Spreadsheets
-                    </th>
-                    <th
-                      scope="col"
-                      class="w-[27%] border-l border-[var(--color-rule)] px-4 py-4 font-display text-lg font-medium text-[var(--color-ink)]"
-                    >
-                      Big-City Enterprise CMMS
-                    </th>
-                    <th
-                      scope="col"
-                      class="compare-cw-head w-[29%] border-l border-[var(--color-blueprint)] px-4 py-4 font-display text-lg font-medium"
-                    >
-                      CityWater
-                    </th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-[var(--color-rule)] align-top leading-relaxed">
-                  <tr>
-                    <th scope="row" class="px-4 py-4 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink)]">
-                      Field crew clicks
-                    </th>
-                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
-                      Written on clipboards in the rain, then re-typed into Excel back at the yard.
-                    </td>
-                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
-                      Nested menus, tiny inputs, and 10+ required fields built for office clerks.
-                      Crews stop opening it.
-                    </td>
-                    <td class="compare-cw-cell border-l border-[var(--color-rule-strong)] px-4 py-4 font-medium text-[var(--color-ink)]">
-                      1 to 2 taps (3 taps max). Remembers your truck, GPS district, and SOP steps so
-                      notes write themselves.
-                    </td>
-                  </tr>
-                  <tr>
-                    <th scope="row" class="px-4 py-4 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink)]">
-                      Water &amp; sewer tools
-                    </th>
-                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
-                      Paper tie-note binders, static PDF maps, and whiteboards for open breaks.
-                    </td>
-                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
-                      Generic work orders out of the box. Valve tracing, CCTV/PACP, and GIS tools
-                      require paid add-ons or custom builds.
-                    </td>
-                    <td class="compare-cw-cell border-l border-[var(--color-rule-strong)] px-4 py-4 font-medium text-[var(--color-ink)]">
-                      Preloaded with ORO valve isolation (skipping seized valves), sewer jetting
-                      manhole traces, PACP CCTV, NFPA 291 hydrant flow, and 811 locate gating.
-                    </td>
-                  </tr>
-                  <tr>
-                    <th scope="row" class="px-4 py-4 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink)]">
-                      Reports &amp; locates
-                    </th>
-                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
-                      Typed by hand into Word or PDF templates hours after the shift ends.
-                    </td>
-                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
-                      Exported as raw CSVs that a supervisor still has to reformat for provincial
-                      forms and door hangers.
-                    </td>
-                    <td class="compare-cw-cell border-l border-[var(--color-rule-strong)] px-4 py-4 font-medium text-[var(--color-ink)]">
-                      1-click Break, Sewer Backup, Locate Request, and Door-Hanger PDFs with
-                      before/after photos pulled straight from the work order.
-                    </td>
-                  </tr>
-                  <tr>
-                    <th scope="row" class="px-4 py-4 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink)]">
-                      Timesheets &amp; CBA pay
-                    </th>
-                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
-                      Paper timecards re-keyed by supervisors and payroll every Friday.
-                    </td>
-                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
-                      Separate ERP integration project. CBA call-in minimums and premiums stay
-                      manual.
-                    </td>
-                    <td class="compare-cw-cell border-l border-[var(--color-rule-strong)] px-4 py-4 font-medium text-[var(--color-ink)]">
-                      Operator hours, assigned truck hours, and CBA call-in, OT, and sewer premiums
-                      export cleanly from completed shift work.
-                    </td>
-                  </tr>
-                  <tr>
-                    <th scope="row" class="px-4 py-4 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink)]">
-                      Deployment time
-                    </th>
-                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
-                      Immediate to start, impossible to keep accurate past six weeks.
-                    </td>
-                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
-                      9 to 18 months of RFP scoping, consultants, and dedicated GIS staff.
-                    </td>
-                    <td class="compare-cw-cell border-l border-[var(--color-rule-strong)] px-4 py-4 font-medium text-[var(--color-ink)]">
-                      White-glove setup in days around your real SOPs, GIS files, service areas, and
-                      reporting templates.
-                    </td>
-                  </tr>
-                  <tr>
-                    <th scope="row" class="px-4 py-4 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink)]">
-                      Pricing &amp; seats
-                    </th>
-                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
-                      Cheap on paper; expensive in lost crew hours and missing audit history.
-                    </td>
-                    <td class="border-l border-[var(--color-rule)] px-4 py-4 text-[var(--color-ink-soft)]">
-                      Six-figure implementation, annual per-seat fees, and locked feature tiers that
-                      force crews to share logins.
-                    </td>
-                    <td class="compare-cw-cell border-l border-[var(--color-rule-strong)] px-4 py-4 font-medium text-[var(--color-ink)]">
-                      One flat, affordable price with every feature and every seat included. No
-                      tiers, no add-on modules, no per-seat fees.
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <hr class="rule-dotted mx-auto max-w-6xl" />
-
-      <!-- Fig. 01: Timmins Dark-Console SVG Schematic -->
-      <section class="section-band">
-        <div class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
-          <div class="grid grid-cols-12 gap-x-6">
-            <div class="col-span-12 md:col-span-2">
-              <span class="section-num" aria-hidden="true">Fig. 01</span>
-            </div>
-            <div class="col-span-12 md:col-span-10">
-              <div class="figure-frame aspect-video w-full">
-                <div class="h-full w-full overflow-hidden rounded-sm">
-                  <!-- Crisp inline dark-console schematic of a Timmins utility block
-                       (Algonquin Blvd E) matching CityWater's dark operations console
-                       palette (slate-950/900/800, signal cyan #67e8f9, rose #f43f5e,
-                       amber #f59e0b, emerald #34d399). Zero external assets or JS. -->
-                  <svg
-                    viewBox="0 0 1200 675"
-                    xmlns="http://www.w3.org/2000/svg"
-                    role="img"
-                    aria-label="CityWater dark operations console schematic for Timmins Algonquin Blvd E: isolated 200mm watermain segment, shut valves V-114, V-119, and V-121 routing around seized valve V-118, bagged hydrant HYD-042, service laterals to 18 buildings including a clinic at 240 Algonquin, and ORO isolation action drawer"
-                    class="h-full w-full"
-                    preserveAspectRatio="xMidYMid slice"
-                  >
+          <div class="figure-frame aspect-video w-full">
+            <div class="h-full w-full overflow-hidden rounded-sm">
+              <!-- Crisp inline dark-console schematic of a Timmins utility block
+                   (Algonquin Blvd E) matching CityWater's dark operations console
+                   palette (slate-950/900/800, signal cyan #67e8f9, rose #f43f5e,
+                   amber #f59e0b, emerald #34d399). Zero external assets or JS. -->
+              <svg
+                width="1200"
+                height="675"
+                viewBox="0 0 1200 675"
+                xmlns="http://www.w3.org/2000/svg"
+                role="img"
+                aria-label="CityWater dark operations console schematic for Timmins Algonquin Blvd E: isolated 200mm watermain segment, shut valves V-114, V-119, and V-121 routing around seized valve V-118, bagged hydrant HYD-042, service laterals to 18 buildings including a clinic at 240 Algonquin, and ORO isolation action drawer"
+                class="h-full w-full"
+                preserveAspectRatio="xMidYMid slice"
+              >
                     <defs>
                       <pattern id="utmGrid" width="40" height="40" patternUnits="userSpaceOnUse">
                         <path
@@ -920,117 +729,276 @@
                       Bag HYD-042
                     </text>
                   </svg>
-                </div>
-              </div>
-              <p class="mt-4 max-w-3xl text-sm italic text-[var(--color-ink-soft)]">
-                Fig. 01. Timmins operations console schematic along Algonquin Blvd E: ORO valve
-                isolation automatically bypasses seized valve V-118, maps affected curb-stop laterals
-                and critical facilities, and queues 1-tap dispatch, door hangers, and hydrant bagging.
-              </p>
             </div>
+          </div>
+          <figcaption class="mt-3 max-w-[65ch] text-sm italic text-[var(--color-ink-soft)]">
+            Fig. 01. Timmins operations console along Algonquin Blvd E: ORO valve isolation
+            automatically bypasses seized valve V-118, maps affected curb-stop laterals and
+            critical facilities, and queues 1-tap dispatch, door hangers, and hydrant bagging.
+          </figcaption>
+        </figure>
+      </section>
+
+      <hr class="rule-dotted mx-auto max-w-6xl" />
+
+      <!-- § 02 / Full-Width 4-Column Comparison -->
+      <section id="compare" aria-labelledby="compare-heading" class="section-band">
+        <div class="mx-auto max-w-6xl px-6 py-14 md:px-10 md:py-16">
+          <span class="section-num whitespace-nowrap" aria-hidden="true">§ 02 / Compare</span>
+          <h2
+            id="compare-heading"
+            class="font-display mt-3 max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-4xl"
+          >
+            Built for the gap between clipboards and a six-figure CMMS.
+          </h2>
+          <p class="mt-3 max-w-[65ch] text-base leading-relaxed text-[var(--color-ink-soft)] md:text-lg">
+            Paper binders fall out of sync within a month, while big-city enterprise suites cost
+            six figures and hand operators ten dropdowns per job. CityWater is built around the
+            utility shop, the truck cab, and the ORO desk.
+          </p>
+
+          <div class="compare-wrap mt-7 overflow-x-auto">
+            <table class="w-full min-w-[760px] border-collapse text-left text-sm">
+              <caption class="sr-only">
+                Comparison between Paper and Spreadsheets, Big-City Enterprise CMMS, and CityWater
+              </caption>
+              <thead>
+                <tr class="border-b border-[var(--color-rule-strong)]">
+                  <th
+                    scope="col"
+                    class="w-[18%] px-4 py-3.5 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink-faint)]"
+                  >
+                    Dimension
+                  </th>
+                  <th
+                    scope="col"
+                    class="w-[26%] border-l border-[var(--color-rule)] px-4 py-3.5 font-display text-lg font-medium text-[var(--color-ink)]"
+                  >
+                    Paper &amp; Spreadsheets
+                  </th>
+                  <th
+                    scope="col"
+                    class="w-[27%] border-l border-[var(--color-rule)] px-4 py-3.5 font-display text-lg font-medium text-[var(--color-ink)]"
+                  >
+                    Big-City Enterprise CMMS
+                  </th>
+                  <th
+                    scope="col"
+                    class="compare-cw-head w-[29%] border-l border-[var(--color-blueprint)] px-4 py-3.5 font-display text-lg font-medium"
+                  >
+                    CityWater
+                  </th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[var(--color-rule)] align-middle">
+                <tr>
+                  <th
+                    scope="row"
+                    class="whitespace-nowrap px-4 py-3 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink)]"
+                  >
+                    Field crew clicks
+                  </th>
+                  <td class="border-l border-[var(--color-rule)] px-4 py-3 text-[var(--color-ink-soft)]">
+                    Clipboards in the rain, re-typed into Excel later.
+                  </td>
+                  <td class="border-l border-[var(--color-rule)] px-4 py-3 text-[var(--color-ink-soft)]">
+                    Nested menus and 10+ required office fields.
+                  </td>
+                  <td class="compare-cw-cell border-l border-[var(--color-rule-strong)] px-4 py-3 font-medium text-[var(--color-ink)]">
+                    1 to 2 taps (3 max) with truck and SOP memory.
+                  </td>
+                </tr>
+                <tr>
+                  <th
+                    scope="row"
+                    class="whitespace-nowrap px-4 py-3 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink)]"
+                  >
+                    Water &amp; sewer
+                  </th>
+                  <td class="border-l border-[var(--color-rule)] px-4 py-3 text-[var(--color-ink-soft)]">
+                    Paper tie-note binders and static PDF maps.
+                  </td>
+                  <td class="border-l border-[var(--color-rule)] px-4 py-3 text-[var(--color-ink-soft)]">
+                    Generic work orders; tracing and PACP cost extra.
+                  </td>
+                  <td class="compare-cw-cell border-l border-[var(--color-rule-strong)] px-4 py-3 font-medium text-[var(--color-ink)]">
+                    Built-in ORO isolation, sewer traces, PACP, and 811.
+                  </td>
+                </tr>
+                <tr>
+                  <th
+                    scope="row"
+                    class="whitespace-nowrap px-4 py-3 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink)]"
+                  >
+                    Reports &amp; locates
+                  </th>
+                  <td class="border-l border-[var(--color-rule)] px-4 py-3 text-[var(--color-ink-soft)]">
+                    Typed by hand into Word after the shift ends.
+                  </td>
+                  <td class="border-l border-[var(--color-rule)] px-4 py-3 text-[var(--color-ink-soft)]">
+                    Raw CSV exports needing manual reformatting.
+                  </td>
+                  <td class="compare-cw-cell border-l border-[var(--color-rule-strong)] px-4 py-3 font-medium text-[var(--color-ink)]">
+                    1-click Break, Backup, Locate, and Door-Hanger PDFs.
+                  </td>
+                </tr>
+                <tr>
+                  <th
+                    scope="row"
+                    class="whitespace-nowrap px-4 py-3 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink)]"
+                  >
+                    Timesheets &amp; CBA
+                  </th>
+                  <td class="border-l border-[var(--color-rule)] px-4 py-3 text-[var(--color-ink-soft)]">
+                    Paper timecards re-keyed by payroll every Friday.
+                  </td>
+                  <td class="border-l border-[var(--color-rule)] px-4 py-3 text-[var(--color-ink-soft)]">
+                    Separate ERP project; CBA premiums stay manual.
+                  </td>
+                  <td class="compare-cw-cell border-l border-[var(--color-rule-strong)] px-4 py-3 font-medium text-[var(--color-ink)]">
+                    Auto-calculated crew, truck, OT, and CBA exports.
+                  </td>
+                </tr>
+                <tr>
+                  <th
+                    scope="row"
+                    class="whitespace-nowrap px-4 py-3 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink)]"
+                  >
+                    Deployment time
+                  </th>
+                  <td class="border-l border-[var(--color-rule)] px-4 py-3 text-[var(--color-ink-soft)]">
+                    Fast to start, out of sync inside six weeks.
+                  </td>
+                  <td class="border-l border-[var(--color-rule)] px-4 py-3 text-[var(--color-ink-soft)]">
+                    9 to 18 months of RFPs, consultants, and GIS staff.
+                  </td>
+                  <td class="compare-cw-cell border-l border-[var(--color-rule-strong)] px-4 py-3 font-medium text-[var(--color-ink)]">
+                    Configured in days around your SOPs and GIS files.
+                  </td>
+                </tr>
+                <tr>
+                  <th
+                    scope="row"
+                    class="whitespace-nowrap px-4 py-3 font-mono text-xs font-medium uppercase tracking-wider text-[var(--color-ink)]"
+                  >
+                    Pricing &amp; seats
+                  </th>
+                  <td class="border-l border-[var(--color-rule)] px-4 py-3 text-[var(--color-ink-soft)]">
+                    Low license cost, high wasted crew and audit hours.
+                  </td>
+                  <td class="border-l border-[var(--color-rule)] px-4 py-3 text-[var(--color-ink-soft)]">
+                    Six-figure setup, per-seat fees, and locked tiers.
+                  </td>
+                  <td class="compare-cw-cell border-l border-[var(--color-rule-strong)] px-4 py-3 font-medium text-[var(--color-ink)]">
+                    Free in early beta; flat annual fee, all seats in.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </section>
 
       <hr class="rule-dotted mx-auto max-w-6xl" />
 
-      <!-- § 03 / Zero-Friction Design Policy & What's in the Box -->
-      <section id="features" class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
-        <div class="grid grid-cols-12 gap-x-6">
-          <div class="col-span-12 md:col-span-2">
-            <span class="section-num" aria-hidden="true">§ 03 / Zero friction</span>
+      <!-- § 03 / Features & Zero-Friction Design Policy -->
+      <section id="features" aria-labelledby="features-heading" class="mx-auto max-w-6xl px-6 py-14 md:px-10 md:py-16">
+        <div class="grid grid-cols-12 gap-x-6 gap-y-3">
+          <div class="col-span-12 md:col-span-3 lg:col-span-2">
+            <span class="section-num whitespace-nowrap" aria-hidden="true">§ 03 / Features</span>
           </div>
-          <div class="col-span-12 md:col-span-10">
+          <div class="col-span-12 md:col-span-9 lg:col-span-10">
             <span class="annotation annotation-blueprint">Zero-friction design policy</span>
             <h2
-              class="font-display mt-5 max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
+              id="features-heading"
+              class="font-display mt-4 max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-4xl"
             >
               Software operators will actually want to open.
             </h2>
-            <p class="mt-5 max-w-2xl text-lg leading-relaxed text-[var(--color-ink-soft)]">
+            <p class="mt-3 max-w-[65ch] text-base leading-relaxed text-[var(--color-ink-soft)] md:text-lg">
               Utility software fails when field crews hate fighting with it. Every screen in CityWater
               is built to cut taps, remove typing, and respect cold weather and dirty gloves.
             </p>
 
             <!-- 4 Zero-Friction Crew Adoption Principles -->
-            <div class="mt-12 grid grid-cols-1 gap-6 md:grid-cols-2">
-              <article class="spec-card p-6 md:p-7">
+            <div class="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2">
+              <article class="spec-card p-5 md:p-6">
                 <span class="pillar-num" aria-hidden="true">01</span>
-                <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
+                <h3 class="font-display mt-2.5 text-xl font-medium leading-snug">
                   1 to 2 taps, 3 taps max.
                 </h3>
-                <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
+                <p class="mt-2 max-w-[65ch] text-sm leading-relaxed text-[var(--color-ink-soft)]">
                   Every routine job (isolating a main, bagging a hydrant, logging a chlorine residual,
                   or closing a stop) takes 1 to 2 taps and never more than 3. Fast actions undo cleanly
                   instead of burying operators in confirmation popups.
                 </p>
               </article>
 
-              <article class="spec-card p-6 md:p-7">
+              <article class="spec-card p-5 md:p-6">
                 <span class="pillar-num" aria-hidden="true">02</span>
-                <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
+                <h3 class="font-display mt-2.5 text-xl font-medium leading-snug">
                   Remembers your truck, CBA rules, and GPS zone.
                 </h3>
-                <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
+                <p class="mt-2 max-w-[65ch] text-sm leading-relaxed text-[var(--color-ink-soft)]">
                   CityWater remembers each operator's assigned vehicle (with a 1-tap spare-truck swap),
                   Collective Bargaining Agreement shift and call-in rules, and current service area as
                   you drive from district to district.
                 </p>
               </article>
 
-              <article class="spec-card p-6 md:p-7">
+              <article class="spec-card p-5 md:p-6">
                 <span class="pillar-num" aria-hidden="true">03</span>
-                <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
+                <h3 class="font-display mt-2.5 text-xl font-medium leading-snug">
                   Zero-typing field notes from SOP steps.
                 </h3>
-                <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
-                  Tap your completed SOP checkboxes, tap truck-stock material chips (curb boxes, repair
-                  clamps, manhole frames), and snap before/after photos. CityWater assembles clean,
-                  editable field notes automatically, with voice dictation when you want to add detail.
+                <p class="mt-2 max-w-[65ch] text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                  Tap completed SOP checkboxes, tap truck-stock material chips (curb boxes, repair
+                  clamps, manhole frames), and snap before/after photos. CityWater drafts clean,
+                  editable field notes automatically, with voice dictation when needed.
                 </p>
               </article>
 
-              <article class="spec-card p-6 md:p-7">
+              <article class="spec-card p-5 md:p-6">
                 <span class="pillar-num" aria-hidden="true">04</span>
-                <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
+                <h3 class="font-display mt-2.5 text-xl font-medium leading-snug">
                   Built for the screen in your hand.
                 </h3>
-                <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
+                <p class="mt-2 max-w-[65ch] text-sm leading-relaxed text-[var(--color-ink-soft)]">
                   Dense multi-pane Desktop layout for planners and supervisors, focused 2-pane Laptop
-                  view for investigators, and a gloved-hand iPad Field Mode with 48px to 56px thumb
-                  targets and full offline sync when cell service drops.
+                  view for investigators, and gloved-hand iPad Field Mode with 48px to 56px thumb
+                  targets and offline sync when cell service drops.
                 </p>
               </article>
             </div>
 
             <!-- Core Municipal Toolkit Strip -->
-            <div class="mt-12 border-t border-dotted border-[var(--color-rule-strong)] pt-10">
-              <p class="section-num">Included municipal toolkit</p>
-              <div class="mt-6 grid grid-cols-1 gap-x-10 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
+            <div class="mt-8 border-t border-dotted border-[var(--color-rule-strong)] pt-7">
+              <p class="section-num whitespace-nowrap">Included municipal toolkit</p>
+              <div class="mt-5 grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
-                  <h4 class="font-medium text-[var(--color-ink)]">Water distribution</h4>
-                  <p class="mt-1.5 text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                  <h3 class="text-sm font-medium text-[var(--color-ink)]">Water distribution</h3>
+                  <p class="mt-1 text-sm leading-relaxed text-[var(--color-ink-soft)]">
                     ORO valve isolation, seized-valve bypass, NFPA 291 hydrant flow, hydrant bagging,
                     and O. Reg. 170/03 residual logs.
                   </p>
                 </div>
                 <div>
-                  <h4 class="font-medium text-[var(--color-ink)]">Wastewater &amp; storm</h4>
-                  <p class="mt-1.5 text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                  <h3 class="text-sm font-medium text-[var(--color-ink)]">Wastewater &amp; storm</h3>
+                  <p class="mt-1 text-sm leading-relaxed text-[var(--color-ink-soft)]">
                     Gravity-flow jetting manhole traces, PACP CCTV defect analytics and XML export,
                     manhole, catch basin, and lift-station inspections.
                   </p>
                 </div>
                 <div>
-                  <h4 class="font-medium text-[var(--color-ink)]">Assets &amp; GIS maps</h4>
-                  <p class="mt-1.5 text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                  <h3 class="text-sm font-medium text-[var(--color-ink)]">Assets &amp; GIS maps</h3>
+                  <p class="mt-1 text-sm leading-relaxed text-[var(--color-ink-soft)]">
                     PostGIS vector tiles, Shapefile and GeoPackage import, per-house water and sewer
                     laterals, and editable digital tie notes.
                   </p>
                 </div>
                 <div>
-                  <h4 class="font-medium text-[var(--color-ink)]">Intake &amp; safety</h4>
-                  <p class="mt-1.5 text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                  <h3 class="text-sm font-medium text-[var(--color-ink)]">Intake &amp; safety</h3>
+                  <p class="mt-1 text-sm leading-relaxed text-[var(--color-ink-soft)]">
                     Public citizen reporting portal with GPS pin drop, Ontario One Call / 811 locate
                     clearance gating, and contractor work packets.
                   </p>
@@ -1043,135 +1011,127 @@
 
       <hr class="rule-dotted mx-auto max-w-6xl" />
 
-      <!-- § 03B / 3 Concrete Shift Stories -->
-      <section id="stories" class="section-band">
-        <div class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
-          <div class="grid grid-cols-12 gap-x-6">
-            <div class="col-span-12 md:col-span-2">
-              <span class="section-num" aria-hidden="true">§ 03B / Shifts</span>
-            </div>
-            <div class="col-span-12 md:col-span-10">
-              <h2
-                class="font-display max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
-              >
-                Three real shifts, end to end.
-              </h2>
-              <p class="mt-5 max-w-2xl text-lg leading-relaxed text-[var(--color-ink-soft)]">
-                Here is what a shift looks like when the map, the work order, the SOPs, and the
-                reporting templates all live in one place.
-              </p>
+      <!-- § 04 / 3-Column Shift Stories -->
+      <section id="stories" aria-labelledby="stories-heading" class="section-band">
+        <div class="mx-auto max-w-6xl px-6 py-14 md:px-10 md:py-16">
+          <span class="section-num whitespace-nowrap" aria-hidden="true">§ 04 / Shifts</span>
+          <h2
+            id="stories-heading"
+            class="font-display mt-3 max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-4xl"
+          >
+            Three real shifts, end to end.
+          </h2>
+          <p class="mt-3 max-w-[65ch] text-base leading-relaxed text-[var(--color-ink-soft)] md:text-lg">
+            What a shift looks like when the map, work order, SOPs, and reporting templates all live
+            in one place.
+          </p>
 
-              <div class="mt-12 space-y-6">
-                <!-- Story 01 -->
-                <article class="spec-card p-6 md:p-8">
-                  <div class="flex flex-wrap items-baseline justify-between gap-3 border-b border-dotted border-[var(--color-rule-strong)] pb-4">
-                    <div class="flex items-center gap-3">
-                      <span class="section-num">Shift 01</span>
-                      <span class="annotation">Watermain Break · ORO Isolation</span>
-                    </div>
-                    <span class="font-mono text-xs text-[var(--color-ink-faint)]">02:15 EST · ALGONQUIN BLVD E</span>
-                  </div>
-                  <h3 class="font-display mt-5 text-2xl font-medium leading-snug md:text-3xl">
-                    Break at 2:15 a.m., seized valve bypassed, break report and spring paving queued before dawn.
-                  </h3>
-                  <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
-                    The on-call operator taps the 200mm main on Algonquin Blvd. CityWater traces the
-                    valves to close, skips seized gate valve V-118, recalculates the expanded shutoff
-                    block, counts 18 affected buildings and 1 clinic, and prints the door-hanger
-                    checklist. One tap bags hydrant HYD-042 (logging Fire Dept notification time) and
-                    auto-fills an Ontario One Call / 811 emergency locate packet.
-                  </p>
-                  <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
-                    After the repair clamp goes on and free chlorine residual is logged, one click
-                    produces the Watermain Break Report PDF with embedded before/after photos. Another
-                    click spawns a Spring Restoration Work Order (asphalt, curb, sod) assigned to a
-                    local paving contractor with a printable work packet, with no extra contractor user
-                    seat required.
-                  </p>
-                </article>
-
-                <!-- Story 02 -->
-                <article class="spec-card p-6 md:p-8">
-                  <div class="flex flex-wrap items-baseline justify-between gap-3 border-b border-dotted border-[var(--color-rule-strong)] pb-4">
-                    <div class="flex items-center gap-3">
-                      <span class="section-num">Shift 02</span>
-                      <span class="annotation">Sewer Backup · Jetting Manhole Trace</span>
-                    </div>
-                    <span class="font-mono text-xs text-[var(--color-ink-faint)]">09:40 EST · SCHUMACHER</span>
-                  </div>
-                  <h3 class="font-display mt-5 text-2xl font-medium leading-snug md:text-3xl">
-                    Basement backup call to vac-truck setup manhole in two taps.
-                  </h3>
-                  <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
-                    Dispatch logs a resident backup call. The investigator pulls up the civic address on
-                    a laptop, checks the parallel water and sewer laterals with digital cleanout tie
-                    notes, and runs the gravity-flow trace. CityWater immediately highlights the
-                    Downstream Setup Manhole for the jetter/vac truck, the Upstream Check Manhole to
-                    verify flow, upstream surcharge-risk homes, and the latest PACP CCTV defect grades
-                    on that run.
-                  </p>
-                  <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
-                    Once the blockage clears, the crew checks off the SOP steps and closes out with a
-                    1-click Sewer Backup Report PDF that documents private lateral vs. municipal main
-                    responsibility, setup and check manholes, and optional 1-click CCTV follow-up.
-                  </p>
-                </article>
-
-                <!-- Story 03 -->
-                <article class="spec-card p-6 md:p-8">
-                  <div class="flex flex-wrap items-baseline justify-between gap-3 border-b border-dotted border-[var(--color-rule-strong)] pb-4">
-                    <div class="flex items-center gap-3">
-                      <span class="section-num">Shift 03</span>
-                      <span class="annotation">iPad Field Mode · CBA Shift Timesheet</span>
-                    </div>
-                    <span class="font-mono text-xs text-[var(--color-ink-faint)]">07:30 TO 16:00 EST · SOUTH PORCUPINE</span>
-                  </div>
-                  <h3 class="font-display mt-5 text-2xl font-medium leading-snug md:text-3xl">
-                    Full shift on an iPad in the cab, shift timesheet exported at 4:00 p.m. with zero re-typing.
-                  </h3>
-                  <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
-                    An operator opens the cab iPad in gloved-hand Field Mode. The shift bar already
-                    shows their assigned truck (TRK-412, or 1 tap to swap to a spare) and their CBA
-                    shift rules. Driving into South Porcupine triggers a 1-tap GPS district switch, and
-                    dispatched service requests automatically attach to their Daily System Work Order.
-                  </p>
-                  <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
-                    At each stop they tap truck-stock material chips, snap timestamped photos offline if
-                    signal drops, and let the checked SOP steps draft the work note. At 4:00 p.m., one
-                    tap exports the Shift Timesheet PDF/CSV with operator hours, truck hours, and
-                    calculated CBA call-in or sewer premiums ready for payroll review.
-                  </p>
-                </article>
+          <div class="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <!-- Story 01 -->
+            <article class="spec-card flex flex-col p-6">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-dotted border-[var(--color-rule-strong)] pb-3">
+                <span class="section-num whitespace-nowrap">Shift 01 · 02:15 EST</span>
+                <span class="font-mono text-xs text-[var(--color-ink-faint)]">Algonquin Blvd E</span>
               </div>
-            </div>
+              <h3 class="font-display mt-4 text-xl font-medium leading-snug">
+                Watermain break with seized valve bypassed before dawn.
+              </h3>
+              <ul class="list-spec mt-4 space-y-2.5 text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                <li>
+                  <strong class="font-medium text-[var(--color-ink)]">Call:</strong> 200mm main break
+                  reported on Algonquin Blvd E with gate valve V-118 seized.
+                </li>
+                <li>
+                  <strong class="font-medium text-[var(--color-ink)]">Action:</strong> ORO trace
+                  bypasses V-118, maps 18 buildings and 1 clinic, bags HYD-042, and fills an 811
+                  emergency locate packet.
+                </li>
+                <li>
+                  <strong class="font-medium text-[var(--color-ink)]">Output:</strong> 1-click Break
+                  Report PDF with photos plus a Spring Restoration WO packet for the paving contractor.
+                </li>
+              </ul>
+            </article>
+
+            <!-- Story 02 -->
+            <article class="spec-card flex flex-col p-6">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-dotted border-[var(--color-rule-strong)] pb-3">
+                <span class="section-num whitespace-nowrap">Shift 02 · 09:40 EST</span>
+                <span class="font-mono text-xs text-[var(--color-ink-faint)]">Schumacher</span>
+              </div>
+              <h3 class="font-display mt-4 text-xl font-medium leading-snug">
+                Basement backup to vac-truck setup manhole in two taps.
+              </h3>
+              <ul class="list-spec mt-4 space-y-2.5 text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                <li>
+                  <strong class="font-medium text-[var(--color-ink)]">Call:</strong> Dispatch logs a
+                  resident backup; investigator opens the civic address, laterals, and cleanout tie notes.
+                </li>
+                <li>
+                  <strong class="font-medium text-[var(--color-ink)]">Action:</strong> Gravity trace
+                  highlights the Downstream Setup Manhole, Upstream Check Manhole, surcharge risk,
+                  and PACP defect grades.
+                </li>
+                <li>
+                  <strong class="font-medium text-[var(--color-ink)]">Output:</strong> 1-click Sewer
+                  Backup Report PDF documenting private vs. municipal responsibility and CCTV follow-up.
+                </li>
+              </ul>
+            </article>
+
+            <!-- Story 03 -->
+            <article class="spec-card flex flex-col p-6">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-dotted border-[var(--color-rule-strong)] pb-3">
+                <span class="section-num whitespace-nowrap">Shift 03 · 07:30 to 16:00</span>
+                <span class="font-mono text-xs text-[var(--color-ink-faint)]">South Porcupine</span>
+              </div>
+              <h3 class="font-display mt-4 text-xl font-medium leading-snug">
+                Full shift on an iPad in the cab, timesheet ready at 4:00 p.m.
+              </h3>
+              <ul class="list-spec mt-4 space-y-2.5 text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                <li>
+                  <strong class="font-medium text-[var(--color-ink)]">Call:</strong> Operator opens
+                  gloved-hand Field Mode with TRK-412, CBA rules, and GPS district already attached.
+                </li>
+                <li>
+                  <strong class="font-medium text-[var(--color-ink)]">Action:</strong> Taps
+                  truck-stock material chips, snaps offline photos, and lets checked SOP steps draft
+                  the field notes.
+                </li>
+                <li>
+                  <strong class="font-medium text-[var(--color-ink)]">Output:</strong> 1-tap Shift
+                  Timesheet PDF/CSV with crew hours, truck hours, and CBA call-in or sewer premiums.
+                </li>
+              </ul>
+            </article>
           </div>
         </div>
       </section>
 
       <hr class="rule-dotted mx-auto max-w-6xl" />
 
-      <!-- § 04 / Setup: Safe, Practical Reporting & Cost Savings -->
-      <section id="setup" class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
-        <div class="grid grid-cols-12 gap-x-6">
-          <div class="col-span-12 md:col-span-2">
-            <span class="section-num" aria-hidden="true">§ 04 / Setup</span>
+      <!-- § 05 / Setup: White-Glove Configuration & Honest Boundaries -->
+      <section id="setup" aria-labelledby="setup-heading" class="mx-auto max-w-6xl px-6 py-14 md:px-10 md:py-16">
+        <div class="grid grid-cols-12 gap-x-6 gap-y-3">
+          <div class="col-span-12 md:col-span-3 lg:col-span-2">
+            <span class="section-num whitespace-nowrap" aria-hidden="true">§ 05 / Setup</span>
           </div>
-          <div class="col-span-12 md:col-span-10">
+          <div class="col-span-12 md:col-span-9 lg:col-span-10">
             <h2
-              class="font-display max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
+              id="setup-heading"
+              class="font-display max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-4xl"
             >
               Send us your SOPs, reporting templates, and CBA rules. We configure your utility around them.
             </h2>
 
-            <div class="mt-10 grid grid-cols-1 gap-x-12 gap-y-6 md:grid-cols-2">
-              <p class="text-lg leading-relaxed text-[var(--color-ink-soft)]">
+            <div class="mt-6 grid grid-cols-1 gap-x-10 gap-y-4 md:grid-cols-2">
+              <p class="max-w-[65ch] text-base leading-relaxed text-[var(--color-ink-soft)]">
                 This is practical white-glove setup, not an enterprise consulting contract. Send over
-                your work types, GIS layers, provincial reporting templates (such as MECP watermain
-                break forms and O. Reg. 170/03 residual logs), and Collective Bargaining Agreement
-                shift rules. We set up your tenant to match how your shop actually runs, then tune it
-                with you in plain conversation.
+                your work types, GIS layers, provincial reporting templates (MECP watermain break
+                forms, O. Reg. 170/03 residual logs), and Collective Bargaining Agreement shift rules.
+                We configure your tenant around how your shop actually runs.
               </p>
-              <p class="text-lg leading-relaxed text-[var(--color-ink-soft)]">
+              <p class="max-w-[65ch] text-base leading-relaxed text-[var(--color-ink-soft)]">
                 The payoff shows up in the first month: audit-ready records tied directly to assets
                 and photos, hours saved every week for supervisors and operators who no longer re-key
                 clipboards and timecards, and noticeably less end-of-shift burnout.
@@ -1179,9 +1139,9 @@
             </div>
 
             <!-- Practical, grounded compliance boundary (no legal guarantees) -->
-            <div class="mt-10 border-l-2 border-[var(--color-blueprint)] bg-[var(--color-paper-2)] px-6 py-5">
-              <p class="section-num">Practical reporting, honest boundaries</p>
-              <p class="mt-2.5 text-sm leading-relaxed text-[var(--color-ink-soft)]">
+            <div class="mt-7 border-l-2 border-[var(--color-blueprint)] bg-[var(--color-paper-2)] px-5 py-4">
+              <h3 class="section-num whitespace-nowrap">Practical reporting, honest boundaries</h3>
+              <p class="mt-2 max-w-[65ch] text-sm leading-relaxed text-[var(--color-ink-soft)]">
                 CityWater organizes your field logs, photos, residuals, and work history into clean,
                 audit-ready templates built around provincial reporting workflows. Software does not
                 replace professional judgment or guarantee legal compliance: your licensed operators,
@@ -1194,46 +1154,48 @@
 
       <hr class="rule-dotted mx-auto max-w-6xl" />
 
-      <!-- § 05 / Pricing & Audience -->
-      <section id="pricing" class="section-band">
-        <div class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
-          <div class="grid grid-cols-12 gap-x-6">
-            <div class="col-span-12 md:col-span-2">
-              <span class="section-num" aria-hidden="true">§ 05 / Pricing</span>
+      <!-- § 06 / Pricing & Audience -->
+      <section id="pricing" aria-labelledby="pricing-heading" class="section-band">
+        <div class="mx-auto max-w-6xl px-6 py-14 md:px-10 md:py-16">
+          <div class="grid grid-cols-12 gap-x-6 gap-y-3">
+            <div class="col-span-12 md:col-span-3 lg:col-span-2">
+              <span class="section-num whitespace-nowrap" aria-hidden="true">§ 06 / Pricing</span>
             </div>
-            <div class="col-span-12 md:col-span-10">
-              <span class="annotation annotation-blueprint">Simple municipal pricing</span>
+            <div class="col-span-12 md:col-span-9 lg:col-span-10">
+              <span class="annotation annotation-blueprint">Free during early beta · Flat annual municipal pricing</span>
               <h2
-                class="font-display mt-5 max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
+                id="pricing-heading"
+                class="font-display mt-4 max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-4xl"
               >
-                One flat, affordable price. Everything included.
+                Free during early beta. Flat annual municipal pricing after.
               </h2>
-              <p class="mt-5 max-w-2xl text-lg leading-relaxed text-[var(--color-ink-soft)]">
-                No tiers. No paid add-on modules. No per-seat fees. Every operator, investigator,
-                dispatcher, supervisor, and ORO gets full access from day one so nobody shares a
-                login or waits on a budget amendment to turn on CCTV, valve isolation, or reporting.
+              <p class="mt-3 max-w-[65ch] text-base leading-relaxed text-[var(--color-ink-soft)] md:text-lg">
+                CityWater is free during early beta with direct engineering onboarding. Commercial
+                licensing is one flat annual municipal fee sized to your utility: no tiers, no paid
+                add-on modules, and no per-seat fees so every operator, investigator, dispatcher,
+                supervisor, and ORO gets full access from day one.
               </p>
 
-              <div class="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
-                <div class="spec-card p-6">
-                  <p class="section-num">No tiers</p>
-                  <p class="mt-3 text-sm leading-relaxed text-[var(--color-ink-soft)]">
-                    Every utility gets the same complete platform: maps, isolation traces, sewer
-                    clearing, PACP, 811 locate gating, contractor packets, and shift timesheets.
+              <div class="mt-7 grid grid-cols-1 gap-5 md:grid-cols-3">
+                <div class="spec-card p-5">
+                  <h3 class="section-num whitespace-nowrap">No tiers</h3>
+                  <p class="mt-2.5 text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                    Every utility gets the complete platform: maps, isolation traces, sewer clearing,
+                    PACP, 811 locate gating, contractor packets, and shift timesheets.
                   </p>
                 </div>
-                <div class="spec-card p-6">
-                  <p class="section-num">No add-on modules</p>
-                  <p class="mt-3 text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                <div class="spec-card p-5">
+                  <h3 class="section-num whitespace-nowrap">No add-on modules</h3>
+                  <p class="mt-2.5 text-sm leading-relaxed text-[var(--color-ink-soft)]">
                     Citizen intake, GIS Shapefile/GeoPackage import, offline iPad mode, and 1-click
                     PDF reports are built into the core product, never upsold later.
                   </p>
                 </div>
-                <div class="spec-card p-6">
-                  <p class="section-num">No per-seat fees</p>
-                  <p class="mt-3 text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                <div class="spec-card p-5">
+                  <h3 class="section-num whitespace-nowrap">No per-seat fees</h3>
+                  <p class="mt-2.5 text-sm leading-relaxed text-[var(--color-ink-soft)]">
                     Put every truck operator, summer student, supervisor, and ORO on their own audited
-                    account without watching the invoice climb.
+                    account without watching the annual invoice climb.
                   </p>
                 </div>
               </div>
@@ -1241,20 +1203,20 @@
               <!-- Who it's for / Not for you -->
               <div
                 id="who"
-                class="mt-12 grid grid-cols-1 gap-x-12 gap-y-8 border-t border-dotted border-[var(--color-rule-strong)] pt-10 md:grid-cols-2"
+                class="mt-8 grid grid-cols-1 gap-x-10 gap-y-6 border-t border-dotted border-[var(--color-rule-strong)] pt-7 md:grid-cols-2"
               >
-                <div class="border-l-2 border-[var(--color-blueprint)] pl-6">
+                <div class="border-l-2 border-[var(--color-blueprint)] pl-5">
                   <span class="annotation annotation-blueprint">Built for you</span>
-                  <p class="mt-4 text-lg leading-relaxed text-[var(--color-ink)]">
+                  <p class="mt-3 max-w-[65ch] text-base leading-relaxed text-[var(--color-ink)]">
                     You run water, wastewater, or storm operations for a municipality of 5,000 to
                     50,000 people, and you want paper and Excel out of the shop without signing a
                     six-figure enterprise contract.
                   </p>
                 </div>
 
-                <div class="border-l-2 border-[var(--color-rule-strong)] pl-6">
+                <div class="border-l-2 border-[var(--color-rule-strong)] pl-5">
                   <span class="annotation annotation-muted">Not for you</span>
-                  <p class="mt-4 text-lg leading-relaxed text-[var(--color-ink-soft)]">
+                  <p class="mt-3 max-w-[65ch] text-base leading-relaxed text-[var(--color-ink-soft)]">
                     You already run a heavily customized enterprise CMMS backed by a dedicated GIS and
                     IT department. If that works for your city, keep it.
                   </p>
@@ -1267,57 +1229,41 @@
 
       <hr class="rule-dotted mx-auto max-w-6xl" />
 
-      <!-- § 06 / Honest beta note -->
-      <section class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
-        <div class="grid grid-cols-12 gap-x-6">
-          <div class="col-span-12 md:col-span-2">
-            <span class="section-num" aria-hidden="true">§ 06 / Beta</span>
+      <!-- § 07 / Consolidated Beta Note & Live Sandbox CTA -->
+      <section aria-labelledby="run-heading" class="mx-auto max-w-6xl px-6 py-14 md:px-10 md:py-16">
+        <div class="grid grid-cols-12 gap-x-6 gap-y-3">
+          <div class="col-span-12 md:col-span-3 lg:col-span-2">
+            <span class="section-num whitespace-nowrap" aria-hidden="true">§ 07 / Run it</span>
           </div>
-          <div class="col-span-12 md:col-span-10">
-            <h2
-              class="font-display max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
+          <div class="col-span-12 md:col-span-9 lg:col-span-10">
+            <div
+              class="border border-[var(--color-border-control)] bg-[var(--color-paper-2)] p-7 md:p-10"
             >
-              Built in Ontario, currently in early beta.
-            </h2>
-
-            <p class="mt-8 max-w-3xl text-lg leading-relaxed text-[var(--color-ink-soft)]">
-              A few straight facts up front: CityWater is free during beta, you will occasionally spot
-              rough edges, and when you send an email it lands directly with the engineer building the
-              platform (no ticket queue, no sales script). If you run a utility and want software
-              shaped around how your crews actually work, write directly and we will set up a walkthrough.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <!-- § 07 / Final Live Sandbox CTA -->
-      <section class="section-band">
-        <div class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
-          <div class="grid grid-cols-12 gap-x-6">
-            <div class="col-span-12 md:col-span-2">
-              <span class="section-num" aria-hidden="true">§ 07 / Run it</span>
-            </div>
-            <div class="col-span-12 md:col-span-10">
-              <div
-                class="border border-[var(--color-rule-strong)] bg-[var(--color-paper)] p-8 md:p-14"
+              <span class="annotation annotation-blueprint">Built in Ontario · Early beta · No signup required</span>
+              <h2
+                id="run-heading"
+                class="font-display mt-4 max-w-2xl text-3xl font-medium leading-tight tracking-tight md:text-4xl"
               >
-                <span class="annotation annotation-blueprint">No signup required · Resets nightly</span>
-                <h2 class="font-display mt-5 text-3xl font-medium tracking-tight md:text-4xl">
-                  Test it on a populated Timmins utility right now.
-                </h2>
-                <p class="mt-4 max-w-2xl leading-relaxed text-[var(--color-ink-soft)]">
-                  The live sandbox runs twelve months of Northern Ontario utility activity. Try
-                  isolating a watermain break on Algonquin Blvd, tracing a sewer jetting setup manhole,
-                  or exporting a Break Report PDF, with no account or sales call required.
-                </p>
-                <div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
-                  <a href="https://app.citywater.ca/try-demo" class="btn-primary"
-                    >Open the live Timmins demo <span class="arrow" aria-hidden="true">&rarr;</span></a
-                  >
-                  <!--email_off--><a href="mailto:contact@citywater.ca" class="btn-secondary"
-                    >or email directly: contact@citywater.ca</a
-                  ><!--/email_off-->
-                </div>
+                Test it on a populated Timmins utility right now.
+              </h2>
+              <p class="mt-3 max-w-[65ch] text-base leading-relaxed text-[var(--color-ink-soft)]">
+                The live sandbox runs twelve months of Northern Ontario utility activity and resets
+                nightly. Isolate a watermain break on Algonquin Blvd, trace a sewer jetting setup
+                manhole, or export a Break Report PDF with no account or sales call required.
+              </p>
+              <p class="mt-3 max-w-[65ch] text-sm leading-relaxed text-[var(--color-ink-soft)]">
+                A few straight facts up front: CityWater is built in Ontario, free during early beta,
+                and you may occasionally spot rough edges. Every email goes directly to the engineer
+                building the platform (no ticket queue, no sales script).
+              </p>
+              <div class="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+                <a href="https://app.citywater.ca/try-demo" class="btn-primary"
+                  >Open the live Timmins demo <span class="arrow" aria-hidden="true">&rarr;</span></a
+                >
+                <!-- email_off prevents Cloudflare Email Obfuscation from breaking mailto links under CSP script-src 'none' -->
+                <!--email_off--><a href="mailto:contact@citywater.ca" class="btn-secondary text-sm"
+                  >or email directly: contact@citywater.ca</a
+                ><!--/email_off-->
               </div>
             </div>
           </div>
@@ -1326,14 +1272,14 @@
     </main>
 
     <!-- Footer -->
-    <footer class="border-t border-[var(--color-rule)]">
+    <footer class="border-t border-[var(--color-rule-strong)]">
       <div class="mx-auto max-w-6xl px-6 py-8 text-sm text-[var(--color-ink-faint)] md:px-10">
         <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div class="flex items-center gap-4">
             <span class="font-display text-base font-semibold text-[var(--color-ink-soft)]"
               >CityWater</span
             >
-            <span class="section-num">beta</span>
+            <span class="section-num whitespace-nowrap">beta</span>
           </div>
           <nav aria-label="Footer" class="flex flex-wrap items-center gap-x-6 gap-y-2">
             <a href="/privacy" class="hover:text-[var(--color-ink)]">Privacy</a>

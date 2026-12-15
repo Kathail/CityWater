@@ -17,17 +17,17 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT,WONK@0,9..144,400..700,0..100,0..1;1,9..144,400..700,0..100,0..1&family=Public+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500..600&family=JetBrains+Mono:wght@400;500&family=Public+Sans:wght@400;500&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="./dist/output.css" />
   </head>
 
   <body class="flex min-h-screen flex-col">
-    <a href="#main" class="skip-link">Skip to content</a>
+    <a href="#main" class="skip-link">Skip to main content</a>
 
-    <header class="border-b border-[var(--color-rule)]">
-      <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8 xl:px-10">
+    <header class="sticky top-0 z-40 border-b border-[var(--color-rule-strong)] bg-[#faf7f0]/90 backdrop-blur">
+      <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8 xl:px-10">
         <a href="/" class="flex shrink-0 items-center gap-2">
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -43,7 +43,7 @@
             />
           </svg>
           <span class="font-display text-2xl font-semibold tracking-tight">CityWater</span>
-          <span class="section-num">CA</span>
+          <span class="section-num whitespace-nowrap">CA</span>
         </a>
         <nav aria-label="Primary" class="flex min-w-0 items-center gap-3 lg:gap-5 xl:gap-7">
           <div class="hidden items-center gap-5 lg:flex xl:gap-7">
@@ -87,47 +87,47 @@
           <details class="mobile-menu relative shrink-0 lg:hidden">
             <summary
               aria-label="Navigation menu"
-              class="inline-flex min-h-[44px] cursor-pointer items-center rounded-sm border border-[var(--color-rule-strong)] px-3 py-2 font-mono text-xs uppercase tracking-wider text-[var(--color-ink)]"
+              class="inline-flex min-h-[44px] cursor-pointer items-center rounded-sm border border-[var(--color-border-control)] px-3 py-2 font-mono text-xs uppercase tracking-wider text-[var(--color-ink)]"
             >
               Menu
             </summary>
             <div
-              class="absolute right-0 top-full z-20 mt-2 w-56 border border-[var(--color-rule-strong)] bg-[var(--color-paper)] py-2"
+              class="absolute right-0 top-full z-50 mt-2 w-56 border border-[var(--color-border-control)] bg-[var(--color-paper)] py-2"
             >
               <a
                 href="/#compare"
-                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="flex min-h-[44px] items-center px-4 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >Compare</a
               >
               <a
                 href="/#features"
-                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="flex min-h-[44px] items-center px-4 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >Features</a
               >
               <a
                 href="/#stories"
-                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="flex min-h-[44px] items-center px-4 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >Shift stories</a
               >
               <a
                 href="/#setup"
-                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="flex min-h-[44px] items-center px-4 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >Setup</a
               >
               <a
                 href="/#pricing"
-                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="flex min-h-[44px] items-center px-4 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >Pricing</a
               >
               <hr class="rule-dotted my-1" />
               <a
                 href="https://app.citywater.ca/try-demo"
-                class="block px-4 py-3 text-sm font-medium text-[var(--color-blueprint)] hover:bg-[var(--color-paper-2)]"
+                class="flex min-h-[44px] items-center px-4 text-sm font-medium text-[var(--color-blueprint)] hover:bg-[var(--color-paper-2)]"
                 >Try the demo &rarr;</a
               >
               <a
                 href="https://app.citywater.ca/login"
-                class="block px-4 py-3 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-2)]"
+                class="flex min-h-[44px] items-center px-4 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-2)]"
                 >Sign in</a
               >
             </div>
@@ -143,7 +143,7 @@
       >
         That page isn't on the map.
       </h1>
-      <p class="mt-6 max-w-xl text-lg leading-relaxed text-[var(--color-ink-soft)]">
+      <p class="mt-6 max-w-[65ch] text-lg leading-relaxed text-[var(--color-ink-soft)]">
         The address you followed doesn't match a page on citywater.ca. If you were looking for
         the operations application, sign in at
         <a
@@ -158,7 +158,7 @@
       </div>
     </main>
 
-    <footer class="border-t border-[var(--color-rule)]">
+    <footer class="border-t border-[var(--color-rule-strong)]">
       <div class="mx-auto max-w-6xl px-6 py-8 text-sm text-[var(--color-ink-faint)] md:px-10">
         <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div class="flex items-center gap-4">

@@ -20,21 +20,23 @@
   --color-paper: #f6f2ea;
   --color-paper-2: #efe9dc;
   --color-ink: #1a1815;
-  --color-ink-soft: #4a463f;
-  /* Tuned to #635e56 to clear WCAG AA (>= 4.5:1) on both
-     --color-paper (#f6f2ea) and the alternating --color-band (#ebe4d4).
-     Used for section markers, footer copy, and secondary lines. */
-  --color-ink-faint: #635e56;
-  --color-rule: #2a282514;
-  --color-rule-strong: #2a282533;
+  /* Darkened ink tones clear WCAG 2.1 AA (>= 4.5:1) with generous margin on
+     --color-paper (#f6f2ea), --color-paper-2 (#efe9dc), and --color-band (#ebe4d4). */
+  --color-ink-soft: #3d3933;
+  --color-ink-faint: #57524b;
+  --color-rule: #2a282524;
+  /* Tuned to #878177 (>= 3.0:1 non-text contrast on paper and band) and
+     #6b655c (>= 4.5:1) for interactive control outlines. */
+  --color-rule-strong: #878177;
+  --color-border-control: #6b655c;
 
   --color-blueprint: #1e3a5f;
   --color-blueprint-deep: #122541;
   --color-blueprint-tint: #1e3a5f0f;
-  --color-ochre: #b85c26;
+  --color-ochre: #a64f1c;
   /* Muted ochre used by .annotation-muted to neutralise the dot on
      secondary pills. */
-  --color-ochre-muted: #8a847a;
+  --color-ochre-muted: #6b655c;
 
   /* Faint blueprint-blue for the body's graph-paper grid. Low alpha (~3%)
      so the grid reads as paper texture rather than heavy lines. */
@@ -84,14 +86,13 @@
     background-attachment: scroll, scroll, scroll;
   }
 
-  /* Header + footer sit on the paper tone as tidy bookends. Header sits
-     above section bands so the mobile <details> menu never paints under them. */
-  body > header {
-    background-color: var(--color-paper);
-    position: relative;
-    z-index: 20;
+  /* Anchor targets clear the sticky header cleanly on jump links. */
+  section[id],
+  div[id] {
+    scroll-margin-top: 5rem;
   }
 
+  /* Footer sits on the paper tone as a tidy bookend. */
   body > footer {
     background-color: var(--color-paper);
     position: relative;
@@ -106,12 +107,8 @@
     border-radius: 2px;
   }
 
-  /* Keyboard focus indicators (WCAG 2.4.7) */
-  a:focus-visible,
-  button:focus-visible,
-  summary:focus-visible,
-  .btn-primary:focus-visible,
-  .btn-secondary:focus-visible {
+  /* Global keyboard focus indicators (WCAG 2.4.7) */
+  :focus-visible {
     outline: 2px solid var(--color-ochre);
     outline-offset: 2px;
   }
@@ -159,26 +156,27 @@
     z-index: 1;
   }
 
-  /* Display font tuning: Fraunces variable axes */
+  /* Display font tuning: Fraunces variable axes (trimmed to opsz, wght, WONK) */
   .font-display {
     font-family: var(--font-display);
     font-optical-sizing: auto;
-    font-variation-settings: "SOFT" 30, "WONK" 0;
+    font-variation-settings: "WONK" 0;
     letter-spacing: -0.02em;
   }
 
   /* Wonkier italic used on the hero display accent. */
   .font-display-wonk {
-    font-variation-settings: "SOFT" 100, "WONK" 1;
+    font-variation-settings: "WONK" 1;
   }
 
-  /* Mono section numbers */
+  /* Mono section numbers: never wrap onto 2 lines in left rails */
   .section-num {
     font-family: var(--font-mono);
     font-size: 0.75rem;
     letter-spacing: 0.1em;
     color: var(--color-ink-faint);
     text-transform: uppercase;
+    white-space: nowrap;
   }
 
   /* Dotted divider for technical-drawing separation */
@@ -221,26 +219,26 @@
     background: var(--color-ochre-muted);
   }
 
-  /* Primary CTA button: blueprint blue with restrained letterpress feel */
+  /* Primary CTA button: blueprint blue with crisp border contrast (no drop shadows) */
   .btn-primary {
     display: inline-flex;
     align-items: center;
     gap: 0.6rem;
     background: var(--color-blueprint);
     color: var(--color-paper);
+    border: 1px solid var(--color-blueprint-deep);
     font-family: var(--font-sans);
     font-weight: 500;
     letter-spacing: 0.01em;
     padding: 0.85rem 1.4rem;
     border-radius: 2px;
     white-space: nowrap;
-    transition: transform 120ms ease, background 120ms ease, box-shadow 120ms ease;
-    box-shadow: 0 1px 0 var(--color-blueprint-deep), 0 8px 24px -12px var(--color-blueprint-deep);
+    transition: transform 120ms ease, background 120ms ease, border-color 120ms ease;
   }
   .btn-primary:hover {
     background: var(--color-blueprint-deep);
+    border-color: var(--color-ink);
     transform: translateY(-1px);
-    box-shadow: 0 1px 0 var(--color-blueprint-deep), 0 12px 28px -12px var(--color-blueprint-deep);
   }
   .btn-primary:active {
     transform: translateY(0);
@@ -280,9 +278,10 @@
   .pillar-num {
     font-family: var(--font-display);
     font-size: 2.2rem;
+    font-weight: 500;
     line-height: 1;
     color: var(--color-blueprint);
-    font-variation-settings: "SOFT" 0, "WONK" 1;
+    font-variation-settings: "WONK" 1;
     font-feature-settings: "ss01";
   }
 
@@ -370,7 +369,14 @@
 }
 
 @media (pointer: coarse) {
-  .btn-primary-sm {
+  .btn-primary,
+  .btn-primary-sm,
+  .btn-secondary {
+    min-height: 44px;
+  }
+  footer nav a {
+    display: inline-flex;
+    align-items: center;
     min-height: 44px;
   }
 }
@@ -392,5 +398,21 @@
   .btn-primary:hover,
   .btn-primary:hover .arrow {
     transform: none;
+  }
+}
+
+@media print {
+  body {
+    background: #ffffff;
+    background-image: none;
+    color: #000000;
+  }
+  body > header,
+  .skip-link,
+  .mobile-menu {
+    display: none;
+  }
+  .section-band {
+    background-color: transparent;
   }
 }

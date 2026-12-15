@@ -17,7 +17,7 @@ server {
     gzip_proxied any;
     gzip_comp_level 5;
     gzip_min_length 256;
-    gzip_types text/plain text/css application/javascript application/json image/svg+xml;
+    gzip_types text/plain text/css application/javascript application/json image/svg+xml application/xml;
 
     # Branded 404 page instead of stock nginx error HTML.
     error_page 404 /404.html;

@@ -35,6 +35,7 @@
       content="The terms that govern your use of CityWater."
     />
     <meta name="twitter:image" content="https://citywater.ca/og-image.png" />
+    <meta name="twitter:image:alt" content="CityWater: public-works software for small water utilities" />
 
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
@@ -42,17 +43,17 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT,WONK@0,9..144,400..700,0..100,0..1;1,9..144,400..700,0..100,0..1&family=Public+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500..600&family=JetBrains+Mono:wght@400;500&family=Public+Sans:wght@400;500&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="./dist/output.css" />
   </head>
 
   <body class="min-h-screen">
-    <a href="#main" class="skip-link">Skip to content</a>
+    <a href="#main" class="skip-link">Skip to main content</a>
 
-    <header class="border-b border-[var(--color-rule)]">
-      <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8 xl:px-10">
+    <header class="sticky top-0 z-40 border-b border-[var(--color-rule-strong)] bg-[#faf7f0]/90 backdrop-blur">
+      <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8 xl:px-10">
         <a href="/" class="flex shrink-0 items-center gap-2">
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -68,7 +69,7 @@
             />
           </svg>
           <span class="font-display text-2xl font-semibold tracking-tight">CityWater</span>
-          <span class="section-num">CA</span>
+          <span class="section-num whitespace-nowrap">CA</span>
         </a>
         <nav aria-label="Primary" class="flex min-w-0 items-center gap-3 lg:gap-5 xl:gap-7">
           <div class="hidden items-center gap-5 lg:flex xl:gap-7">
@@ -112,47 +113,47 @@
           <details class="mobile-menu relative shrink-0 lg:hidden">
             <summary
               aria-label="Navigation menu"
-              class="inline-flex min-h-[44px] cursor-pointer items-center rounded-sm border border-[var(--color-rule-strong)] px-3 py-2 font-mono text-xs uppercase tracking-wider text-[var(--color-ink)]"
+              class="inline-flex min-h-[44px] cursor-pointer items-center rounded-sm border border-[var(--color-border-control)] px-3 py-2 font-mono text-xs uppercase tracking-wider text-[var(--color-ink)]"
             >
               Menu
             </summary>
             <div
-              class="absolute right-0 top-full z-20 mt-2 w-56 border border-[var(--color-rule-strong)] bg-[var(--color-paper)] py-2"
+              class="absolute right-0 top-full z-50 mt-2 w-56 border border-[var(--color-border-control)] bg-[var(--color-paper)] py-2"
             >
               <a
                 href="/#compare"
-                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="flex min-h-[44px] items-center px-4 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >Compare</a
               >
               <a
                 href="/#features"
-                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="flex min-h-[44px] items-center px-4 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >Features</a
               >
               <a
                 href="/#stories"
-                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="flex min-h-[44px] items-center px-4 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >Shift stories</a
               >
               <a
                 href="/#setup"
-                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="flex min-h-[44px] items-center px-4 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >Setup</a
               >
               <a
                 href="/#pricing"
-                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="flex min-h-[44px] items-center px-4 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >Pricing</a
               >
               <hr class="rule-dotted my-1" />
               <a
                 href="https://app.citywater.ca/try-demo"
-                class="block px-4 py-3 text-sm font-medium text-[var(--color-blueprint)] hover:bg-[var(--color-paper-2)]"
+                class="flex min-h-[44px] items-center px-4 text-sm font-medium text-[var(--color-blueprint)] hover:bg-[var(--color-paper-2)]"
                 >Try the demo &rarr;</a
               >
               <a
                 href="https://app.citywater.ca/login"
-                class="block px-4 py-3 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-2)]"
+                class="flex min-h-[44px] items-center px-4 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-2)]"
                 >Sign in</a
               >
             </div>
@@ -206,9 +207,9 @@
         website. By creating an account or using the service, you agree to them.
       </p>
 
-      <section class="mt-12">
+      <section aria-labelledby="terms-s01" class="mt-12">
         <p class="section-num">§ 01 / The service</p>
-        <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
+        <h2 id="terms-s01" class="font-display mt-2 text-2xl font-medium leading-snug">
           What CityWater is.
         </h2>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
@@ -220,9 +221,9 @@
 
       <hr class="rule-dotted mt-12" />
 
-      <section class="mt-12">
+      <section aria-labelledby="terms-s02" class="mt-12">
         <p class="section-num">§ 02 / Beta</p>
-        <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
+        <h2 id="terms-s02" class="font-display mt-2 text-2xl font-medium leading-snug">
           The service is currently in beta.
         </h2>
         <ul class="list-spec mt-4 space-y-2 leading-relaxed text-[var(--color-ink-soft)]">
@@ -240,9 +241,9 @@
 
       <hr class="rule-dotted mt-12" />
 
-      <section class="mt-12">
+      <section aria-labelledby="terms-s03" class="mt-12">
         <p class="section-num">§ 03 / Your account</p>
-        <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
+        <h2 id="terms-s03" class="font-display mt-2 text-2xl font-medium leading-snug">
           Yours to keep secure.
         </h2>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
@@ -255,9 +256,9 @@
 
       <hr class="rule-dotted mt-12" />
 
-      <section class="mt-12">
+      <section aria-labelledby="terms-s04" class="mt-12">
         <p class="section-num">§ 04 / Acceptable use</p>
-        <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
+        <h2 id="terms-s04" class="font-display mt-2 text-2xl font-medium leading-snug">
           What you can't do.
         </h2>
         <ul class="list-spec mt-4 space-y-2 leading-relaxed text-[var(--color-ink-soft)]">
@@ -282,9 +283,9 @@
 
       <hr class="rule-dotted mt-12" />
 
-      <section class="mt-12">
+      <section aria-labelledby="terms-s05" class="mt-12">
         <p class="section-num">§ 05 / Your data</p>
-        <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
+        <h2 id="terms-s05" class="font-display mt-2 text-2xl font-medium leading-snug">
           Your tenant owns its data.
         </h2>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
@@ -307,9 +308,9 @@
 
       <hr class="rule-dotted mt-12" />
 
-      <section class="mt-12">
+      <section aria-labelledby="terms-s06" class="mt-12">
         <p class="section-num">§ 06 / Availability</p>
-        <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
+        <h2 id="terms-s06" class="font-display mt-2 text-2xl font-medium leading-snug">
           No SLA during beta.
         </h2>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
@@ -321,9 +322,9 @@
 
       <hr class="rule-dotted mt-12" />
 
-      <section class="mt-12">
+      <section aria-labelledby="terms-s07" class="mt-12">
         <p class="section-num">§ 07 / Fees</p>
-        <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
+        <h2 id="terms-s07" class="font-display mt-2 text-2xl font-medium leading-snug">
           Free during beta.
         </h2>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
@@ -335,9 +336,9 @@
 
       <hr class="rule-dotted mt-12" />
 
-      <section class="mt-12">
+      <section aria-labelledby="terms-s08" class="mt-12">
         <p class="section-num">§ 08 / Termination</p>
-        <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
+        <h2 id="terms-s08" class="font-display mt-2 text-2xl font-medium leading-snug">
           Either side, with notice.
         </h2>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
@@ -359,9 +360,9 @@
 
       <hr class="rule-dotted mt-12" />
 
-      <section class="mt-12">
+      <section aria-labelledby="terms-s09" class="mt-12">
         <p class="section-num">§ 09 / Disclaimer</p>
-        <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
+        <h2 id="terms-s09" class="font-display mt-2 text-2xl font-medium leading-snug">
           As is. Validate before relying.
         </h2>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
@@ -379,9 +380,9 @@
 
       <hr class="rule-dotted mt-12" />
 
-      <section class="mt-12">
+      <section aria-labelledby="terms-s10" class="mt-12">
         <p class="section-num">§ 10 / Limitation of liability</p>
-        <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
+        <h2 id="terms-s10" class="font-display mt-2 text-2xl font-medium leading-snug">
           Capped at the greater of fees paid or CAD $100.
         </h2>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
@@ -396,9 +397,9 @@
 
       <hr class="rule-dotted mt-12" />
 
-      <section class="mt-12">
+      <section aria-labelledby="terms-s11" class="mt-12">
         <p class="section-num">§ 11 / Governing law</p>
-        <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
+        <h2 id="terms-s11" class="font-display mt-2 text-2xl font-medium leading-snug">
           Ontario, Canada.
         </h2>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
@@ -410,9 +411,9 @@
 
       <hr class="rule-dotted mt-12" />
 
-      <section class="mt-12">
+      <section aria-labelledby="terms-s12" class="mt-12">
         <p class="section-num">§ 12 / Changes</p>
-        <h2 class="font-display mt-2 text-2xl font-medium leading-snug">
+        <h2 id="terms-s12" class="font-display mt-2 text-2xl font-medium leading-snug">
           We'll tell you before they take effect.
         </h2>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
@@ -424,9 +425,9 @@
 
       <hr class="rule-dotted mt-12" />
 
-      <section class="mt-12">
+      <section aria-labelledby="terms-s13" class="mt-12">
         <p class="section-num">§ 13 / Contact</p>
-        <h2 class="font-display mt-2 text-2xl font-medium leading-snug">Reach a human.</h2>
+        <h2 id="terms-s13" class="font-display mt-2 text-2xl font-medium leading-snug">Reach a human.</h2>
         <p class="mt-4 leading-relaxed text-[var(--color-ink-soft)]">
           Questions:
           <!--email_off--><a
@@ -438,7 +439,7 @@
       </section>
     </main>
 
-    <footer class="border-t border-[var(--color-rule)]">
+    <footer class="border-t border-[var(--color-rule-strong)]">
       <div class="mx-auto max-w-6xl px-6 py-8 text-sm text-[var(--color-ink-faint)] md:px-10">
         <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div class="flex items-center gap-4">
