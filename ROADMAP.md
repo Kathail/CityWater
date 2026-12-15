@@ -100,13 +100,13 @@ Multi-tenant municipal asset and work management platform for water distribution
 - [ ] Railway production cutover, scheduled `/try-demo` nightly reset cron, and pre-trip cross-browser smoke check on Windows Microsoft Edge (`1080p` / `1366x768`), Chrome, and iPad over cellular data
 
 ### Phase 7: `citywater.ca` Marketing Polish, Comparison Table & Zero-Friction Story
-- [ ] Preserve the warm parchment/blueprint editorial aesthetic while fixing ~1024px desktop header overlap and Cloudflare `[email protected]` markup
-- [ ] Plain human copy pass (zero em dashes, no AI-sounding filler)
-- [ ] **3-Column Blueprint Comparison (`§ 02B`):** Contrast `Paper & Spreadsheets` vs. `Big-City Enterprise CMMS` vs. `CityWater` (positioning CityWater as not just more affordable, but faster and better built for actual crews, without naming competitors)
-- [ ] **Zero-Friction Design Policy & Crew Adoption Block:** Highlight that CityWater is software operators will actually want to open (1 to 2 taps, remembers truck/CBA/GPS zone, zero-typing notes, tailored to Desktop, Laptop, and iPad)
-- [ ] **One Flat Price, Everything Included:** State clearly that there are no tiers, no paid add-on modules, and no per-seat fees
-- [ ] **Safe, Practical Reporting & Cost Savings (`§ 04 / SETUP`):** Highlight white-glove setup around SOPs, provincial reporting templates, and CBA shift rules, emphasizing audit-ready records, weekly man-hour savings, and less burnout without making legal compliance guarantees
-- [ ] Add 3 concrete shift stories (1-click Break/Backup/Locate reports, ORO isolation, key jetting manholes, contracted restorations, iPad workflows), Timmins dark-console SVG schematic, and updated live sandbox CTA
+- [x] Preserve the warm parchment/blueprint editorial aesthetic while fixing ~1024px desktop header overlap and Cloudflare `[email protected]` markup
+- [x] Plain human copy pass (zero em dashes, no AI-sounding filler)
+- [x] **3-Column Blueprint Comparison (`§ 02B`):** Contrast `Paper & Spreadsheets` vs. `Big-City Enterprise CMMS` vs. `CityWater` (positioning CityWater as not just more affordable, but faster and better built for actual crews, without naming competitors)
+- [x] **Zero-Friction Design Policy & Crew Adoption Block:** Highlight that CityWater is software operators will actually want to open (1 to 2 taps, remembers truck/CBA/GPS zone, zero-typing notes, tailored to Desktop, Laptop, and iPad)
+- [x] **One Flat Price, Everything Included:** State clearly that there are no tiers, no paid add-on modules, and no per-seat fees
+- [x] **Safe, Practical Reporting & Cost Savings (`§ 04 / SETUP`):** Highlight white-glove setup around SOPs, provincial reporting templates, and CBA shift rules, emphasizing audit-ready records, weekly man-hour savings, and less burnout without making legal compliance guarantees
+- [x] Add 3 concrete shift stories (1-click Break/Backup/Locate reports, ORO isolation, key jetting manholes, contracted restorations, iPad workflows), Timmins dark-console SVG schematic, and updated live sandbox CTA
 
 ### Phase 8: Read-Only SCADA Investigation Context, Bacti Tracking & Real-Time Ops
 - [ ] **Read-Only SCADA / AMI Telemetry Context:** One-way, read-only signed per-tenant webhook/feed ingestion for zone pressure, reservoir/tank levels, booster pumps, and lift-station wet-well levels displayed beside the map during investigations (zero plant-control risk), with alarm deduplication and optional automatic SR/WO intake
