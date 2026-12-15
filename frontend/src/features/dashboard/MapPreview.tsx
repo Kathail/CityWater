@@ -31,26 +31,24 @@ const DARK_STYLE: maplibregl.StyleSpecification = {
     },
   },
   layers: [
-    // OSM raster as the base, fully desaturated and brightness-clamped.
-    // raster-brightness-min/max compresses the visible range so the
-    // place-name labels (which are dark text on light backgrounds)
-    // get smeared into a near-uniform dark grey. Streets + coastlines
-    // still ghost through enough to ground the pins.
+    // Desaturated, brightness-clamped OSM basemap matching MapPage dark mode so
+    // streets, rivers, and lakes remain legible behind the live utility network
+    // without competing with cyan/amber/rose operational markers.
     {
       id: "osm",
       type: "raster",
       source: "osm",
       paint: {
-        "raster-saturation": -1,
-        "raster-contrast": -0.5,
-        "raster-brightness-min": 0.1,
-        "raster-brightness-max": 0.35,
+        "raster-saturation": -0.88,
+        "raster-contrast": -0.18,
+        "raster-brightness-min": 0.14,
+        "raster-brightness-max": 0.48,
       },
     },
     {
       id: "tint",
       type: "background",
-      paint: { "background-color": "rgba(2, 6, 23, 0.7)" },
+      paint: { "background-color": "rgba(2, 6, 23, 0.32)" },
     },
   ],
 };
@@ -113,30 +111,91 @@ export function MapPreview({ slug, tab }: Props) {
     };
     map.on("error", onMapError);
     map.on("load", () => {
-      // Service area outlines — drawn first, sit underneath everything.
+      // Deduplicated district footprints — subtle tint + crisp slate outline.
       map.addSource("areas", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
+      });
+      map.addLayer({
+        id: "areas-fill",
+        type: "fill",
+        source: "areas",
+        paint: {
+          "fill-color": "#38bdf8",
+          "fill-opacity": 0.04,
+        },
       });
       map.addLayer({
         id: "areas-line",
         type: "line",
         source: "areas",
         paint: {
-          "line-color": ["coalesce", ["get", "color"], "#475569"],
+          "line-color": "#64748b",
           "line-width": 1,
-          "line-dasharray": [2, 2],
-          "line-opacity": 0.4,
+          "line-dasharray": [4, 3],
+          "line-opacity": 0.5,
         },
       });
 
-      // Active SRs — natively clustered so 400+ requests read cleanly at a glance.
+      // Live utility trunk mains MVT layer (water, sanitary, storm) so the
+      // homepage map reads immediately as a real GIS operations console.
+      const tileOrigin =
+        typeof window !== "undefined" && window.location?.origin ? window.location.origin : "";
+      if (tileOrigin) {
+        map.addSource("assets-preview", {
+          type: "vector",
+          tiles: [`${tileOrigin}/api/v1/tiles/assets/{z}/{x}/{y}.pbf`],
+          minzoom: 0,
+          maxzoom: 16,
+        });
+        map.addLayer({
+          id: "preview-storm-mains",
+          type: "line",
+          source: "assets-preview",
+          "source-layer": "assets",
+          filter: ["in", ["get", "class_code"], ["literal", ["STM_MAIN", "STR_MAIN"]]],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#a78bfa",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 0.8, 13, 1.4, 15, 2.2],
+            "line-opacity": 0.45,
+          },
+        });
+        map.addLayer({
+          id: "preview-sewer-mains",
+          type: "line",
+          source: "assets-preview",
+          "source-layer": "assets",
+          filter: ["in", ["get", "class_code"], ["literal", ["SAN_MAIN", "SEW_MAIN", "SAN_FM"]]],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#34d399",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 0.9, 13, 1.5, 15, 2.3],
+            "line-opacity": 0.55,
+          },
+        });
+        map.addLayer({
+          id: "preview-water-mains",
+          type: "line",
+          source: "assets-preview",
+          "source-layer": "assets",
+          filter: ["==", ["get", "class_code"], "WAT_MAIN"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#22d3ee",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.0, 13, 1.75, 15, 2.6],
+            "line-opacity": 0.72,
+          },
+        });
+      }
+
+      // Active SRs — tightly clustered so dense districts stay readable.
       map.addSource("srs", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
         cluster: true,
-        clusterMaxZoom: 14,
-        clusterRadius: 34,
+        clusterMaxZoom: 13,
+        clusterRadius: 24,
         clusterProperties: {
           emergency_count: ["+", ["case", ["==", ["get", "priority"], "emergency"], 1, 0]],
         },
@@ -147,12 +206,12 @@ export function MapPreview({ slug, tab }: Props) {
         source: "srs",
         filter: ["has", "point_count"],
         paint: {
-          "circle-radius": ["step", ["get", "point_count"], 11, 10, 15, 40, 20],
+          "circle-radius": ["step", ["get", "point_count"], 8, 10, 11, 40, 14],
           "circle-color": [
             "case",
             [">", ["get", "emergency_count"], 0],
-            "rgba(251, 113, 133, 0.28)",
-            "rgba(245, 158, 11, 0.20)",
+            "rgba(251, 113, 133, 0.24)",
+            "rgba(245, 158, 11, 0.18)",
           ],
         },
       });
@@ -162,15 +221,15 @@ export function MapPreview({ slug, tab }: Props) {
         source: "srs",
         filter: ["has", "point_count"],
         paint: {
-          "circle-radius": ["step", ["get", "point_count"], 6.5, 10, 8.5, 40, 11],
-          "circle-color": "rgba(15, 23, 42, 0.92)",
-          "circle-stroke-width": 2,
-          "circle-stroke-color": [
+          "circle-radius": ["step", ["get", "point_count"], 4.5, 10, 6, 40, 7.5],
+          "circle-color": [
             "case",
             [">", ["get", "emergency_count"], 0],
             TONE_HEX.danger,
             TONE_HEX.warn,
           ],
+          "circle-stroke-width": 1.5,
+          "circle-stroke-color": "#020617",
         },
       });
       map.addLayer({
@@ -179,7 +238,7 @@ export function MapPreview({ slug, tab }: Props) {
         source: "srs",
         filter: ["!", ["has", "point_count"]],
         paint: {
-          "circle-radius": ["match", ["get", "priority"], "emergency", 6, "high", 4.5, 3.5],
+          "circle-radius": ["match", ["get", "priority"], "emergency", 5.5, "high", 4, 3],
           "circle-color": [
             "match",
             ["get", "priority"],
@@ -188,7 +247,7 @@ export function MapPreview({ slug, tab }: Props) {
             "high",
             TONE_HEX.warn,
             "normal",
-            TONE_HEX.signal,
+            TONE_HEX.warn,
             "low",
             TONE_HEX.neutral,
             TONE_HEX.neutral,
@@ -198,13 +257,13 @@ export function MapPreview({ slug, tab }: Props) {
         },
       });
 
-      // Open WOs — clustered cyan rings.
+      // Open WOs — compact cyan pins.
       map.addSource("wos", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
         cluster: true,
-        clusterMaxZoom: 14,
-        clusterRadius: 34,
+        clusterMaxZoom: 13,
+        clusterRadius: 24,
         clusterProperties: {
           emergency_count: ["+", ["case", ["==", ["get", "priority"], "emergency"], 1, 0]],
         },
@@ -215,9 +274,9 @@ export function MapPreview({ slug, tab }: Props) {
         source: "wos",
         filter: ["has", "point_count"],
         paint: {
-          "circle-radius": ["step", ["get", "point_count"], 7.5, 10, 10, 30, 12],
+          "circle-radius": ["step", ["get", "point_count"], 5.5, 10, 7, 30, 8.5],
           "circle-color": "#0f172a",
-          "circle-stroke-width": 2.25,
+          "circle-stroke-width": 2,
           "circle-stroke-color": [
             "case",
             [">", ["get", "emergency_count"], 0],
@@ -232,10 +291,10 @@ export function MapPreview({ slug, tab }: Props) {
         source: "wos",
         filter: ["!", ["has", "point_count"]],
         paint: {
-          "circle-radius": 4,
-          "circle-color": "#0f172a",
-          "circle-stroke-width": 1.75,
-          "circle-stroke-color": TONE_HEX.signal,
+          "circle-radius": 3.75,
+          "circle-color": TONE_HEX.signal,
+          "circle-stroke-width": 1.25,
+          "circle-stroke-color": "#020617",
           "circle-opacity": 0.95,
         },
       });
@@ -332,7 +391,7 @@ export function MapPreview({ slug, tab }: Props) {
     if (!map || !overlays) return;
     const apply = () => {
       (map.getSource("areas") as maplibregl.GeoJSONSource | undefined)?.setData(
-        overlays.service_areas,
+        deduplicateServiceAreas(overlays.service_areas),
       );
       (map.getSource("srs") as maplibregl.GeoJSONSource | undefined)?.setData(overlays.active_srs);
       (map.getSource("wos") as maplibregl.GeoJSONSource | undefined)?.setData(overlays.open_wos);
@@ -341,7 +400,7 @@ export function MapPreview({ slug, tab }: Props) {
         const bounds = computeOverlayBounds(overlays);
         if (bounds) {
           fittedRef.current = true;
-          map.fitBounds(bounds, { padding: 24, duration: 0, maxZoom: 14 });
+          map.fitBounds(bounds, { padding: 28, duration: 0, maxZoom: 13.5 });
         }
       }
     };
@@ -483,9 +542,32 @@ export function MapPreview({ slug, tab }: Props) {
             </span>
           </Link>
         </div>
-        {tab === "crew" && (
-          <div className="pointer-events-none absolute bottom-3 left-3 rounded border border-slate-700/60 bg-slate-900/80 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.18em] text-slate-300 backdrop-blur">
-            Active work orders &amp; requests
+        {!mapError && (
+          <div className="pointer-events-none absolute bottom-2.5 left-3 z-10 flex flex-wrap items-center gap-2.5 rounded border border-slate-800/80 bg-slate-950/85 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-300 backdrop-blur">
+            <span className="inline-flex items-center gap-1">
+              <span aria-hidden="true" className="inline-block h-0.5 w-2.5 rounded bg-cyan-400" />
+              Water
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span
+                aria-hidden="true"
+                className="inline-block h-0.5 w-2.5 rounded bg-emerald-400"
+              />
+              Sewer
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span aria-hidden="true" className="inline-block h-0.5 w-2.5 rounded bg-violet-400" />
+              Storm
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full bg-signal" />
+              WO
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full bg-amber-400" />
+              SR
+            </span>
+            {tab === "crew" && <span className="text-slate-400">· Active queue</span>}
           </div>
         )}
       </div>
@@ -493,36 +575,123 @@ export function MapPreview({ slug, tab }: Props) {
   );
 }
 
+/**
+ * Multi-system municipalities (e.g. Timmins) often store 4 stacked polygons
+ * per community (district + water + sewer + storm) with identical coordinates.
+ * Deduplicate identical polygon footprints so the mini-map renders one clean
+ * boundary per district instead of 4 overlapping colored dashed boxes.
+ */
+function deduplicateServiceAreas(
+  fc: GeoJSON.FeatureCollection<GeoJSON.Polygon | GeoJSON.MultiPolygon>,
+): GeoJSON.FeatureCollection<GeoJSON.Polygon | GeoJSON.MultiPolygon> {
+  const seen = new Set<string>();
+  const uniqueFeatures: Array<GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>> = [];
+  for (const f of fc.features) {
+    const rings =
+      f.geometry.type === "Polygon" ? f.geometry.coordinates : f.geometry.coordinates.flat();
+    let w = Infinity;
+    let s = Infinity;
+    let e = -Infinity;
+    let n = -Infinity;
+    for (const ring of rings) {
+      for (const [lon, lat] of ring) {
+        if (lon < w) w = lon;
+        if (lon > e) e = lon;
+        if (lat < s) s = lat;
+        if (lat > n) n = lat;
+      }
+    }
+    const key = Number.isFinite(w)
+      ? `${w.toFixed(3)},${s.toFixed(3)},${e.toFixed(3)},${n.toFixed(3)}`
+      : String(uniqueFeatures.length);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    uniqueFeatures.push(f);
+  }
+  return { type: "FeatureCollection", features: uniqueFeatures };
+}
+
+function median(sorted: number[]): number {
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+}
+
 function computeOverlayBounds(overlays: {
   service_areas: GeoJSON.FeatureCollection<GeoJSON.Polygon | GeoJSON.MultiPolygon>;
   open_wos: GeoJSON.FeatureCollection<GeoJSON.Point>;
   active_srs: GeoJSON.FeatureCollection<GeoJSON.Point>;
 }): [[number, number], [number, number]] | null {
+  const uniqueAreas = deduplicateServiceAreas(overlays.service_areas);
+
+  // Extract bbox + centroid per unique district so a single remote rural hamlet
+  // (e.g. Connaught 35 km away from Timmins urban corridor) doesn't squash 95%
+  // of the municipality into one corner of the dashboard preview.
+  interface AreaBox {
+    w: number;
+    s: number;
+    e: number;
+    n: number;
+    cx: number;
+    cy: number;
+  }
+  const boxes: AreaBox[] = [];
+  for (const f of uniqueAreas.features) {
+    const rings =
+      f.geometry.type === "Polygon" ? f.geometry.coordinates : f.geometry.coordinates.flat();
+    let w = Infinity;
+    let s = Infinity;
+    let e = -Infinity;
+    let n = -Infinity;
+    for (const ring of rings) {
+      for (const [lon, lat] of ring) {
+        if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+        if (lon < w) w = lon;
+        if (lon > e) e = lon;
+        if (lat < s) s = lat;
+        if (lat > n) n = lat;
+      }
+    }
+    if (Number.isFinite(w)) {
+      boxes.push({ w, s, e, n, cx: (w + e) / 2, cy: (s + n) / 2 });
+    }
+  }
+
+  let selectedBoxes = boxes;
+  if (boxes.length >= 4) {
+    const sortedX = boxes.map((b) => b.cx).sort((a, b) => a - b);
+    const sortedY = boxes.map((b) => b.cy).sort((a, b) => a - b);
+    const medX = median(sortedX);
+    const medY = median(sortedY);
+    const dists = boxes.map((b) => Math.hypot(b.cx - medX, b.cy - medY));
+    const sortedDists = [...dists].sort((a, b) => a - b);
+    const medDist = median(sortedDists);
+    const threshold = Math.max(medDist * 2.4, 0.08);
+    const core = boxes.filter((_b, idx) => dists[idx] <= threshold);
+    if (core.length >= 2) {
+      selectedBoxes = core;
+    }
+  }
+
   let west = Infinity;
   let south = Infinity;
   let east = -Infinity;
   let north = -Infinity;
 
-  const pushCoord = (lon: number, lat: number) => {
-    if (!Number.isFinite(lon) || !Number.isFinite(lat)) return;
-    if (lon < west) west = lon;
-    if (lon > east) east = lon;
-    if (lat < south) south = lat;
-    if (lat > north) north = lat;
-  };
-
-  for (const f of overlays.service_areas.features) {
-    const rings =
-      f.geometry.type === "Polygon" ? f.geometry.coordinates : f.geometry.coordinates.flat();
-    for (const ring of rings) {
-      for (const [lon, lat] of ring) pushCoord(lon, lat);
-    }
+  for (const b of selectedBoxes) {
+    if (b.w < west) west = b.w;
+    if (b.e > east) east = b.e;
+    if (b.s < south) south = b.s;
+    if (b.n > north) north = b.n;
   }
 
   if (!Number.isFinite(west)) {
     for (const f of [...overlays.open_wos.features, ...overlays.active_srs.features]) {
       const [lon, lat] = f.geometry.coordinates;
-      pushCoord(lon, lat);
+      if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+      if (lon < west) west = lon;
+      if (lon > east) east = lon;
+      if (lat < south) south = lat;
+      if (lat > north) north = lat;
     }
   }
 
