@@ -89,10 +89,10 @@ Multi-tenant municipal asset and work management platform for water distribution
 - [x] **Shift Timesheet Export** (`/api/v1/reports/shift-timesheet`, CSV/PDF): Zero double-entry summary of operator hours, assigned vehicle hours, and auto-calculated CBA job premiums per shift
 
 ### Phase 5B: iPad Field Mode, Truck-Stock Chips, Camera & Smart Comment Composer (Frontend)
-- [ ] **Three-Device Ergonomics:** Dense Desktop layout (`>=1280px`) for Planners/Dispatchers/Managers, 2-pane Laptop layout (`1024px–1279px`) for Investigators, and `pointer: coarse` / 1-tap **`Field Mode`** for iPads (`48px–56px` gloved-hand targets, bottom thumb-zone dock, zero hover-only controls)
-- [ ] **Shift Header Bar & GPS District Banner:** Active truck indicator (`TRK-412 · TAP TO SWAP`) and 1-tap district-switch prompt when driving into another service area
-- [ ] **1-Tap Closeout Bar:** Context-aware `44px` **Truck-Stock Material Chips** (manhole cover, curb box, repair clamps), `44px` **Before/After Camera button** (writing directly to existing offline WO photo attachments with auto-stamped GPS, address, and asset ID), and 1-click **`End Shift & Export Timesheet`**
-- [ ] **Zero-Typing Smart Comment Composer:** Auto-synthesize clean, editable field notes from checked SOP steps + work-type quick-phrase pills + asset/material context, with a `44px` voice-dictation button
+- [x] **Three-Device Ergonomics:** Dense Desktop layout (`>=1280px`) for Planners/Dispatchers/Managers, 2-pane Laptop layout (`1024px–1279px`) for Investigators, and `pointer: coarse` / 1-tap **`Field Mode`** for iPads (`48px–56px` gloved-hand targets, bottom thumb-zone dock, zero hover-only controls)
+- [x] **Shift Header Bar & GPS District Banner:** Active truck indicator (`TRK-412 · TAP TO SWAP`) and 1-tap district-switch prompt when driving into another service area
+- [x] **1-Tap Closeout Bar:** Context-aware `44px` **Truck-Stock Material Chips** (manhole cover, curb box, repair clamps), `44px` **Before/After Camera button** (writing directly to existing offline WO photo attachments with auto-stamped GPS, address, and asset ID), and 1-click **`End Shift & Export Timesheet`**
+- [x] **Zero-Typing Smart Comment Composer:** Auto-synthesize clean, editable field notes from checked SOP steps + work-type quick-phrase pills + asset/material context, with a `44px` voice-dictation button
 
 ### Phase 6: 12-Month Heavy Timmins Activity Simulation & Unattended `/try-demo` Sandbox
 - [ ] Deterministic `simulate-timmins-year` CLI backfilling 12 months of Northern Ontario seasonal operations on top of the Phase 1B Timmins network across 18 to 25 operators (with assigned vehicles & shift profiles), 5 to 6 crews, 5 to 6 local Timmins contractors (spring restorations, hydrovac, CCTV/CIPP, electrical), chlorine residual logs, all 6 inspection types, locates, bagged hydrants, truck-stock usage, finalized reports, shift timesheets, and chronological audit logs
