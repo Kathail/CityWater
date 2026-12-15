@@ -476,7 +476,7 @@ describe("PlannerWorkspacePage", () => {
       class_code: "WAT_VLV",
       regulatory_framework: "AWWA",
       interval_days: 365,
-      condition_json: { diameter_mm: { ">=": 300 } },
+      attr_match: { diameter_mm: { ">=": 300 } },
     });
 
     // Toggle active status via Pause
@@ -530,12 +530,9 @@ describe("PlannerWorkspacePage", () => {
     );
     expect(commitCall).toBeDefined();
     expect(JSON.parse(String(commitCall?.[1]?.body))).toMatchObject({
-      class_code: "WAT_HYD",
-      title_prefix: "Spring Flush",
       clusters: [
         {
-          cluster_id: "cluster-1",
-          name: "North Timmins Hydrants #1",
+          title: "Spring Flush — North Timmins Hydrants #1",
           asset_uids: ["HYD-0101", "HYD-0102", "HYD-0103"],
         },
       ],
@@ -652,8 +649,7 @@ describe("PlannerWorkspacePage", () => {
     expect(JSON.parse(String(postCall?.[1]?.body))).toMatchObject({
       name: "Manhole Condition 2026-2030",
       program_type: "manhole_condition",
-      class_code: "SAN_MH",
-      total_target_assets: 300,
+      target_class_codes: ["SAN_MH"],
     });
   });
 

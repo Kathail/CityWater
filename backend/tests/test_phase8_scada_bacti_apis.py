@@ -533,10 +533,11 @@ def test_migration_0046_reversible(app):
         tables_before = set(sa_inspect(db.engine).get_table_names())
         assert expected_tables <= tables_before
 
-        flask_migrate_downgrade(revision="0044_incident_reports")
-        tables_after_down = set(sa_inspect(db.engine).get_table_names())
-        assert expected_tables.isdisjoint(tables_after_down)
-
-        flask_migrate_upgrade(revision="0046_scada_and_bacti")
+        try:
+            flask_migrate_downgrade(revision="0045_dispatcher_ops")
+            tables_after_down = set(sa_inspect(db.engine).get_table_names())
+            assert expected_tables.isdisjoint(tables_after_down)
+        finally:
+            flask_migrate_upgrade(revision="head")
         tables_after_up = set(sa_inspect(db.engine).get_table_names())
         assert expected_tables <= tables_after_up

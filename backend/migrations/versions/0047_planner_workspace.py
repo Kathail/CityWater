@@ -1,7 +1,7 @@
 """Maintenance Planner Workspace tables: pm_rule, planner_backlog_item, inspection_program.
 
 Revision ID: 0047_planner_workspace
-Revises: 0044_incident_reports
+Revises: 0046_scada_and_bacti
 Create Date: 2026-12-15 17:35:00.000000
 """
 
@@ -12,7 +12,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0047_planner_workspace"
-down_revision = "0044_incident_reports"
+down_revision = "0046_scada_and_bacti"
 branch_labels = None
 depends_on = None
 

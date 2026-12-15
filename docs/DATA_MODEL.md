@@ -59,13 +59,18 @@ Tenant-scoped PostGIS base layers powering local autocomplete, reverse geocoding
 - `entity_link` — polymorphic links between WO/SR/Inspection (e.g. inspection → WO, break WO → spring restoration WO, sewer backup → CCTV follow-up WO).
 - `schedule` — RRULE-driven (RFC 5545) recurring spawner for WO/inspection (supports single-asset, class-wide, and service-area routes).
 - `task_definition` — tenant-customisable task catalog with versioning (draft/active/archived), prefill, validation, completion rules, and smart comments.
-- `crew`, `crew_member` — operational crew lists for assignment.
+- `crew`, `crew_member` — operational crew lists for assignment, extended in `0045` with live `dispatch_status`, `equipment_kits JSONB`, `current_location` POINT 4326 (GIST indexed), `status_updated_at`, and `active_work_order_id`.
+- `dispatch_handoff_log` (`0045`) — shift handoff and after-hours on-call escalation log entries (`entry_type`, `severity`, `shift_label`, `summary`, optional `on_call_user_id`, `service_request_id`, `work_order_id`, and `acknowledged_at`/`acknowledged_by`).
+- `caller_notification_log` (`0045`) — audited resident SMS/email status updates sent against a `service_request` (`channel`, `template_code`, `recipient`, `subject`, `body`, `status`, `sent_by`, `sent_at`).
+- `scada_telemetry_point`, `scada_alarm` (`0046`) — strictly one-way read-only SCADA/AMI telemetry points (zone pressure, reservoir/tank levels, booster pumps, lift-station wet wells; GIST indexed `location`) and deduplicated operational alarms (`uq_scada_alarm_tenant_dedup`) with optional auto-intaked `service_request_id`.
+- `bacti_sample_checklist` (`0046`) — O. Reg. 170/03 2-step (24h + 48h) bacteriological sample tracker for Category 2 watermain breaks with independent sample collection/lab ref/result fields and explicit `oro_cleared_at`/`oro_cleared_by` sign-off.
+- `pm_rule`, `planner_backlog_item`, `inspection_program` (`0047`) — Maintenance Planner Workspace tables: conditional JSONB PM rules (`attr_match` with `jsonb_path_ops` GIN index), closed-loop defect & deferred-PM backlog items (partial unique `dedup_key` for idempotent defect sync), and multi-year inspection programs.
 - `daily_assignment` — daily operator/crew dispatch assignments (`0033`).
 - `geocode_queue` — async geocoding work queue (resolves locally against `gis_addresses` / `gis_streets` first).
 
 ## Migrations
 
-Linear chain `0001_postgis_extension` → `0044_incident_reports`:
+Linear chain `0001_postgis_extension` → `0047_planner_workspace`:
 
 - `0033` `daily_assignment`
 - `0035` `inspection.status`
@@ -78,6 +83,9 @@ Linear chain `0001_postgis_extension` → `0044_incident_reports`:
 - `0042_shift_profiles_presets` — `user.shift_profile` JSONB + `material_presets` truck-stock catalog
 - `0043_water_quality_readings` — `asset.status = 'out_of_service'` + `water_quality_reading` table
 - `0044_incident_reports` — `incident_report` table with immutable finalized `report_snapshot` JSONB
+- `0045_dispatcher_ops` — live crew dispatch columns (`dispatch_status`, `equipment_kits`, `current_location`, `active_work_order_id`) + `dispatch_handoff_log` + `caller_notification_log`
+- `0046_scada_and_bacti` — read-only `scada_telemetry_point`, `scada_alarm`, and O. Reg. 170/03 `bacti_sample_checklist`
+- `0047_planner_workspace` — `pm_rule` (`jsonb_path_ops` GIN), `planner_backlog_item`, and `inspection_program`
 
 Every revision has a matching `downgrade()` verified in CI (`db upgrade` → `db downgrade base` → `db upgrade`). Never edit a migration after it ships — add a new one. Two-phase rollouts for destructive column drops:
 

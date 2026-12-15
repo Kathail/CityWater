@@ -26,11 +26,14 @@ from app.models import (
     Asset,
     AssetLink,
     AuditLog,
+    BactiSampleChecklist,
+    CallerNotificationLog,
     Comment,
     Contractor,
     Crew,
     CrewMember,
     DailyAssignment,
+    DispatchHandoffLog,
     EntityLink,
     GeocodeQueue,
     GisAddress,
@@ -38,9 +41,14 @@ from app.models import (
     GisStreet,
     IncidentReport,
     Inspection,
+    InspectionProgram,
     Invitation,
     MaterialPreset,
+    PlannerBacklogItem,
+    PmRule,
     Role,
+    ScadaAlarm,
+    ScadaTelemetryPoint,
     Schedule,
     ServiceArea,
     ServiceRequest,
@@ -168,6 +176,14 @@ def wipe_tenant_operational_data(tenant: Tenant, *, keep_email: str | None = Non
 
     _del("entity_link", delete(EntityLink).where(EntityLink.tenant_id == tid))
     _del("comment", delete(Comment).where(Comment.tenant_id == tid))
+    _del("caller_notification_log", delete(CallerNotificationLog).where(CallerNotificationLog.tenant_id == tid))
+    _del("dispatch_handoff_log", delete(DispatchHandoffLog).where(DispatchHandoffLog.tenant_id == tid))
+    _del("scada_alarm", delete(ScadaAlarm).where(ScadaAlarm.tenant_id == tid))
+    _del("scada_telemetry_point", delete(ScadaTelemetryPoint).where(ScadaTelemetryPoint.tenant_id == tid))
+    _del("bacti_sample_checklist", delete(BactiSampleChecklist).where(BactiSampleChecklist.tenant_id == tid))
+    _del("planner_backlog_item", delete(PlannerBacklogItem).where(PlannerBacklogItem.tenant_id == tid))
+    _del("pm_rule", delete(PmRule).where(PmRule.tenant_id == tid))
+    _del("inspection_program", delete(InspectionProgram).where(InspectionProgram.tenant_id == tid))
     _del("incident_report", delete(IncidentReport).where(IncidentReport.tenant_id == tid))
     _del("water_quality_reading", delete(WaterQualityReading).where(WaterQualityReading.tenant_id == tid))
     _del("geocode_queue", delete(GeocodeQueue).where(GeocodeQueue.asset_id.in_(asset_ids_subq)))
@@ -178,7 +194,8 @@ def wipe_tenant_operational_data(tenant: Tenant, *, keep_email: str | None = Non
     _del("work_order_asset", delete(WorkOrderAsset).where(WorkOrderAsset.tenant_id == tid))
     _del("inspection", delete(Inspection).where(Inspection.tenant_id == tid))
 
-    # Break self-referencing SR duplicate links and WO links before deleting SRs/WOs/Contractors.
+    # Break self-referencing SR duplicate links, Crew active WO links, and WO links before deleting.
+    db.session.execute(update(Crew).where(Crew.tenant_id == tid).values(active_work_order_id=None))
     db.session.execute(
         update(ServiceRequest)
         .where(ServiceRequest.tenant_id == tid)

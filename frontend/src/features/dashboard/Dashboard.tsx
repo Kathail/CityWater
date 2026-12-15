@@ -12,6 +12,7 @@ import { CockpitGauges } from "./CockpitGauges";
 import { LiveFeed } from "./LiveFeed";
 import { SystemPulseStrip } from "./SystemPulseStrip";
 import { DashboardTabs, type DashTab } from "./DashboardTabs";
+import { BactiChecklistCard } from "../scada";
 import { type DashboardQueueItem, type DashboardResponse, getDashboard } from "./api";
 
 const MapPreview = lazy(() => import("./MapPreview").then((m) => ({ default: m.MapPreview })));
@@ -97,7 +98,18 @@ export function Dashboard({ user, tenant }: Props) {
         )}
 
         {dash.data && (
-          <DashboardGrid data={dash.data} tab={tab} slug={tenant.slug} userId={user.id} />
+          <DashboardGrid
+            data={dash.data}
+            tab={tab}
+            slug={tenant.slug}
+            userId={user.id}
+            canOroClear={user.roles.some((r) => r.code === "admin" || r.code === "supervisor")}
+            readOnly={
+              !user.roles.some(
+                (r) => r.code === "admin" || r.code === "supervisor" || r.code === "tech",
+              )
+            }
+          />
         )}
       </div>
     </div>
@@ -135,11 +147,15 @@ function DashboardGrid({
   tab,
   slug,
   userId,
+  canOroClear,
+  readOnly,
 }: {
   data: DashboardResponse;
   tab: DashTab;
   slug: string;
   userId: number;
+  canOroClear: boolean;
+  readOnly: boolean;
 }) {
   return (
     <div
@@ -165,6 +181,12 @@ function DashboardGrid({
             </Suspense>
           </ErrorBoundary>
           <SystemPulseStrip data={data} slug={slug} tab={tab} />
+          <BactiChecklistCard
+            mode="dashboard"
+            tenantSlug={slug}
+            canOroClear={canOroClear}
+            readOnly={readOnly}
+          />
           {data.today_queue.length > 0 && <TodayQueuePanel items={data.today_queue} slug={slug} />}
         </div>
         <div className="dash-area-readout flex flex-col">

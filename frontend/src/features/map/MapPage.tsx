@@ -31,6 +31,7 @@ import { type ContextMenuAssetTarget, MapContextMenu } from "./MapContextMenu";
 import { AddAssetDialog } from "./AddAssetDialog";
 import { MapSearchBar, type MapSearchHit } from "./MapSearchBar";
 import { QuickResidualModal } from "./QuickResidualModal";
+import { ScadaContextPanel } from "../scada";
 import { CreateWorkOrderDialog } from "../work-orders/CreateWorkOrderDialog";
 import { IntakeDialog } from "../service-requests/IntakeDialog";
 import { scopedStorageKey, setSerde, usePersistedState } from "../../lib/persistedState";
@@ -297,6 +298,7 @@ export function MapPage() {
   const [routeSelectMode, setRouteSelectMode] = useState(false);
   const [routeSelectedUids, setRouteSelectedUids] = useState<string[]>([]);
   const [routeWoOpen, setRouteWoOpen] = useState(false);
+  const [scadaOpen, setScadaOpen] = useState(false);
   const [isolationTrace, setIsolationTrace] = useState<OroIsolationTraceResponse | null>(null);
   const [isolationLoading, setIsolationLoading] = useState(false);
   const [isolationError, setIsolationError] = useState<string | null>(null);
@@ -2389,6 +2391,27 @@ export function MapPage() {
                 </span>
               </button>
             )}
+            <button
+              type="button"
+              aria-pressed={scadaOpen}
+              onClick={() =>
+                setScadaOpen((prev) => {
+                  const next = !prev;
+                  if (next) {
+                    setSelected(null);
+                    setSelectedHouse(null);
+                  }
+                  return next;
+                })
+              }
+              className={`flex items-baseline gap-2 rounded border px-3 py-1.5 backdrop-blur transition-colors ${
+                scadaOpen
+                  ? "border-signal/60 bg-signal/20 text-signal"
+                  : "border-slate-800 bg-slate-950/90 text-slate-300 hover:border-signal/40 hover:text-signal"
+              }`}
+            >
+              <span className="section-label-strong">SCADA</span>
+            </button>
           </div>
           <div className="pointer-events-auto w-full md:max-w-md md:flex-1">
             <MapSearchBar onPick={flyToHit} className="w-full" />
@@ -2577,6 +2600,15 @@ export function MapPage() {
             routeAssetUids={routeSelectedUids}
             onClose={() => setRouteWoOpen(false)}
           />
+        )}
+        {scadaOpen && !selected && !selectedHouse && (
+          <div className="pointer-events-auto absolute bottom-4 right-3 top-20 z-20 w-[calc(100%-1.5rem)] max-w-md overflow-y-auto">
+            <ScadaContextPanel
+              tenantSlug={slug}
+              readOnly={!canEditAssets}
+              onClose={() => setScadaOpen(false)}
+            />
+          </div>
         )}
         {selected && !selectedHouse && (
           <AssetSidePanel

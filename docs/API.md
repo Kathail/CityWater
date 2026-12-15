@@ -139,6 +139,56 @@ High-level catalog of CityWater HTTP endpoints and conventions.
 | `POST` | `/api/v1/service-requests/<sr_number>/split-wo` | `admin`, `supervisor`, `tech` | Splits an SR attached to a Daily System WO into its own standalone reactive WO (audited). |
 | `GET` | `/api/v1/reports/shift-timesheet` | `admin`, `supervisor`, `tech`, `readonly` | Per-shift operator hours, assigned/spare vehicle hours, and auto-calculated CBA regular/OT/call-in/premium breakdown (`?format=json\|csv\|pdf`, `?from=`, `?to=`, `?user_uid=`). `tech` users are restricted strictly to their own `user_uid`. |
 
+### Dispatcher Workspace & Tenant-Scoped SSE Stream (`dispatch.py`)
+
+| Method | Path | Roles / Auth | Notes |
+|---|---|---|---|
+| `GET` | `/api/v1/events/stream` | Authenticated | Tenant-scoped `text/event-stream` (Redis Pub/Sub with local fan-out fallback; supports `?once=1` and `?max_events=N`). Emits `connected`, `crew.status_updated`, `dispatch.assigned`, `caller.notified`, `handoff.created`, `handoff.acknowledged`, `sr.created`, `sr.dispatched`, `wo.transitioned`. |
+| `GET` | `/api/v1/dispatch/board` | Authenticated | Unified live board: active crews with status/equipment kits/location, priority+SLA sorted incoming SR queue with nearest crew candidates, visible active WOs, recent shift handoffs, and board summary KPIs. |
+| `PATCH` | `/api/v1/dispatch/crews/<int:crew_id>/status` | `admin`, `supervisor`, `tech` | Updates live crew `dispatch_status`, `equipment_kits`, GeoJSON `location`, and/or `active_work_order_id` (audited + SSE broadcast). |
+| `POST` | `/api/v1/dispatch/queue/<sr_number>/assign-nearest` | `admin`, `supervisor` | 1-click nearest-crew (or specified `crew_id`) dispatch creating a linked reactive `WorkOrder`, marking SR `dispatched`, optionally setting crew `en_route`, and publishing SSE `dispatch.assigned`. |
+| `GET` | `/api/v1/dispatch/caller-templates` | Authenticated | Lists standard resident SMS/email notification templates (`received`, `crew_en_route`, `crew_on_site`, `shutoff_notice`, `resolved`). |
+| `GET` | `/api/v1/dispatch/service-requests/<sr_number>/notifications` | Authenticated | Lists sent SMS/email caller notification logs for an SR. |
+| `POST` | `/api/v1/dispatch/service-requests/<sr_number>/notify-caller` | `admin`, `supervisor` | Renders, delivers, and logs a templated SMS or email update to the caller (`caller_notification_log`, audited + SSE broadcast). |
+| `GET` | `/api/v1/dispatch/handoffs` | Authenticated | Lists shift handoff and after-hours on-call escalation entries (`?entry_type=`, `?severity=`, `?unacknowledged=true`). |
+| `POST` | `/api/v1/dispatch/handoffs` | `admin`, `supervisor`, `tech` | Logs a shift handoff or on-call escalation entry with optional tenant-verified `on_call_user_id`, `sr_number`, and `wo_number`. |
+| `POST` | `/api/v1/dispatch/handoffs/<int:handoff_id>/ack` | `admin`, `supervisor` | Acknowledges a handoff/escalation entry (audited + SSE broadcast). |
+
+### Read-Only SCADA/AMI Context & O. Reg. 170/03 2-Step Bacti Checklists (`scada_bacti.py`)
+
+| Method | Path | Roles / Auth | Notes |
+|---|---|---|---|
+| `POST` | `/api/v1/scada/webhook-secret` | `admin` | Generates/rotates the tenant's 32-byte hex HMAC-SHA256 secret and toggles `scada_auto_intake` (secret never logged to audit trail). |
+| `POST` | `/api/v1/scada/ingest/<tenant_slug>` | HMAC-SHA256 (`X-CityWater-Signature`) | Strictly one-way read-only telemetry/alarm ingestion (CSRF-exempt, rate-limited `120/minute`, fail-closed constant-time HMAC check). Deduplicates active alarms and optionally auto-creates intake SRs. Zero plant-control routes. |
+| `GET` | `/api/v1/scada/context` | Authenticated | Read-only telemetry points & active alarms filtered by `asset_uid`, `service_area_id`, or PostGIS `lat`/`lng`/`radius_m`. |
+| `POST` | `/api/v1/scada/alarms/<int:alarm_id>/ack` | `admin`, `supervisor`, `tech` | Operational alarm acknowledgement (returns `409` on already cleared alarms). |
+| `GET` | `/api/v1/water-quality/bacti` | Authenticated | Lists O. Reg. 170/03 2-step bacti sample checklists (`?status=`, `?wo_number=`, `?asset_uid=`) with live dashboard status counts. |
+| `POST` | `/api/v1/water-quality/bacti` | `admin`, `supervisor`, `tech` | Spawns a 24h + 48h bacti sample checklist linked to a watermain break WO, incident report, and/or asset. |
+| `PATCH` | `/api/v1/water-quality/bacti/<int:checklist_id>` | `admin`, `supervisor`, `tech` | Records 24h and 48h sample collection timestamps, results (`pending`/`clear`/`positive`), and lab refs; never auto-clears without ORO sign-off. |
+| `POST` | `/api/v1/water-quality/bacti/<int:checklist_id>/oro-clear` | `admin`, `supervisor` | ORO sign-off clearing the checklist once both 24h and 48h samples are `clear` (returns `422` if incomplete/positive, `409` if already cleared). |
+
+### Maintenance Planner Workspace (`planner.py`)
+
+| Method | Path | Roles / Auth | Notes |
+|---|---|---|---|
+| `GET` | `/api/v1/planner/pm-rules` | Authenticated | Lists conditional JSONB PM rules (`?class_code=`, `?regulatory_framework=`, `?is_active=`). |
+| `POST` | `/api/v1/planner/pm-rules` | `admin`, `supervisor` | Creates a conditional JSONB PM rule (`attr_match`, `interval_days`, `regulatory_framework`, `work_category`, `estimated_hours`). |
+| `PATCH` | `/api/v1/planner/pm-rules/<int:rule_id>` | `admin`, `supervisor` | Updates an existing PM rule. |
+| `DELETE` | `/api/v1/planner/pm-rules/<int:rule_id>` | `admin`, `supervisor` | Soft-deletes and deactivates a PM rule. |
+| `GET` | `/api/v1/planner/compliance` | Authenticated | Regulatory compliance dashboard evaluating active assets against custom PM rules and baseline MECP/AWWA/O. Reg. 170/03/O. Reg. 588/17 intervals. |
+| `POST` | `/api/v1/planner/cluster-preview` | Authenticated | Read-only spatial clustering of due/overdue assets into route candidates with centroids, radii, bounding boxes, GeoJSON polygons, and ordered stops. |
+| `POST` | `/api/v1/planner/cluster-commit` | `admin`, `supervisor` | Commits selected clusters into planned multi-stop route `WorkOrder` + ordered `WorkOrderAsset` rows. |
+| `POST` | `/api/v1/planner/backlog/sync-defects` | `admin`, `supervisor` | Idempotently scans seized/inoperable valves, damaged/frozen service laterals, and Grade 4/5 PACP CCTV inspections into `planner_backlog_item`. |
+| `GET` | `/api/v1/planner/backlog` | Authenticated | Lists planner defect/deferred-PM backlog items with live `age_days` and aging summary (`?status=`, `?source_type=`, `?severity=`). |
+| `POST` | `/api/v1/planner/backlog` | `admin`, `supervisor`, `tech` | Manually creates a planner backlog item. |
+| `PATCH` | `/api/v1/planner/backlog/<int:item_id>` | `admin`, `supervisor` | Updates severity, status, deferral date, or deferral reason. |
+| `POST` | `/api/v1/planner/backlog/<int:item_id>/convert-wo` | `admin`, `supervisor` | Converts an open/deferred backlog item into a linked `WorkOrder`. |
+| `GET` | `/api/v1/planner/forecast` | Authenticated | 13-week (90-day) crew workload demand (scheduled WOs + projected PMs + backlog) vs. capacity forecast plus deferred-PM aging buckets (`0-30d`, `31-90d`, `90d+`). |
+| `GET` | `/api/v1/planner/programs` | Authenticated | Lists multi-year inspection programs enriched with live `total_target_assets`, `inspected_in_cycle`, and `progress_pct`. |
+| `POST` | `/api/v1/planner/programs` | `admin`, `supervisor` | Creates a multi-year inspection program (`pacp_cctv`, `manhole_condition`, `hydrant_flow`, `valve_exercise`, `custom`). |
+| `PATCH` | `/api/v1/planner/programs/<int:program_id>` | `admin`, `supervisor` | Updates a multi-year inspection program. |
+| `DELETE` | `/api/v1/planner/programs/<int:program_id>` | `admin`, `supervisor` | Soft-deletes a multi-year inspection program. |
+
 ---
 
 ## Response envelope examples

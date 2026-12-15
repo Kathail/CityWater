@@ -109,22 +109,22 @@ Multi-tenant municipal asset and work management platform for water distribution
 - [x] Add 3 concrete shift stories (1-click Break/Backup/Locate reports, ORO isolation, key jetting manholes, contracted restorations, iPad workflows), Timmins dark-console SVG schematic, and updated live sandbox CTA
 
 ### Phase 8: Read-Only SCADA Investigation Context, Bacti Tracking & Real-Time Ops
-- [ ] **Read-Only SCADA / AMI Telemetry Context:** One-way, read-only signed per-tenant webhook/feed ingestion for zone pressure, reservoir/tank levels, booster pumps, and lift-station wet-well levels displayed beside the map during investigations (zero plant-control risk), with alarm deduplication and optional automatic SR/WO intake
-- [ ] **2-Step Bacti Sample Checklist (O. Reg. 170/03):** Auto-spawned 24h + 48h bacteriological sample tracker on Category 2 watermain breaks with live `AWAITING 2ND CLEAR SAMPLE` dashboard status until cleared by the ORO
-- [ ] **Real-Time Dispatcher Updates (SSE):** Tenant-scoped Server-Sent Events stream for live service request intake, work order transitions, and crew dispatch updates without polling
+- [x] **Read-Only SCADA / AMI Telemetry Context:** One-way, read-only signed per-tenant webhook/feed ingestion for zone pressure, reservoir/tank levels, booster pumps, and lift-station wet-well levels displayed beside the map during investigations (zero plant-control risk), with alarm deduplication and optional automatic SR/WO intake
+- [x] **2-Step Bacti Sample Checklist (O. Reg. 170/03):** Auto-spawned 24h + 48h bacteriological sample tracker on Category 2 watermain breaks with live `AWAITING 2ND CLEAR SAMPLE` dashboard status until cleared by the ORO
+- [x] **Real-Time Dispatcher Updates (SSE):** Tenant-scoped Server-Sent Events stream for live service request intake, work order transitions, and crew dispatch updates without polling
 
 ## v2+: Strategic Workspaces
 
 ### Maintenance Planner Workspace
-- [ ] Conditional JSONB PM rule engine (per-class, per-attribute interval overrides, e.g., dead-end mains flushed semi-annually)
-- [ ] Regulatory compliance dashboard (MECP / AWWA / O. Reg. 588/17 overdue and due-this-quarter tracking)
-- [ ] Geographically clustered batch route work order generation with map preview before commit
-- [ ] Closed-loop field-to-planner defect intake (seized valves, frozen services, PACP defects auto-queued into planner backlog)
-- [ ] 90-day crew workload forecast vs. capacity + deferred-PM aging backlog manager
-- [ ] Multi-year inspection programs (PACP CCTV and manhole condition cycles)
+- [x] Conditional JSONB PM rule engine (per-class, per-attribute interval overrides, e.g., dead-end mains flushed semi-annually)
+- [x] Regulatory compliance dashboard (MECP / AWWA / O. Reg. 588/17 overdue and due-this-quarter tracking)
+- [x] Geographically clustered batch route work order generation with map preview before commit
+- [x] Closed-loop field-to-planner defect intake (seized valves, frozen services, PACP defects auto-queued into planner backlog)
+- [x] 90-day crew workload forecast vs. capacity + deferred-PM aging backlog manager
+- [x] Multi-year inspection programs (PACP CCTV and manhole condition cycles)
 
 ### Dispatcher Workspace
-- [ ] Live operational map with clocked-in crew status (`available`, `en-route`, `on-site`, `out-of-service`) and equipment kits
-- [ ] Priority-sorted incoming queue with per-priority SLA timers and 1-click nearest-crew assignment
-- [ ] Templated caller SMS/email status updates
-- [ ] Shift handoff and after-hours on-call escalation log
+- [x] Live operational map with clocked-in crew status (`available`, `en-route`, `on-site`, `out-of-service`) and equipment kits
+- [x] Priority-sorted incoming queue with per-priority SLA timers and 1-click nearest-crew assignment
+- [x] Templated caller SMS/email status updates
+- [x] Shift handoff and after-hours on-call escalation log

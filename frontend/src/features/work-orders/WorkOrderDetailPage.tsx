@@ -19,6 +19,7 @@ import { inferIncidentKind } from "../../lib/incidentReportsApi";
 import { ActivityTimeline } from "../activity/ActivityTimeline";
 import { QuickCloseoutBar } from "../field";
 import { LinkedItems } from "../links/LinkedItems";
+import { BactiChecklistCard } from "../scada";
 import { AreaChips } from "../tasks/AreaChips";
 import { ProcedureRunner } from "../tasks/ProcedureRunner";
 import { getTaskDefinition, type TaskDefinitionRead } from "../tasks/api";
@@ -386,6 +387,20 @@ export function WorkOrderDetailPage() {
         assigneeEmployeeNumber={wo.assignee_employee_number}
         canAssign={(isAdmin || isSupervisor) && !isLocked}
       />
+
+      {(wo.category === "main_break" ||
+        wo.category === "flushing" ||
+        (wo.asset_uid ?? "").startsWith("WAT-")) && (
+        <BactiChecklistCard
+          mode="work-order"
+          woNumber={wo.wo_number}
+          assetUid={wo.asset_uid ?? undefined}
+          breakRepairedAt={wo.completed_at ?? undefined}
+          tenantSlug={slug}
+          canOroClear={isAdmin || isSupervisor}
+          readOnly={!canWrite || isLocked}
+        />
+      )}
 
       <ContractorSection
         wo={wo as WorkOrderWithContracting}

@@ -1,7 +1,7 @@
 """Tenant-scoped read-only SCADA/AMI telemetry tables and O. Reg. 170/03 2-step bacti checklist.
 
 Revision ID: 0046_scada_and_bacti
-Revises: 0044_incident_reports
+Revises: 0045_dispatcher_ops
 Create Date: 2026-12-15 17:35:00.000000
 """
 
@@ -13,7 +13,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0046_scada_and_bacti"
-down_revision = "0044_incident_reports"
+down_revision = "0045_dispatcher_ops"
 branch_labels = None
 depends_on = None
 

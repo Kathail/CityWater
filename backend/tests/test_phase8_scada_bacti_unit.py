@@ -191,4 +191,4 @@ def test_audit_actions_and_migration_0046_metadata():
     spec.loader.exec_module(mod)
     assert mod.revision == "0046_scada_and_bacti"
     assert len(mod.revision) <= 32
-    assert mod.down_revision == "0044_incident_reports"
+    assert mod.down_revision == "0045_dispatcher_ops"

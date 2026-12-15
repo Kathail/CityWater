@@ -297,6 +297,7 @@ function TenantShellContent() {
 
       <p className="section-label mb-1.5 mt-4 px-3">Plan</p>
       <nav aria-label="Planning" className="flex flex-col gap-0">
+        {navLink(`/${encodedSlug}/planner`, "Planner")}
         {canPlan && navLink(`/${encodedSlug}/operators`, "Operators")}
         {canPlan && navLink(`/${encodedSlug}/planning`, "Day roster")}
         {navLink(`/${encodedSlug}/schedules`, "Schedules")}

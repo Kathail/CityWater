@@ -475,18 +475,19 @@ def test_migration_0045_downgrade_and_upgrade_reversible(app):
 
     # Downgrade to 0044 and verify clean removal
     db.session.remove()
-    flask_migrate_downgrade(revision="0044_incident_reports")
-    inspector = inspect(db.engine)
-    assert "dispatch_handoff_log" not in inspector.get_table_names()
-    assert "caller_notification_log" not in inspector.get_table_names()
-    crew_cols_after_down = {c["name"] for c in inspector.get_columns("crew")}
-    assert not (
-        {"dispatch_status", "equipment_kits", "current_location", "status_updated_at", "active_work_order_id"}
-        & crew_cols_after_down
-    )
-
-    # Upgrade back to 0045 and verify clean restoration
-    flask_migrate_upgrade(revision="0045_dispatcher_ops")
+    try:
+        flask_migrate_downgrade(revision="0044_incident_reports")
+        inspector = inspect(db.engine)
+        assert "dispatch_handoff_log" not in inspector.get_table_names()
+        assert "caller_notification_log" not in inspector.get_table_names()
+        crew_cols_after_down = {c["name"] for c in inspector.get_columns("crew")}
+        assert not (
+            {"dispatch_status", "equipment_kits", "current_location", "status_updated_at", "active_work_order_id"}
+            & crew_cols_after_down
+        )
+    finally:
+        # Upgrade back to head and verify clean restoration
+        flask_migrate_upgrade(revision="head")
     inspector = inspect(db.engine)
     assert "dispatch_handoff_log" in inspector.get_table_names()
     assert "caller_notification_log" in inspector.get_table_names()

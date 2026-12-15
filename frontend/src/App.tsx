@@ -100,6 +100,9 @@ const MapPage = lazy(() => import("./features/map").then((m) => ({ default: m.Ma
 const OperatorsPage = lazy(() =>
   import("./features/operators/OperatorsPage").then((m) => ({ default: m.OperatorsPage })),
 );
+const PlannerWorkspacePage = lazy(() =>
+  import("./features/planner").then((m) => ({ default: m.PlannerWorkspacePage })),
+);
 const PlanningPage = lazy(() =>
   import("./features/planning/PlanningPage").then((m) => ({ default: m.PlanningPage })),
 );
@@ -187,6 +190,7 @@ function titleForPath(pathname: string): string {
     "service-requests": "Service requests",
     reports: "Reports",
     schedules: "Schedules",
+    planner: "Maintenance planner",
     planning: "Day roster",
     operators: "Operators",
     profile: "Profile",
@@ -290,6 +294,7 @@ const router = createBrowserRouter(
         <Route path="reports" element={lazyElement(<ReportsPage />)} />
         <Route path="reports/:reportSlug" element={lazyElement(<ReportDetailPage />)} />
         <Route path="schedules" element={lazyElement(<SchedulesPage />)} />
+        <Route path="planner" element={lazyElement(<PlannerWorkspacePage />)} />
         <Route path="planning" element={lazyElement(<PlanningPage />)} />
         <Route path="operators" element={lazyElement(<OperatorsPage />)} />
         <Route path="profile" element={lazyElement(<ProfilePage />)} />

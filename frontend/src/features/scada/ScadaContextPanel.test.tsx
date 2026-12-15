@@ -267,7 +267,7 @@ describe("ScadaContextPanel", () => {
       "/api/v1/scada/webhook-secret",
       expect.objectContaining({
         method: "POST",
-        body: JSON.stringify({ auto_intake: true }),
+        body: JSON.stringify({ scada_auto_intake: true }),
       }),
     );
   });

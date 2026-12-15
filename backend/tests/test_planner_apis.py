@@ -671,15 +671,16 @@ def test_migration_0047_reversibility(app):
     pm_indexes = {idx["name"] for idx in inspector.get_indexes("pm_rule")}
     assert "ix_pm_rule_attr_match_gin" in pm_indexes
 
-    # Downgrade 0047 -> 0044 and verify clean teardown
+    # Downgrade 0047 -> 0046 and verify clean teardown
     db.session.remove()
-    flask_migrate_downgrade(revision="0044_incident_reports")
-    inspector = sa_inspect(db.engine)
-    for tbl in ("pm_rule", "planner_backlog_item", "inspection_program"):
-        assert not inspector.has_table(tbl), f"table {tbl} should be dropped on downgrade"
-
-    # Re-upgrade cleanly back to head
-    flask_migrate_upgrade(revision="head")
+    try:
+        flask_migrate_downgrade(revision="0046_scada_and_bacti")
+        inspector = sa_inspect(db.engine)
+        for tbl in ("pm_rule", "planner_backlog_item", "inspection_program"):
+            assert not inspector.has_table(tbl), f"table {tbl} should be dropped on downgrade"
+    finally:
+        # Re-upgrade cleanly back to head
+        flask_migrate_upgrade(revision="head")
     inspector = sa_inspect(db.engine)
     for tbl in ("pm_rule", "planner_backlog_item", "inspection_program"):
         assert inspector.has_table(tbl), f"table {tbl} should be recreated on re-upgrade"
