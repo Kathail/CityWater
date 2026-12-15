@@ -52,9 +52,9 @@ const GROUPS: Group[] = [
   {
     id: "inspections",
     label: "Inspections",
-    description: "Pass / fail trends across asset classes and time.",
+    description: "Pass / fail trends and PACP capital rehabilitation rankings.",
     iconKey: "ins",
-    matchSlugs: ["inspection-summary"],
+    matchSlugs: ["inspection-summary", "pacp-rehab"],
   },
 ];
 

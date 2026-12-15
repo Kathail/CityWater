@@ -358,3 +358,155 @@ def condition_criticality_matrix(*, domain: str | None = None) -> ReportResult:
         headers=["Condition (1-5)", "Criticality (1-5)", "Asset count"],
         rows=rows,
     )
+
+
+def compute_pacp_rehab_score(
+    *,
+    structural_qr: int | None,
+    om_qr: int | None,
+    criticality: int | None,
+    defect_count: int,
+) -> tuple[int, str]:
+    """Compute a deterministic PACP capital rehabilitation priority score and tier."""
+    s_qr = max(0, min(5, int(structural_qr or 0)))
+    o_qr = max(0, min(5, int(om_qr or 0)))
+    crit = max(1, min(5, int(criticality or 3)))
+    defects = max(0, int(defect_count))
+    score = s_qr * 20 + o_qr * 10 + crit * 8 + min(defects, 20)
+    if s_qr >= 4 or score >= 110:
+        tier = "Immediate rehab"
+    elif s_qr == 3 or o_qr >= 4 or score >= 80:
+        tier = "Short-term plan"
+    else:
+        tier = "Monitor / O&M"
+    return score, tier
+
+
+def pacp_rehab_prioritization(
+    *,
+    domain: str | None = None,
+    min_grade: str | None = None,
+) -> ReportResult:
+    """Rank inspected sewer/storm mains by latest PACP structural/O&M ratings,
+    defect count, and asset criticality for capital rehab prioritization."""
+    if domain is not None and domain not in DOMAINS:
+        raise ValidationError(f"`domain` must be one of {DOMAINS}", code="bad_domain")
+
+    parsed_min_grade: int | None = None
+    if min_grade is not None and min_grade != "":
+        try:
+            parsed_min_grade = int(min_grade)
+        except ValueError as e:
+            raise ValidationError("`min_grade` must be an integer 1..5", code="bad_min_grade") from e
+        if not 1 <= parsed_min_grade <= 5:
+            raise ValidationError("`min_grade` must be between 1 and 5", code="bad_min_grade")
+
+    latest_cctv = (
+        select(
+            Inspection.asset_id.label("asset_id"),
+            Inspection.inspection_number.label("inspection_number"),
+            Inspection.performed_at.label("performed_at"),
+            Inspection.overall_condition.label("overall_condition"),
+            Inspection.data.label("data"),
+        )
+        .where(
+            Inspection.kind == "cctv",
+            Inspection.asset_id.is_not(None),
+        )
+        .distinct(Inspection.asset_id)
+        .order_by(Inspection.asset_id, Inspection.performed_at.desc(), Inspection.id.desc())
+        .subquery()
+    )
+
+    stmt = (
+        select(
+            Asset.asset_uid,
+            AssetClass.name,
+            Asset.material,
+            Asset.diameter_mm,
+            Asset.length_m,
+            Asset.criticality,
+            latest_cctv.c.inspection_number,
+            latest_cctv.c.performed_at,
+            latest_cctv.c.data,
+        )
+        .join(AssetClass, Asset.class_code == AssetClass.code)
+        .join(latest_cctv, latest_cctv.c.asset_id == Asset.id)
+        .where(Asset.status == "active")
+    )
+    if domain:
+        stmt = stmt.where(AssetClass.domain == domain)
+
+    scored_rows: list[tuple[int, str, list[Any]]] = []
+    for (
+        asset_uid,
+        class_name,
+        material,
+        diameter_mm,
+        length_m,
+        criticality,
+        ins_number,
+        performed_at,
+        data,
+    ) in db.session.execute(stmt).all():
+        payload = data if isinstance(data, dict) else {}
+        ratings = payload.get("ratings") if isinstance(payload.get("ratings"), dict) else {}
+        observations = payload.get("observations") if isinstance(payload.get("observations"), list) else []
+        s_qr = ratings.get("structural_qr")
+        o_qr = ratings.get("om_qr")
+        peak_grade = max(int(s_qr or 0), int(o_qr or 0))
+        if parsed_min_grade is not None and peak_grade < parsed_min_grade:
+            continue
+        score, tier = compute_pacp_rehab_score(
+            structural_qr=s_qr,
+            om_qr=o_qr,
+            criticality=criticality,
+            defect_count=len(observations),
+        )
+        scored_rows.append(
+            (
+                score,
+                asset_uid,
+                [
+                    asset_uid,
+                    class_name or "",
+                    material or "",
+                    diameter_mm if diameter_mm is not None else "",
+                    float(length_m) if length_m is not None else "",
+                    criticality if criticality is not None else "",
+                    s_qr if s_qr is not None else "",
+                    o_qr if o_qr is not None else "",
+                    len(observations),
+                    score,
+                    tier,
+                    ins_number,
+                    performed_at.date().isoformat() if performed_at else "",
+                ],
+            )
+        )
+
+    scored_rows.sort(key=lambda item: (-item[0], item[1]))
+    subtitle_parts = [f"Domain: {domain}" if domain else "All domains"]
+    if parsed_min_grade is not None:
+        subtitle_parts.append(f"min grade ≥ {parsed_min_grade}")
+
+    return ReportResult(
+        title="PACP rehabilitation prioritization",
+        subtitle=" · ".join(subtitle_parts),
+        headers=[
+            "Asset UID",
+            "Class",
+            "Material",
+            "Diameter (mm)",
+            "Length (m)",
+            "Criticality",
+            "Structural QR",
+            "O&M QR",
+            "Defects",
+            "Rehab score",
+            "Action tier",
+            "Latest CCTV",
+            "Surveyed",
+        ],
+        rows=[row for _, _, row in scored_rows],
+    )

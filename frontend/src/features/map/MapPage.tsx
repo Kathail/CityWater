@@ -226,6 +226,12 @@ export function MapPage() {
   );
   const [showWos, setShowWos] = usePersistedState("map.showWos", true, undefined, slug);
   const [showSrs, setShowSrs] = usePersistedState("map.showSrs", true, undefined, slug);
+  const [showHydrantFlow, setShowHydrantFlow] = usePersistedState(
+    "map.showHydrantFlow",
+    false,
+    undefined,
+    slug,
+  );
   const [areaKindsVisible, setAreaKindsVisible] = usePersistedState<Set<string>>(
     "map.areaKinds",
     new Set(),
@@ -263,6 +269,7 @@ export function MapPage() {
   // bug the operator hit.
   const showWosRef = useRef(showWos);
   const showSrsRef = useRef(showSrs);
+  const showHydrantFlowRef = useRef(showHydrantFlow);
   const visibleClassesRef = useRef(visibleClasses);
   const areaKindsVisibleRef = useRef(areaKindsVisible);
   useEffect(() => {
@@ -271,6 +278,9 @@ export function MapPage() {
   useEffect(() => {
     showSrsRef.current = showSrs;
   }, [showSrs]);
+  useEffect(() => {
+    showHydrantFlowRef.current = showHydrantFlow;
+  }, [showHydrantFlow]);
   useEffect(() => {
     visibleClassesRef.current = visibleClasses;
   }, [visibleClasses]);
@@ -583,6 +593,10 @@ export function MapPage() {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
       });
+      map.addSource("op-hydrants", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      });
       map.addSource("op-areas", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
@@ -675,6 +689,29 @@ export function MapPage() {
         TONE_HEX.neutral,
       ];
       map.addLayer({
+        id: "op-hydrants-layer",
+        type: "circle",
+        source: "op-hydrants",
+        paint: {
+          "circle-radius": 7,
+          "circle-color": [
+            "match",
+            ["get", "color_class"],
+            "blue",
+            "#3b82f6",
+            "green",
+            "#22c55e",
+            "orange",
+            "#f97316",
+            "red",
+            "#ef4444",
+            "#64748b",
+          ],
+          "circle-stroke-width": 1.5,
+          "circle-stroke-color": "#020617",
+        },
+      });
+      map.addLayer({
         id: "op-wos-layer",
         type: "circle",
         source: "op-wos",
@@ -715,6 +752,11 @@ export function MapPage() {
       }
       map.setLayoutProperty("op-wos-layer", "visibility", showWosRef.current ? "visible" : "none");
       map.setLayoutProperty("op-srs-layer", "visibility", showSrsRef.current ? "visible" : "none");
+      map.setLayoutProperty(
+        "op-hydrants-layer",
+        "visibility",
+        showHydrantFlowRef.current ? "visible" : "none",
+      );
 
       // Service-area filter — empty Set means "show no areas" (the
       // explicit __NONE__ filter the area-kinds effect uses below).
@@ -790,6 +832,11 @@ export function MapPage() {
       (map.getSource("op-areas") as maplibregl.GeoJSONSource | undefined)?.setData(
         overlays.service_areas,
       );
+      if (overlays.hydrant_flow) {
+        (map.getSource("op-hydrants") as maplibregl.GeoJSONSource | undefined)?.setData(
+          overlays.hydrant_flow,
+        );
+      }
     }
     if (map.isStyleLoaded() && map.getSource("op-wos")) {
       update();
@@ -823,7 +870,7 @@ export function MapPage() {
     if (map.getLayer("op-areas-line")) map.setFilter("op-areas-line", filter);
   }, [areaKindsVisible, tileLayersQuery.data, basemap, layersAddedTick]);
 
-  // WO / SR overlay visibility (re-applies on layersAddedTick too).
+  // WO / SR / NFPA hydrant flow overlay visibility (re-applies on layersAddedTick too).
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -833,7 +880,14 @@ export function MapPage() {
     if (map.getLayer("op-srs-layer")) {
       map.setLayoutProperty("op-srs-layer", "visibility", showSrs ? "visible" : "none");
     }
-  }, [showWos, showSrs, tileLayersQuery.data, basemap, layersAddedTick]);
+    if (map.getLayer("op-hydrants-layer")) {
+      map.setLayoutProperty(
+        "op-hydrants-layer",
+        "visibility",
+        showHydrantFlow ? "visible" : "none",
+      );
+    }
+  }, [showWos, showSrs, showHydrantFlow, tileLayersQuery.data, basemap, layersAddedTick]);
 
   // Bind click + contextmenu handlers
   useEffect(() => {
@@ -1035,10 +1089,13 @@ export function MapPage() {
         onBasemapChange={setBasemap}
         showWos={showWos}
         showSrs={showSrs}
+        showHydrantFlow={showHydrantFlow}
         onToggleWos={setShowWos}
         onToggleSrs={setShowSrs}
+        onToggleHydrantFlow={setShowHydrantFlow}
         woCount={overlaysQuery.data?.open_wos.features.length ?? 0}
         srCount={overlaysQuery.data?.active_srs.features.length ?? 0}
+        hydrantFlowCount={overlaysQuery.data?.hydrant_flow?.features.length ?? 0}
         serviceAreas={overlaysQuery.data?.service_areas.features ?? []}
         areaKindsVisible={areaKindsVisible}
         onToggleAreaKind={(kind, on) =>

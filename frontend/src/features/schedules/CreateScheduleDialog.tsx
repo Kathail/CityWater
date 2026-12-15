@@ -1,8 +1,10 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { Modal } from "../../components/Modal";
 import { ApiError } from "../../lib/apiClient";
+import { listAdminServiceAreas, listAssetClasses } from "../admin/api";
 import { type ScheduleKind } from "./api";
 import { useCreateSchedule } from "./hooks";
 
@@ -59,11 +61,22 @@ export function CreateScheduleDialog({ onClose, initial }: Props) {
   const [description, setDescription] = useState(initial?.description ?? "");
   const [rrule, setRrule] = useState(initial?.rrule ?? "FREQ=MONTHLY;BYMONTHDAY=1");
   const [assetUid, setAssetUid] = useState("");
+  const [assetClassCode, setAssetClassCode] = useState("");
+  const [serviceAreaId, setServiceAreaId] = useState("");
   const [woCategory, setWoCategory] = useState(initial?.woCategory ?? "repair");
   const [woTitle, setWoTitle] = useState("");
   const [woPriority, setWoPriority] = useState("normal");
   const [insKind, setInsKind] = useState(initial?.insKind ?? "manhole");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const classesQuery = useQuery({
+    queryKey: ["asset-classes"],
+    queryFn: listAssetClasses,
+  });
+  const areasQuery = useQuery({
+    queryKey: ["service-areas", "lite"],
+    queryFn: () => listAdminServiceAreas(false),
+  });
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -74,6 +87,12 @@ export function CreateScheduleDialog({ onClose, initial }: Props) {
             category: woCategory,
             priority: woPriority,
             title: woTitle.trim() || name.trim(),
+            ...(assetUid.trim()
+              ? {}
+              : {
+                  ...(assetClassCode ? { asset_class_code: assetClassCode } : {}),
+                  ...(serviceAreaId ? { service_area_id: Number.parseInt(serviceAreaId, 10) } : {}),
+                }),
           }
         : { kind: insKind };
     try {
@@ -219,6 +238,42 @@ export function CreateScheduleDialog({ onClose, initial }: Props) {
                 </select>
               </label>
             </div>
+            {!assetUid.trim() && (
+              <div className="grid grid-cols-1 gap-2 border-t border-dashed border-slate-800 pt-2 sm:grid-cols-2">
+                <label className="block text-sm">
+                  <span className="text-slate-300">Class-wide route scope (optional)</span>
+                  <select
+                    className="input"
+                    value={assetClassCode}
+                    onChange={(e) => setAssetClassCode(e.target.value)}
+                  >
+                    <option value="">None (ad-hoc WO)</option>
+                    {(classesQuery.data ?? [])
+                      .filter((c) => c.is_active)
+                      .map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.code} · {c.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label className="block text-sm">
+                  <span className="text-slate-300">Service area filter (optional)</span>
+                  <select
+                    className="input"
+                    value={serviceAreaId}
+                    onChange={(e) => setServiceAreaId(e.target.value)}
+                  >
+                    <option value="">All areas</option>
+                    {(areasQuery.data?.items ?? []).map((a) => (
+                      <option key={a.id} value={String(a.id)}>
+                        {a.name} ({a.code})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
           </div>
         ) : (
           <div className="surface space-y-2 p-3">

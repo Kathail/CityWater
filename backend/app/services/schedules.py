@@ -18,15 +18,28 @@ from datetime import UTC, datetime
 from typing import Any
 
 from dateutil.rrule import rrulestr
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.errors import ValidationError
 from app.extensions import db
-from app.models import Crew, Inspection, Schedule, User, WorkOrder, WorkOrderAsset, WorkOrderTask, WoTemplate
+from app.models import (
+    Asset,
+    Crew,
+    Inspection,
+    Schedule,
+    ServiceArea,
+    User,
+    WorkOrder,
+    WorkOrderAsset,
+    WorkOrderTask,
+    WoTemplate,
+)
 from app.services.inspection_number import next_inspection_number
 from app.services.wo_number import next_wo_number
 
 logger = logging.getLogger(__name__)
+
+MAX_SCHEDULE_ROUTE_STOPS = 200
 
 
 def _verify_tenant_ref(
@@ -75,6 +88,39 @@ def next_occurrence_after(rule: str, after: datetime) -> datetime | None:
     return nxt
 
 
+def _resolve_scope_asset_ids(schedule: Schedule, spec: dict[str, Any], *, cross_tenant: bool = False) -> list[int]:
+    """Resolve matching active assets for class-wide / service-area recurring PM
+    schedules (SPEC §3.10). Returns an ordered list of up to MAX_SCHEDULE_ROUTE_STOPS
+    asset IDs scoped strictly to `schedule.tenant_id`."""
+    class_code = spec.get("asset_class_code")
+    raw_area_id = spec.get("service_area_id")
+    if not class_code and raw_area_id is None:
+        return []
+
+    area_id = _verify_tenant_ref(ServiceArea, raw_area_id, schedule.tenant_id, cross_tenant=cross_tenant)
+    if raw_area_id is not None and area_id is None:
+        return []
+
+    stmt = select(Asset.id).where(
+        Asset.tenant_id == schedule.tenant_id,
+        Asset.status == "active",
+        Asset.deleted_at.is_(None),
+    )
+    if isinstance(class_code, str) and class_code.strip():
+        stmt = stmt.where(Asset.class_code == class_code.strip())
+    if area_id is not None:
+        stmt = stmt.join(ServiceArea, func.ST_Intersects(ServiceArea.geom, Asset.geom)).where(
+            ServiceArea.id == area_id,
+            ServiceArea.tenant_id == schedule.tenant_id,
+            ServiceArea.deleted_at.is_(None),
+        )
+    stmt = stmt.order_by(Asset.asset_uid).limit(MAX_SCHEDULE_ROUTE_STOPS)
+    if cross_tenant:
+        # justified: CLI cron runs cross-tenant; query explicitly scopes Asset and ServiceArea by schedule.tenant_id
+        stmt = stmt.execution_options(skip_tenant_filter=True)
+    return list(db.session.scalars(stmt).all())
+
+
 def _instantiate_work_order(schedule: Schedule, now: datetime, *, cross_tenant: bool = False) -> WorkOrder:
     spec = schedule.spec or {}
 
@@ -102,6 +148,13 @@ def _instantiate_work_order(schedule: Schedule, now: datetime, *, cross_tenant: 
     assigned_to = _verify_tenant_ref(User, spec.get("assigned_to"), schedule.tenant_id, cross_tenant=cross_tenant)
     crew_id = _verify_tenant_ref(Crew, spec.get("crew_id"), schedule.tenant_id, cross_tenant=cross_tenant)
 
+    route_asset_ids: list[int] = []
+    if schedule.asset_id is not None:
+        route_asset_ids = [schedule.asset_id]
+    else:
+        route_asset_ids = _resolve_scope_asset_ids(schedule, spec, cross_tenant=cross_tenant)
+    primary_asset_id = route_asset_ids[0] if route_asset_ids else None
+
     wo_number = next_wo_number(tenant_id=schedule.tenant_id)
     wo = WorkOrder(
         tenant_id=schedule.tenant_id,
@@ -112,7 +165,7 @@ def _instantiate_work_order(schedule: Schedule, now: datetime, *, cross_tenant: 
         status="open",
         title=spec.get("title") or schedule.name,
         description=spec.get("description") or (template.instructions if template else None),
-        asset_id=schedule.asset_id,
+        asset_id=primary_asset_id,
         scheduled_for=now,
         due_by=spec.get("due_by"),
         assigned_to=assigned_to,
@@ -125,14 +178,14 @@ def _instantiate_work_order(schedule: Schedule, now: datetime, *, cross_tenant: 
     db.session.add(wo)
     db.session.flush()
 
-    if schedule.asset_id is not None:
+    for idx, aid in enumerate(route_asset_ids, start=1):
         db.session.add(
             WorkOrderAsset(
                 work_order_id=wo.id,
-                asset_id=schedule.asset_id,
+                asset_id=aid,
                 tenant_id=wo.tenant_id,
-                role="primary",
-                sequence=1,
+                role="primary" if idx == 1 else "affected",
+                sequence=idx,
                 created_at=now,
             )
         )

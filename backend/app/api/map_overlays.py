@@ -18,7 +18,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from app.errors import ValidationError
 from app.extensions import db
-from app.models import Asset, ServiceArea, ServiceRequest, WorkOrder
+from app.models import Asset, Inspection, ServiceArea, ServiceRequest, WorkOrder
 from app.services.permissions import user_roles
 
 map_overlays_bp = Blueprint("map_overlays", __name__, url_prefix="/api/v1/map")
@@ -58,6 +58,7 @@ def get_overlays():
             "open_wos": _wo_features(envelope=envelope),
             "active_srs": _sr_features(envelope=envelope),
             "service_areas": _service_area_features(envelope=envelope),
+            "hydrant_flow": _hydrant_flow_features(envelope=envelope),
         }
     )
 
@@ -195,6 +196,80 @@ def _sr_features(*, envelope: Any | None = None) -> dict[str, Any]:
                     "reported_at": r.reported_at.isoformat() if r.reported_at else None,
                     "reported_address": r.reported_address,
                     "asset_uid": r.asset_uid,
+                },
+            }
+        )
+    return {"type": "FeatureCollection", "features": features}
+
+
+def _hydrant_flow_features(*, envelope: Any | None = None) -> dict[str, Any]:
+    """NFPA 291 color-coded hydrant flow overlay.
+
+    Joins active `WAT_HYD` assets against their latest `hydrant_flow`
+    inspection (via Postgres DISTINCT ON) so dispatchers and fire-flow
+    planners can toggle an instant NFPA 291 rating layer on the map.
+    """
+    latest_flow = (
+        select(
+            Inspection.asset_id.label("asset_id"),
+            Inspection.inspection_number.label("inspection_number"),
+            Inspection.performed_at.label("performed_at"),
+            Inspection.data.label("data"),
+        )
+        .where(
+            Inspection.kind == "hydrant_flow",
+            Inspection.asset_id.is_not(None),
+        )
+        .distinct(Inspection.asset_id)
+        .order_by(Inspection.asset_id, Inspection.performed_at.desc(), Inspection.id.desc())
+        .subquery()
+    )
+
+    stmt = (
+        select(
+            Asset.asset_uid,
+            Asset.status,
+            Asset.address_cached,
+            cast(func.ST_AsGeoJSON(func.ST_PointOnSurface(Asset.geom)), JSONB).label("geom_json"),
+            latest_flow.c.inspection_number,
+            latest_flow.c.performed_at,
+            latest_flow.c.data,
+        )
+        .outerjoin(latest_flow, latest_flow.c.asset_id == Asset.id)
+        .where(
+            Asset.class_code == "WAT_HYD",
+            Asset.status == "active",
+        )
+    )
+    if envelope is not None:
+        stmt = stmt.where(func.ST_Intersects(Asset.geom, envelope))
+    rows = db.session.execute(stmt.order_by(Asset.asset_uid).limit(_MAX_OVERLAY_FEATURES)).all()
+
+    features: list[dict[str, Any]] = []
+    for r in rows:
+        if not r.geom_json:
+            continue
+        data = r.data if isinstance(r.data, dict) else {}
+        nfpa_class = data.get("color_class")
+        if nfpa_class not in {"blue", "green", "orange", "red"}:
+            nfpa_class = "untested"
+        features.append(
+            {
+                "type": "Feature",
+                "geometry": r.geom_json,
+                "properties": {
+                    "kind": "hydrant_flow",
+                    "asset_uid": r.asset_uid,
+                    "class_code": "WAT_HYD",
+                    "domain": "water",
+                    "status": r.status,
+                    "address_cached": r.address_cached,
+                    "color_class": nfpa_class,
+                    "gpm_at_20psi": data.get("calc_gpm_at_20psi"),
+                    "static_psi": data.get("static_psi"),
+                    "residual_psi": data.get("residual_psi"),
+                    "inspection_number": r.inspection_number,
+                    "performed_at": r.performed_at.isoformat() if r.performed_at else None,
                 },
             }
         )

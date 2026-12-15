@@ -18,6 +18,7 @@ from app.services.reports import (
     break_history,
     condition_criticality_matrix,
     inspection_summary,
+    pacp_rehab_prioritization,
     wo_summary,
 )
 
@@ -165,6 +166,18 @@ def list_reports() -> Response:
                 "description": "Asset counts by condition (1-5) × criticality (1-5).",
                 "filters": [{"name": "domain", "type": "domain"}],
             },
+            {
+                "slug": "pacp-rehab",
+                "title": "PACP rehab prioritization",
+                "description": (
+                    "Sewer and storm mains ranked by latest CCTV PACP structural/O&M Quick Rating, "
+                    "defect count, and criticality."
+                ),
+                "filters": [
+                    {"name": "domain", "type": "domain"},
+                    {"name": "min_grade", "type": "number"},
+                ],
+            },
         ]
     )
 
@@ -218,5 +231,15 @@ reports_bp.add_url_rule(
         "condition-criticality-matrix",
         condition_criticality_matrix,
         domain="domain",
+    ),
+)
+reports_bp.add_url_rule(
+    "/pacp-rehab",
+    view_func=_route(
+        "pacp_rehab_prioritization",
+        "pacp-rehab",
+        pacp_rehab_prioritization,
+        domain="domain",
+        min_grade="min_grade",
     ),
 )

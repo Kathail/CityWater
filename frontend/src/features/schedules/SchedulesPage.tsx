@@ -156,7 +156,7 @@ export function SchedulesPage() {
                   RRULE
                 </th>
                 <th scope="col" className="px-3 py-2">
-                  Asset
+                  Scope
                 </th>
                 <th scope="col" className="px-3 py-2">
                   Next run
@@ -221,6 +221,17 @@ function Row({ schedule, canManage }: { schedule: ScheduleRead; canManage: boole
             >
               {schedule.asset_uid}
             </Link>
+          ) : schedule.spec?.asset_class_code || schedule.spec?.service_area_id ? (
+            <span className="text-signal">
+              {[
+                schedule.spec.asset_class_code ? String(schedule.spec.asset_class_code) : null,
+                schedule.spec.service_area_id
+                  ? `Area #${String(schedule.spec.service_area_id)}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
           ) : (
             <Dash />
           )}

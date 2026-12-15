@@ -50,6 +50,21 @@ export interface ServiceAreaFeatureProps {
   color: string | null;
 }
 
+export interface HydrantFlowFeatureProps {
+  kind: "hydrant_flow";
+  asset_uid: string;
+  class_code: string;
+  domain: string;
+  status: string;
+  address_cached: string | null;
+  color_class: "blue" | "green" | "orange" | "red" | "untested";
+  gpm_at_20psi: number | null;
+  static_psi: number | null;
+  residual_psi: number | null;
+  inspection_number: string | null;
+  performed_at: string | null;
+}
+
 export interface MapOverlays {
   open_wos: GeoJSON.FeatureCollection<GeoJSON.Point, WoFeatureProps>;
   active_srs: GeoJSON.FeatureCollection<GeoJSON.Point, SrFeatureProps>;
@@ -57,6 +72,7 @@ export interface MapOverlays {
     GeoJSON.MultiPolygon | GeoJSON.Polygon,
     ServiceAreaFeatureProps
   >;
+  hydrant_flow?: GeoJSON.FeatureCollection<GeoJSON.Point, HydrantFlowFeatureProps>;
 }
 
 export function getMapOverlays(): Promise<MapOverlays> {

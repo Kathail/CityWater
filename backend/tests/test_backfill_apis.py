@@ -19,24 +19,29 @@ BOX_POLY = {
 }
 
 
-def test_service_areas_crud_spatial_containing_and_cycle_guard(app, tenant, admin_client, tech_client):
+def _switch_user(client, slug: str, email: str) -> None:
+    client.post("/api/v1/auth/logout")
+    login_client(client, slug, email)
+
+
+def test_service_areas_crud_spatial_containing_and_cycle_guard(app, client, tenant, admin_user, tech_user):
     other_tenant = make_tenant(slug="area-other", name="Other Area Water")
     make_user(other_tenant, email="admin@area-other.io", role_codes=["admin"])
     db.session.commit()
-    other_client = app.test_client()
-    login_client(other_client, "area-other", "admin@area-other.io")
 
     # Tech cannot create service areas.
+    login_client(client, "acme", "tech@acme.io")
     assert (
-        tech_client.post(
+        client.post(
             "/api/v1/service-areas",
             json={"code": "BLK", "name": "Blocked", "kind": "maintenance", "geometry": BOX_POLY},
         ).status_code
         == 403
     )
 
-    # Create parent and child areas.
-    r1 = admin_client.post(
+    # Admin creates parent and child areas.
+    _switch_user(client, "acme", "admin@acme.io")
+    r1 = client.post(
         "/api/v1/service-areas",
         json={
             "code": "NORTH",
@@ -49,7 +54,7 @@ def test_service_areas_crud_spatial_containing_and_cycle_guard(app, tenant, admi
     assert r1.status_code == 201
     parent = r1.get_json()
 
-    r2 = admin_client.post(
+    r2 = client.post(
         "/api/v1/service-areas",
         json={
             "code": "NORTH_SUB",
@@ -63,11 +68,21 @@ def test_service_areas_crud_spatial_containing_and_cycle_guard(app, tenant, admi
     child = r2.get_json()
 
     # Cycle guard rejects setting parent's parent to child.
-    cycle = admin_client.patch(f"/api/v1/service-areas/{parent['id']}", json={"parent_id": child["id"]})
+    cycle = client.patch(f"/api/v1/service-areas/{parent['id']}", json={"parent_id": child["id"]})
     assert cycle.status_code == 422
 
+    # Spatial containment query matches point inside box and misses outside.
+    inside = client.get("/api/v1/service-areas/containing?lon=-79.40&lat=43.65")
+    assert inside.status_code == 200
+    assert {a["code"] for a in inside.get_json()["items"]} == {"NORTH", "NORTH_SUB"}
+
+    outside = client.get("/api/v1/service-areas/containing?lon=-75.0&lat=45.0")
+    assert outside.status_code == 200
+    assert outside.get_json()["items"] == []
+
     # Cross-tenant parent is rejected.
-    cross_parent = other_client.post(
+    _switch_user(client, "area-other", "admin@area-other.io")
+    cross_parent = client.post(
         "/api/v1/service-areas",
         json={
             "code": "HIJACK",
@@ -79,21 +94,13 @@ def test_service_areas_crud_spatial_containing_and_cycle_guard(app, tenant, admi
     )
     assert cross_parent.status_code == 422
 
-    # Spatial containment query matches point inside box and misses outside.
-    inside = admin_client.get("/api/v1/service-areas/containing?lon=-79.40&lat=43.65")
-    assert inside.status_code == 200
-    assert {a["code"] for a in inside.get_json()["items"]} == {"NORTH", "NORTH_SUB"}
-
-    outside = admin_client.get("/api/v1/service-areas/containing?lon=-75.0&lat=45.0")
-    assert outside.status_code == 200
-    assert outside.get_json()["items"] == []
-
     # Soft delete hides area from list and detail.
-    assert admin_client.delete(f"/api/v1/service-areas/{child['id']}").status_code == 204
-    assert admin_client.get(f"/api/v1/service-areas/{child['id']}").status_code == 404
+    _switch_user(client, "acme", "admin@acme.io")
+    assert client.delete(f"/api/v1/service-areas/{child['id']}").status_code == 204
+    assert client.get(f"/api/v1/service-areas/{child['id']}").status_code == 404
 
 
-def test_map_overlays_and_history_visibility_scoping(app, tenant, admin_user, tech_user, admin_client, tech_client):
+def test_map_overlays_and_history_visibility_scoping(app, client, tenant, admin_user, tech_user):
     wo_mine = WorkOrder(
         tenant_id=tenant.id,
         wo_number="WO-OV-1",
@@ -119,14 +126,15 @@ def test_map_overlays_and_history_visibility_scoping(app, tenant, admin_user, te
     db.session.add_all([wo_mine, wo_other])
     db.session.commit()
 
-    # Admin sees both WOs on map overlays; tech sees only their assigned WO.
-    admin_ov = admin_client.get("/api/v1/map/overlays").get_json()
+    # Admin sees both WOs on map overlays and can view both histories.
+    login_client(client, "acme", "admin@acme.io")
+    admin_ov = client.get("/api/v1/map/overlays").get_json()
     assert {f["properties"]["wo_number"] for f in admin_ov["open_wos"]["features"]} == {"WO-OV-1", "WO-OV-2"}
+    assert client.get(f"/api/v1/history?entity_type=work_order&entity_id={wo_other.id}").status_code == 200
 
-    tech_ov = tech_client.get("/api/v1/map/overlays").get_json()
+    # Tech sees only their assigned WO on overlays and history.
+    _switch_user(client, "acme", "tech@acme.io")
+    tech_ov = client.get("/api/v1/map/overlays").get_json()
     assert {f["properties"]["wo_number"] for f in tech_ov["open_wos"]["features"]} == {"WO-OV-1"}
-
-    # History endpoint enforces the same per-user visibility check.
-    assert tech_client.get(f"/api/v1/history?entity_type=work_order&entity_id={wo_mine.id}").status_code == 200
-    assert tech_client.get(f"/api/v1/history?entity_type=work_order&entity_id={wo_other.id}").status_code == 404
-    assert admin_client.get(f"/api/v1/history?entity_type=work_order&entity_id={wo_other.id}").status_code == 200
+    assert client.get(f"/api/v1/history?entity_type=work_order&entity_id={wo_mine.id}").status_code == 200
+    assert client.get(f"/api/v1/history?entity_type=work_order&entity_id={wo_other.id}").status_code == 404

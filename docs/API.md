@@ -40,9 +40,9 @@ High-level catalog of CityWater HTTP endpoints and conventions.
 | History | `/history` | Per-entity audit timeline |
 | Users + Roles | `/users` | Tenant user management, profile fields, role assignment |
 | Invitations | `/invitations` | Admin-initiated invitations + public accept |
-| Reports | `/reports` | Single endpoint with `?type=` (break-history, wo-summary, inspection-summary, age-distribution, condition-criticality) — also CSV/PDF export |
+| Reports | `/reports` | Catalog (`GET /reports`) + per-report endpoints (`break-history`, `wo-summary`, `inspection-summary`, `age-distribution`, `condition-criticality-matrix`, `pacp-rehab`) — JSON, CSV, and branded PDF export |
 | Tiles | `/tile-layers`, `/tiles/assets/{z}/{x}/{y}.pbf` | Authenticated vector-tile layer catalog (`GET /tile-layers`) and PostGIS MVT tiles |
-| Map overlays | `/map/overlays` | Frontend metadata for layer toggles (visibility-scoped) |
+| Map overlays | `/map/overlays` | GeoJSON overlays for open WOs (visibility-scoped), active SRs, service areas, and NFPA 291 color-coded hydrant flow ratings |
 | Task definitions | `/task-definitions` | Tenant-customisable task catalog |
 | Admin Audit Log | `/admin/audit-log` | `GET` paginated tenant audit log (`?entity_type=`, `?action=`, `?user_uid=`, `?since=`, `?until=`, `?q=`) + `POST /cleanup` retention purge (admin-only, minimum 30-day window) |
 | OpenAPI | `/openapi.json` | Minimal OpenAPI 3.1 schema registry (`components.schemas` only; `paths: {}`) |

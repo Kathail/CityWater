@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from app.api import validate_request as _validate
 from app.errors import ConflictError, NotFoundError, ValidationError
 from app.extensions import db
-from app.models import Asset, Crew, Schedule, User, WoTemplate
+from app.models import Asset, AssetClass, Crew, Schedule, ServiceArea, User, WoTemplate
 from app.schemas.schedule import (
     ScheduleCreate,
     ScheduleListResponse,
@@ -44,6 +44,7 @@ def _validate_spec_refs(spec: dict[str, Any]) -> None:
         ("assigned_to", User, "unknown_user"),
         ("crew_id", Crew, "unknown_crew"),
         ("performed_by", User, "unknown_user"),
+        ("service_area_id", ServiceArea, "unknown_service_area"),
     ]
     for key, model, code in checks:
         raw = spec.get(key)
@@ -63,6 +64,19 @@ def _validate_spec_refs(spec: dict[str, Any]) -> None:
         )
         if exists is None:
             raise ValidationError(f"{key} {row_id} not found", code=code)
+
+    class_code = spec.get("asset_class_code")
+    if class_code is not None and class_code != "":
+        if not isinstance(class_code, str):
+            raise ValidationError("asset_class_code must be a string", code="unknown_asset_class")
+        found_cls = db.session.scalar(
+            select(AssetClass.code)
+            .where(AssetClass.code == class_code)
+            # justified: AssetClass is a global shared catalog table with no tenant_id
+            .execution_options(skip_tenant_filter=True)
+        )
+        if found_cls is None:
+            raise ValidationError(f"asset_class_code {class_code!r} not found", code="unknown_asset_class")
 
 
 def _payload(s: Schedule, *, asset_uid_map: dict[int, str] | None = None) -> dict[str, Any]:

@@ -20,13 +20,16 @@ import { ProcedureRunner } from "../tasks/ProcedureRunner";
 import { getTaskDefinition, type TaskDefinitionRead } from "../tasks/api";
 import { TaskFormRenderer } from "../tasks/TaskFormRenderer";
 import { useAuth } from "../auth/useAuth";
+import { getTenantUnits, type UnitSystem } from "../../lib/units";
 import { transitionInspection, updateInspection, type InspectionRead } from "./api";
 import { useInspection, useUpdateInspection } from "./hooks";
+import { PipeDefectDiagram } from "./PipeDefectDiagram";
 
 export function InspectionDetailPage() {
   const { slug, n } = useParams<{ slug: string; n: string }>();
   const encSlug = encodeURIComponent(slug ?? "");
-  const { user } = useAuth();
+  const { user, tenant } = useAuth();
+  const units = getTenantUnits(tenant?.settings);
   const insQuery = useInspection(n);
   const queryClient = useQueryClient();
 
@@ -193,7 +196,7 @@ export function InspectionDetailPage() {
       </section>
 
       {ins.kind === "cctv" ? (
-        <CctvLayout data={ins.data} />
+        <CctvLayout data={ins.data} units={units} />
       ) : (
         <section className="rounded-md border border-slate-800 bg-slate-900 p-4">
           <h2 className="section-label-strong mb-2">{ins.kind.replace(/_/g, " ")} data</h2>
@@ -381,7 +384,7 @@ interface CctvObservation {
   severity?: number;
 }
 
-function CctvLayout({ data }: { data: Record<string, unknown> }) {
+function CctvLayout({ data, units }: { data: Record<string, unknown>; units: UnitSystem }) {
   const obs = (data.observations as CctvObservation[] | undefined) ?? [];
   const ratings = data.ratings as
     | {
@@ -419,48 +422,58 @@ function CctvLayout({ data }: { data: Record<string, unknown> }) {
           </dl>
         )}
       </section>
-      <section className="rounded-md border border-slate-800 bg-slate-900 p-4">
-        <h2 className="section-label-strong mb-2">Observations ({sorted.length})</h2>
+      <section className="rounded-md border border-slate-800 bg-slate-900 p-4 space-y-4">
+        <h2 className="section-label-strong">Observations ({sorted.length})</h2>
         {sorted.length === 0 && <p className="text-sm text-slate-400">None</p>}
         {sorted.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-slate-300 text-left">
-                <tr>
-                  <th scope="col" className="px-2 py-1">
-                    Distance
-                  </th>
-                  <th scope="col" className="px-2 py-1">
-                    Code
-                  </th>
-                  <th scope="col" className="px-2 py-1">
-                    Clock
-                  </th>
-                  <th scope="col" className="px-2 py-1">
-                    Flags
-                  </th>
-                  <th scope="col" className="px-2 py-1">
-                    Remarks
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {sorted.map((o, i) => (
-                  <tr key={i} className="border-t border-dashed border-slate-800">
-                    <td className="px-2 py-1 font-mono text-xs">{String(o.distance_m)} m</td>
-                    <td className="px-2 py-1 font-mono">{o.code}</td>
-                    <td className="px-2 py-1 text-xs text-slate-400">
-                      {o.clock_from && o.clock_to ? `${o.clock_from}→${o.clock_to}` : "—"}
-                    </td>
-                    <td className="px-2 py-1 text-xs text-slate-400">
-                      {[o.joint && "J", o.continuous && "C"].filter(Boolean).join(" ") || "—"}
-                    </td>
-                    <td className="px-2 py-1 text-slate-200">{o.remarks ?? ""}</td>
+          <>
+            <PipeDefectDiagram
+              observations={sorted}
+              lengthSurveyedM={data.length_surveyed_m as string | number | null | undefined}
+              lengthTotalM={data.length_total_m as string | number | null | undefined}
+              upstreamMh={typeof data.upstream_mh === "string" ? data.upstream_mh : null}
+              downstreamMh={typeof data.downstream_mh === "string" ? data.downstream_mh : null}
+              units={units}
+            />
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-slate-300 text-left">
+                  <tr>
+                    <th scope="col" className="px-2 py-1">
+                      Distance
+                    </th>
+                    <th scope="col" className="px-2 py-1">
+                      Code
+                    </th>
+                    <th scope="col" className="px-2 py-1">
+                      Clock
+                    </th>
+                    <th scope="col" className="px-2 py-1">
+                      Flags
+                    </th>
+                    <th scope="col" className="px-2 py-1">
+                      Remarks
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {sorted.map((o, i) => (
+                    <tr key={i} className="border-t border-dashed border-slate-800">
+                      <td className="px-2 py-1 font-mono text-xs">{String(o.distance_m)} m</td>
+                      <td className="px-2 py-1 font-mono">{o.code}</td>
+                      <td className="px-2 py-1 text-xs text-slate-400">
+                        {o.clock_from && o.clock_to ? `${o.clock_from}→${o.clock_to}` : "—"}
+                      </td>
+                      <td className="px-2 py-1 text-xs text-slate-400">
+                        {[o.joint && "J", o.continuous && "C"].filter(Boolean).join(" ") || "—"}
+                      </td>
+                      <td className="px-2 py-1 text-slate-200">{o.remarks ?? ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
     </>

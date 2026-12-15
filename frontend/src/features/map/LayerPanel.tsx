@@ -10,10 +10,13 @@ interface Props {
   onBasemapChange: (id: BasemapId) => void;
   showWos?: boolean;
   showSrs?: boolean;
+  showHydrantFlow?: boolean;
   onToggleWos?: (v: boolean) => void;
   onToggleSrs?: (v: boolean) => void;
+  onToggleHydrantFlow?: (v: boolean) => void;
   woCount?: number;
   srCount?: number;
+  hydrantFlowCount?: number;
   serviceAreas?: GeoJSON.Feature<GeoJSON.MultiPolygon | GeoJSON.Polygon, ServiceAreaFeatureProps>[];
   areaKindsVisible?: Set<string>;
   onToggleAreaKind?: (kind: string, on: boolean) => void;
@@ -35,10 +38,13 @@ export function LayerPanel({
   onBasemapChange,
   showWos = true,
   showSrs = true,
+  showHydrantFlow = false,
   onToggleWos,
   onToggleSrs,
+  onToggleHydrantFlow,
   woCount = 0,
   srCount = 0,
+  hydrantFlowCount = 0,
   serviceAreas = [],
   areaKindsVisible,
   onToggleAreaKind,
@@ -207,6 +213,47 @@ export function LayerPanel({
                 <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full bg-amber-400" />
               }
             />
+            {onToggleHydrantFlow && (
+              <>
+                <ToggleRow
+                  checked={showHydrantFlow}
+                  onChange={(v) => onToggleHydrantFlow(v)}
+                  label="NFPA 291 hydrant flow"
+                  count={hydrantFlowCount}
+                  ariaLabel="Toggle NFPA 291 hydrant flow layer"
+                  swatch={
+                    <span
+                      aria-hidden
+                      className="inline-block h-2.5 w-2.5 rounded-full bg-blue-500 ring-1 ring-white/60"
+                    />
+                  }
+                />
+                {showHydrantFlow && (
+                  <li className="ml-6 mt-1 list-none space-y-1 border-l border-dashed border-slate-800 pl-3 font-mono text-[10px] text-slate-400">
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-block h-2 w-2 rounded-full bg-blue-500" />
+                      <span>AA · ≥1,500 GPM</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" />
+                      <span>A · 1,000–1,499 GPM</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-block h-2 w-2 rounded-full bg-orange-500" />
+                      <span>B · 500–999 GPM</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-block h-2 w-2 rounded-full bg-red-500" />
+                      <span>C · &lt;500 GPM</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-block h-2 w-2 rounded-full bg-slate-500" />
+                      <span>Untested</span>
+                    </div>
+                  </li>
+                )}
+              </>
+            )}
           </ul>
         </Section>
 

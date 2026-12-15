@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 from types import SimpleNamespace
 
 import httpx
@@ -22,16 +21,22 @@ def _app_with_settings(**kwargs) -> Flask:
     return app
 
 
-def test_stdout_driver_logs_recipient_without_leaking_body_at_info(caplog):
+def test_stdout_driver_logs_recipient_without_leaking_body_at_info(monkeypatch):
+    info_messages: list[str] = []
+    monkeypatch.setattr(
+        email_svc.logger,
+        "info",
+        lambda msg, *args: info_messages.append(msg % args if args else str(msg)),
+    )
     app = _app_with_settings(email_provider="stdout")
-    with app.app_context(), caplog.at_level(logging.INFO, logger=email_svc.__name__):
+    with app.app_context():
         email_svc.send_invitation_email(
             to="newop@acme.io",
             accept_url="https://app.citywater.ca/accept-invitation/secret-token-123",
             tenant_name="Acme <Water> & Sewer",
         )
-    assert any("newop@acme.io" in rec.getMessage() for rec in caplog.records)
-    assert all("secret-token-123" not in rec.getMessage() for rec in caplog.records)
+    assert any("newop@acme.io" in m for m in info_messages)
+    assert all("secret-token-123" not in m for m in info_messages)
 
 
 def test_resend_driver_falls_back_to_stdout_when_api_key_missing():
