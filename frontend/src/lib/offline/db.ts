@@ -33,7 +33,7 @@ export interface QueuedMutation {
   enqueuedAt: number;
   attempts: number;
   status: MutationStatus;
-  /** Session owner that enqueued this mutation — prevents cross-tenant/cross-user replay. */
+  /** Session owner that enqueued this mutation - prevents cross-tenant/cross-user replay. */
   tenantSlug?: string;
   userId?: number;
   /** Timestamp when status transitioned to `in_flight` (used to recover tab crashes). */

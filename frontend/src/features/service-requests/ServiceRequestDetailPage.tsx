@@ -188,7 +188,7 @@ export function ServiceRequestDetailPage() {
                 variant="ghost"
                 onClick={() => transition("new")}
                 disabled={update.isPending}
-                title="Re-open this service request — admin only. Clears closure metadata."
+                title="Re-open this service request (admin only). Clears closure metadata."
               >
                 ↻ Re-open
               </Button>
@@ -254,7 +254,7 @@ export function ServiceRequestDetailPage() {
             <span className="font-medium">{data.closure_reason}</span>
             {data.closed_at && (
               <span className="text-slate-400">
-                {" — "}
+                {" · "}
                 {formatDateTime(data.closed_at)}
               </span>
             )}
@@ -309,7 +309,7 @@ export function ServiceRequestDetailPage() {
               <span>Saved {savedAt.toLocaleTimeString()}</span>
             )}
             {taskSaveStatus === "queued" && (
-              <span className="text-signal">Saved offline — will sync when reconnected.</span>
+              <span className="text-signal">Saved offline: will sync when reconnected.</span>
             )}
           </div>
           {taskErrorMessage && (

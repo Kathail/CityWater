@@ -20,7 +20,7 @@ import { useCreateComment } from "./hooks";
  * timestamp are stamped server-side and rendered by the timeline.
  *
  * For structured "what was done" recording on a work order, the task
- * feature is the primary tool — task completions also show up here as
+ * feature is the primary tool - task completions also show up here as
  * audit events. Comments are the catch-all for everything else.
  */
 
@@ -30,7 +30,7 @@ interface Props {
   /** When the parent entity is task-driven, both the smart-comment chips
    * (always-on suggestions) and the checklist draft (rolled-up text from
    * ticked procedure steps) render in the composer. The chips and the
-   * checklist are complementary — chips for narrative SR-style comments,
+   * checklist are complementary - chips for narrative SR-style comments,
    * checklist for repetitive daily-WO summaries. */
   task?: TaskDefinitionRead;
   taskData?: Record<string, unknown>;
@@ -39,7 +39,7 @@ interface Props {
    * asset_uid and an optional pre-rendered narrative `comment` (from
    * the task definition's smart_comments + that stop's task_data).
    * When the operator clicks "Use as comment" the rendered narratives
-   * are joined and dropped into the body — no typing. When `comment`
+   * are joined and dropped into the body - no typing. When `comment`
    * is null, the bare UID is used. Cleared via
    * onClearPendingAssetRefs once the comment is posted. */
   pendingAssetRefs?: { asset_uid: string; comment: string | null }[];

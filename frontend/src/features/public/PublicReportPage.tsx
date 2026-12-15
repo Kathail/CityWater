@@ -407,7 +407,7 @@ export function PublicReportPage() {
 
               <fieldset className="space-y-3 border-t border-slate-800 pt-3">
                 <legend className="text-xs font-mono uppercase tracking-wider text-slate-400">
-                  Contact details (optional — kept private for follow-up)
+                  Contact details (optional, kept private for follow-up)
                 </legend>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="block text-sm">

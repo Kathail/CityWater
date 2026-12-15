@@ -7,7 +7,7 @@ import { DOMAIN_DOT, DOMAIN_LABEL_SHORT } from "../../lib/theme";
 import { getOperatorLoad, type OperatorLoad } from "./api";
 
 /**
- * Operator overview — supervisor view of every active operator's
+ * Operator overview - supervisor view of every active operator's
  * current load. Pairs with the Day Roster (which is area-centric):
  * this one is operator-centric. A supervisor scanning here can spot
  * imbalance ("Tom has 8 open + 2 emergencies, Sara has 0") and

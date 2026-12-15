@@ -11,7 +11,9 @@ import {
 } from "react-router-dom";
 import { Button } from "./components/Button";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { TenantShell } from "./components/TenantShell";
+const TenantShell = lazy(() =>
+  import("./components/TenantShell").then((m) => ({ default: m.TenantShell })),
+);
 import { DemoLoginPage } from "./features/auth/DemoLoginPage";
 import { LoginPage } from "./features/auth/LoginPage";
 import { RegisterTenantPage } from "./features/auth/RegisterTenantPage";
@@ -147,7 +149,7 @@ const WorkOrderListPage = lazy(() =>
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { retry: false, refetchOnWindowFocus: false },
+    queries: { retry: false, refetchOnWindowFocus: false, staleTime: 30_000 },
   },
 });
 
@@ -217,7 +219,7 @@ function RouteErrorElement() {
     "An unexpected navigation error interrupted this view. Reload the console or return to the home screen to continue.";
 
   if (chunkError) {
-    title = "Update available — reload required";
+    title = "Update available: reload required";
     description =
       "A newer version of CityWater was deployed or a view script failed to load. Reload the console to continue.";
   } else if (isRouteErrorResponse(error)) {
@@ -262,7 +264,7 @@ const router = createBrowserRouter(
   createRoutesFromElements(
     <Route errorElement={<RouteErrorElement />}>
       <Route path="/login" element={<LoginPage />} />
-      {/* /try-demo (not /demo) — the seeded tenant's slug is "demo", so
+      {/* /try-demo (not /demo): the seeded tenant's slug is "demo", so
           mounting the auto-login page at /demo would collide with /:slug.
           Worse, redirecting /demo → /try-demo would also catch the post-
           login navigate("/demo/"), trapping visitors in a redirect loop
@@ -275,11 +277,7 @@ const router = createBrowserRouter(
       <Route
         path="/:slug"
         errorElement={<RouteErrorElement />}
-        element={
-          <RequireAuth>
-            <TenantShell />
-          </RequireAuth>
-        }
+        element={<RequireAuth>{lazyElement(<TenantShell />)}</RequireAuth>}
       >
         <Route index element={lazyElement(<TenantHomePage />)} />
         <Route path="dispatch" element={lazyElement(<DispatcherPage />)} />

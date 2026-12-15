@@ -94,7 +94,7 @@ export function InspectionListPage() {
     }
   }
 
-  // Summary stats — derived from current page (because the API doesn't
+  // Summary stats - derived from current page (because the API doesn't
   // expose a global pass/fail summary yet; future backend work could
   // add a /dashboard-style aggregate).
   const summary = useMemo(() => {

@@ -594,8 +594,8 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
  * pulls top 5 from the corresponding list endpoint with `?asset_uid=`,
  * shows a one-line row per item, and footer-links to the filtered list
  * for the full history. Empty states intentionally encourage the next
- * action ("No work orders — Create one") rather than just saying
- * "none" — the asset detail page is where operators land *because*
+ * action ("No work orders - Create one") rather than just saying
+ * "none" - the asset detail page is where operators land *because*
  * they're triaging a problem with this asset.
  */
 function RelatedWork({ slug, assetUid }: { slug: string; assetUid: string }) {

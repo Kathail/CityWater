@@ -120,7 +120,7 @@ export function FieldCameraButton({
         onCaptured?.(entry);
         showToast({
           tone: "info",
-          message: `${stage === "before" ? "Before" : "After"} photo queued offline — will upload on reconnect.`,
+          message: `${stage === "before" ? "Before" : "After"} photo queued offline: will upload on reconnect.`,
         });
       } else {
         const msg = translateApiError(err);

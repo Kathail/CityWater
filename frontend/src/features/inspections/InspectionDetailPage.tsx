@@ -139,7 +139,7 @@ export function InspectionDetailPage() {
                 variant="ghost"
                 onClick={() => transition.mutate({ to: "approved" })}
                 disabled={transition.isPending}
-                title="Lock this inspection — only admins can reopen after"
+                title="Lock this inspection (only admins can reopen after)"
               >
                 ✓ Approve
               </Button>
@@ -149,7 +149,7 @@ export function InspectionDetailPage() {
                 variant="ghost"
                 onClick={() => transition.mutate({ to: "submitted" })}
                 disabled={transition.isPending}
-                title="Admin only — reopens the inspection so corrections can land"
+                title="Admin only: reopens the inspection so corrections can land"
               >
                 ↻ Reopen
               </Button>
@@ -262,7 +262,7 @@ export function InspectionDetailPage() {
               <span>Saved {savedAt.toLocaleTimeString()}</span>
             )}
             {taskSaveStatus === "queued" && (
-              <span className="text-signal">Saved offline — will sync when reconnected.</span>
+              <span className="text-signal">Saved offline: will sync when reconnected.</span>
             )}
           </div>
           {taskErrorMessage && (

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 /**
  * Module-level toast store. Anywhere in the tree can call `showToast()`
- * — there's no React provider to wire up. The single ToastHost mounted
+ * - there's no React provider to wire up. The single ToastHost mounted
  * at the app root subscribes to the store and renders.
  *
  * Used in place of confirm dialogs for reversible actions ("close this

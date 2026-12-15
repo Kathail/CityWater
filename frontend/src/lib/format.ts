@@ -21,7 +21,7 @@ const DATE_FORMAT = new Intl.DateTimeFormat(undefined, {
   day: "2-digit",
 });
 
-/** "06 May 2026, 14:30" — ISO timestamp → locale date+time. */
+/** "06 May 2026, 14:30" - ISO timestamp → locale date+time. */
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return "";
   const d = new Date(iso);
@@ -29,7 +29,7 @@ export function formatDateTime(iso: string | null | undefined): string {
   return DT_FORMAT.format(d);
 }
 
-/** "06 May 2026" — ISO date or timestamp → locale date only. */
+/** "06 May 2026" - ISO date or timestamp → locale date only. */
 export function formatDate(iso: string | null | undefined): string {
   if (!iso) return "";
   const d = new Date(iso);
@@ -37,7 +37,7 @@ export function formatDate(iso: string | null | undefined): string {
   return DATE_FORMAT.format(d);
 }
 
-/** "5 minutes ago" / "in 2 hours" — short relative time. */
+/** "5 minutes ago" / "in 2 hours" - short relative time. */
 const RTF = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
 
 const DIVISIONS: Array<{ amount: number; unit: Intl.RelativeTimeFormatUnit }> = [

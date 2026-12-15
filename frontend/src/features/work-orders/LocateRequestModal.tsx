@@ -59,7 +59,7 @@ function buildFallbackPlainText(wo: WorkOrderDetail, packet?: LocateRequestPacke
   const urgency =
     packet?.urgency || (wo.priority === "emergency" ? "EMERGENCY (2-hour response)" : "Standard");
   const lines = [
-    `LOCATE REQUEST — ${provider.toUpperCase()}`,
+    `LOCATE REQUEST: ${provider.toUpperCase()}`,
     `Work Order: ${wo.wo_number}`,
     `Urgency: ${urgency}`,
     `Civic Address / Location: ${address}`,

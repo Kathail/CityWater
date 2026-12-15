@@ -13,7 +13,7 @@ const WATER_WO: WorkOrderDetail = {
   category: "main_break",
   priority: "emergency",
   status: "completed",
-  title: "150mm CI Watermain Break — Algonquin Blvd",
+  title: "150mm CI Watermain Break - Algonquin Blvd",
   description: "Full-circle clamp installed on 150mm CI main.",
   asset_uid: "WM-TIM-0142",
   location: { type: "Point", coordinates: [-81.3305, 48.4758] },
@@ -58,7 +58,7 @@ const SEWER_WO: WorkOrderDetail = {
   id: 202,
   wo_number: "WO-2026-0202",
   category: "cleaning",
-  title: "Sewer Backup & Jetting — Pine St S",
+  title: "Sewer Backup & Jetting - Pine St S",
   asset_uid: "SM-TIM-0088",
   areas: [
     { id: 2, code: "SEW-1", name: "South Porcupine Sewer", kind: "sewer_system", color: null },

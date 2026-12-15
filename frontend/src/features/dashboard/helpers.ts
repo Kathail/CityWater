@@ -4,7 +4,7 @@
  * other features format dates differently or use full entity links.
  */
 
-/** Human-readable elapsed time, terse — "2m ago", "5h ago", "3d ago". */
+/** Human-readable elapsed time, terse - "2m ago", "5h ago", "3d ago". */
 export function relativeTime(iso: string): string {
   const then = new Date(iso).getTime();
   const seconds = Math.round((Date.now() - then) / 1000);
@@ -68,7 +68,7 @@ export function entityMeta(
 
 /**
  * Strip the legacy "[sim] " prefix from synthetic-data activity messages
- * so demo content reads like real activity. Defensive — also handles
+ * so demo content reads like real activity. Defensive - also handles
  * absent prefix without changing the string. Once `simulate-year` is
  * updated to write user-clean copy, this becomes a no-op and can be
  * removed.

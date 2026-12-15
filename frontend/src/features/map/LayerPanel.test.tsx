@@ -85,7 +85,7 @@ describe("LayerPanel", () => {
       />,
     );
 
-    // 'All' for water — both water layers should fire onToggle(_, true).
+    // 'All' for water - both water layers should fire onToggle(_, true).
     await userEvent.click(screen.getByRole("button", { name: /Show all Water layers/i }));
     expect(onToggle).toHaveBeenCalledWith("WAT_HYD", true);
     expect(onToggle).toHaveBeenCalledWith("WAT_VAL", true);

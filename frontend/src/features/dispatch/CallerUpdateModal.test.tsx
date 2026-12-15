@@ -50,7 +50,7 @@ const SAMPLE_HISTORY: CallerNotification[] = [
     channel: "email",
     template_code: "crew_en_route",
     recipient: "jordan.patel@example.com",
-    subject: "Crew En Route — Service Request SR-2026-0042",
+    subject: "Crew En Route: Service Request SR-2026-0042",
     body: "Water Crew A is on the way.",
     status: "delivered",
     sent_at: "2026-12-15T17:35:00Z",
@@ -174,7 +174,7 @@ describe("CallerUpdateModal", () => {
     expect(within(historyRegion).getByText("EMAIL")).toBeInTheDocument();
     expect(within(historyRegion).getAllByText(/Pat Dispatcher/i)).toHaveLength(2);
     expect(
-      within(historyRegion).getByText("Crew En Route — Service Request SR-2026-0042"),
+      within(historyRegion).getByText("Crew En Route: Service Request SR-2026-0042"),
     ).toBeInTheDocument();
   });
 });

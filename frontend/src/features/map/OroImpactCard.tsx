@@ -77,7 +77,7 @@ export function OroImpactCard({
             <button
               type="button"
               onClick={onClear}
-              className="font-mono text-[10px] uppercase tracking-wider text-slate-400 hover:text-slate-100"
+              className="field-target inline-flex min-h-11 items-center rounded px-2 font-mono text-[10px] uppercase tracking-wider text-slate-400 hover:bg-slate-800/70 hover:text-slate-100"
             >
               Clear
             </button>
@@ -97,7 +97,7 @@ export function OroImpactCard({
                 type="button"
                 onClick={() => onRerunRadius(r)}
                 disabled={loading}
-                className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                className={`field-target min-h-11 rounded px-2 py-1 font-mono text-[10px] ${
                   (trace.radius_m ?? radiusM) === r
                     ? "bg-signal/20 text-signal"
                     : "bg-slate-800 text-slate-400 hover:text-slate-100"
@@ -213,7 +213,7 @@ export function OroImpactCard({
                   <button
                     type="button"
                     onClick={() => onFocusAsset?.(sv)}
-                    className="text-amber-200 hover:underline"
+                    className="field-target inline-flex min-h-11 items-center text-amber-200 hover:underline"
                   >
                     {sv.asset_uid}
                   </button>
@@ -244,7 +244,7 @@ export function OroImpactCard({
                 <button
                   type="button"
                   onClick={() => onFocusAsset?.(v)}
-                  className="flex w-full items-start justify-between gap-2 rounded border border-rose-500/30 bg-slate-900/80 px-2 py-1.5 text-left text-xs transition-colors hover:border-rose-400 hover:bg-rose-500/10"
+                  className="field-target flex min-h-11 w-full items-start justify-between gap-2 rounded border border-rose-500/30 bg-slate-900/80 px-2 py-1.5 text-left text-xs transition-colors hover:border-rose-400 hover:bg-rose-500/10"
                 >
                   <span className="min-w-0">
                     <span className="block font-mono font-medium text-rose-200">{v.asset_uid}</span>
@@ -283,7 +283,7 @@ export function OroImpactCard({
                 <button
                   type="button"
                   onClick={() => onFocusAsset?.(h)}
-                  className="flex w-full items-center justify-between gap-2 rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-left text-xs hover:border-amber-400/50"
+                  className="field-target flex min-h-11 w-full items-center justify-between gap-2 rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-left text-xs hover:border-amber-400/50"
                 >
                   <span className="font-mono text-amber-200">{h.asset_uid}</span>
                   {h.distance_m !== undefined && (
@@ -309,7 +309,7 @@ export function OroImpactCard({
               <button
                 type="button"
                 onClick={() => setShowAllAddresses((v) => !v)}
-                className="font-mono text-[10px] uppercase tracking-wider text-signal hover:text-cyan-100"
+                className="field-target inline-flex min-h-11 items-center rounded px-2 font-mono text-[10px] uppercase tracking-wider text-signal hover:bg-slate-800/70 hover:text-cyan-100"
               >
                 {showAllAddresses ? "Show fewer" : `Show all ${affectedAddresses.length}`}
               </button>

@@ -10,7 +10,7 @@ import { type FormField, type TaskDefinitionRead } from "./api";
  * inputs use `inputMode="numeric"` so a tablet's keypad opens. Tap
  * targets are 44px+ for gloved-finger use.
  *
- * The renderer is presentation-only — it doesn't fetch or save. The
+ * The renderer is presentation-only - it doesn't fetch or save. The
  * parent calls `onChange` with each edit and decides when to POST.
  */
 
@@ -267,7 +267,7 @@ function FieldRow({
             className={`${inputClass} mt-2 font-mono`}
           />
           <p className="mt-1 text-xs text-slate-400">
-            Asset selection coming soon — enter the asset UID directly.
+            Asset selection coming soon: enter the asset UID directly.
           </p>
           {errorEl}
         </label>

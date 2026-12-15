@@ -7,7 +7,7 @@ import type { SmartComment } from "./api";
  * task_data. Conditions filter what shows; `{var}` placeholders are
  * substituted live.
  *
- * Suggestive only — tapping calls onPick with the rendered text. The
+ * Suggestive only - tapping calls onPick with the rendered text. The
  * caller decides whether to insert, append, replace, or do nothing.
  * Operator stays in full control.
  *
@@ -16,7 +16,7 @@ import type { SmartComment } from "./api";
  * "Cleared after ? min." into the audit feed has been a recurring
  * artefact when operators tick procedure steps faster than they fill
  * the numeric fields the comment depends on, and the chip is the
- * smaller surface — easier to make disable-correct than to police the
+ * smaller surface - easier to make disable-correct than to police the
  * comment composer downstream.
  */
 
@@ -58,7 +58,7 @@ export function SmartCommentChips({ smartComments, taskData, onPick, className }
         {visible.map((s) =>
           s.missing.length > 0 ? (
             // Dimmed, non-clickable. The caption surfaces the field
-            // name(s) the operator still needs to fill — clicking the
+            // name(s) the operator still needs to fill - clicking the
             // chip would otherwise insert "Cleared after ? min." into
             // the comment.
             <span

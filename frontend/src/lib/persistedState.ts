@@ -35,7 +35,7 @@ function readStoredValue<T>(storageKey: string, initial: T, serializer?: StateSe
  * when the stored payload can't be deserialized.
  *
  * Set/Map need explicit (de)serializers because JSON.stringify drops
- * their entries — see `setSerde` below for the idiomatic helper.
+ * their entries - see `setSerde` below for the idiomatic helper.
  */
 export function usePersistedState<T>(
   key: string,
@@ -52,7 +52,7 @@ export function usePersistedState<T>(
   const [value, setValue] = useState<T>(() => readStoredValue(storageKey, initial, serializer));
 
   const prevKeyRef = useRef(storageKey);
-  // Skip the first run — value === initial (or freshly read), nothing to
+  // Skip the first run - value === initial (or freshly read), nothing to
   // persist. Without this, the very first render writes the initial value over
   // a stored value the constructor *just chose to ignore* on a deserialize error.
   const skipNextWriteRef = useRef(true);
@@ -81,7 +81,7 @@ export function usePersistedState<T>(
       window.localStorage.setItem(storageKey, s);
     } catch {
       // Quota exceeded, private mode, etc. The in-memory state is still
-      // authoritative — silently drop the persistence write.
+      // authoritative - silently drop the persistence write.
     }
   }, [storageKey, value]);
 

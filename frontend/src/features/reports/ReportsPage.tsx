@@ -259,7 +259,7 @@ export function ReportsPage() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Pinned section — Favorites / Recently used header treatment.               */
+/* Pinned section - Favorites / Recently used header treatment.               */
 /* -------------------------------------------------------------------------- */
 
 function PinnedSection({
@@ -386,7 +386,7 @@ function ReportCard({ report, slug, iconKey, favs, runs }: ReportCardProps) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Tiny inline SVG icons — keeps the component self-contained, no asset deps.  */
+/* Tiny inline SVG icons - keeps the component self-contained, no asset deps.  */
 /* -------------------------------------------------------------------------- */
 
 type ReportIconKey = "asset" | "ops" | "ins";

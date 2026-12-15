@@ -71,7 +71,7 @@ export function CreateInspectionDialog({ onClose, defaults }: Props) {
       if (isOfflineQueuedError(err)) {
         showToast({
           tone: "info",
-          message: err.message || "Saved offline — inspection will sync when you reconnect.",
+          message: err.message || "Saved offline: inspection will sync when you reconnect.",
         });
         onClose();
         return;

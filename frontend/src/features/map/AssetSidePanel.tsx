@@ -306,7 +306,7 @@ export function AssetSidePanel({
         <Tag label="Condition" value={effectiveCondition ?? "—"} />
       </dl>
 
-      {/* 3-Button Smart Action Strip — strictly one #67e8f9 primary CTA */}
+      {/* 3-Button Smart Action Strip - strictly one #67e8f9 primary CTA */}
       <div
         role="group"
         aria-label="Asset smart actions"
@@ -604,7 +604,7 @@ function AssetTieNotesEditor({
               setSaveError(null);
               setEditing(true);
             }}
-            className="font-mono text-[10px] uppercase tracking-wider text-signal hover:text-cyan-100"
+            className="field-target inline-flex min-h-11 items-center rounded px-2 font-mono text-[10px] uppercase tracking-wider text-signal hover:bg-slate-800/70 hover:text-cyan-100"
           >
             Edit
           </button>

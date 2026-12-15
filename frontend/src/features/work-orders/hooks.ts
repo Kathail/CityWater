@@ -9,11 +9,12 @@ import {
   listWorkOrders,
 } from "./api";
 
-export function useWorkOrders(params: WorkOrderListParams) {
+export function useWorkOrders(params: WorkOrderListParams, enabled: boolean = true) {
   return useQuery<WorkOrderListResponse, Error>({
     queryKey: ["work-orders", params],
     queryFn: () => listWorkOrders(params),
     placeholderData: (prev) => prev,
+    enabled,
   });
 }
 

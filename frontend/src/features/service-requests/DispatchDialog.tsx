@@ -40,7 +40,7 @@ interface Props {
 /** Map SR categories onto the closest WO category. WO categories are a
  * narrower set of operational verbs ("flushing", "cleaning"); SRs are
  * intake taxonomies ("discoloured_water", "sewer_backup"). The mapping
- * here is "what crew does the dispatcher most likely send" — they can
+ * here is "what crew does the dispatcher most likely send" - they can
  * still override before submitting. */
 const SR_TO_WO_CATEGORY: Record<string, (typeof CATEGORIES)[number]> = {
   main_break: "main_break",

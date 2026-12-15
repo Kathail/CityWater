@@ -474,8 +474,8 @@ export function DispatcherPage({
         onClick={stream.reconnect}
         aria-label={
           stream.status === "reconnecting"
-            ? "Live stream reconnecting — click to retry"
-            : "Live stream disconnected, falling back to polling — click to reconnect"
+            ? "Live stream reconnecting: click to retry"
+            : "Live stream disconnected, falling back to polling: click to reconnect"
         }
         className="inline-flex items-center gap-1.5 rounded px-2 py-1 font-mono text-[11px] font-medium uppercase tracking-wider bg-amber-500/15 text-amber-200 ring-1 ring-amber-500/40 transition-colors hover:bg-amber-500/25"
       >
@@ -635,9 +635,9 @@ export function DispatcherPage({
           retry={() => void boardQuery.refetch()}
         />
       ) : (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(420px,0.95fr)]">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(340px,0.95fr)] xl:grid-cols-[minmax(0,1.25fr)_minmax(420px,0.95fr)]">
           {/* Left column: Live operational map */}
-          <div className="min-h-[420px] xl:h-[calc(100vh-17.5rem)] xl:min-h-[540px]">
+          <div className="min-h-[420px] lg:h-[calc(100vh-17.5rem)] lg:min-h-[420px]">
             <DispatchMap
               slug={slug}
               crews={crews}
@@ -654,7 +654,7 @@ export function DispatcherPage({
           {/* Right column: Operations tabs (Queue, Crews, Shift Handoff) */}
           <section
             aria-label="Dispatch operations console"
-            className="console-panel flex flex-col xl:h-[calc(100vh-17.5rem)] xl:min-h-[540px]"
+            className="console-panel flex flex-col lg:h-[calc(100vh-17.5rem)] lg:min-h-[420px]"
           >
             <div
               role="tablist"

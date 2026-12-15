@@ -12,7 +12,7 @@ const ISOLATION_WO: WorkOrderDetail = {
   category: "main_break",
   priority: "emergency",
   status: "in_progress",
-  title: "Emergency Isolation — Cedar St N",
+  title: "Emergency Isolation - Cedar St N",
   description: null,
   asset_uid: "WM-TIM-0090",
   location: null,

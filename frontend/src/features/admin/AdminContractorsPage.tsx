@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
@@ -18,6 +18,7 @@ import {
 } from "../../lib/contractorsApi";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
+import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { useAuth } from "../auth/useAuth";
 
 export function AdminContractorsPage() {
@@ -29,6 +30,7 @@ export function AdminContractorsPage() {
   const canDelete = !hasRoles || Boolean(user?.roles.some((r) => r.code === "admin"));
 
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [tradeFilter, setTradeFilter] = useState("");
   const [showInactive, setShowInactive] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
@@ -43,14 +45,19 @@ export function AdminContractorsPage() {
     queryKey: [
       "admin",
       "contractors",
-      { q: search.trim(), trade: tradeFilter, active: showInactive ? undefined : true },
+      {
+        q: debouncedSearch.trim(),
+        trade: tradeFilter,
+        active: showInactive ? undefined : true,
+      },
     ],
     queryFn: () =>
       listContractors({
-        q: search.trim() || undefined,
+        q: debouncedSearch.trim() || undefined,
         trade: tradeFilter || undefined,
         active: showInactive ? undefined : true,
       }),
+    placeholderData: keepPreviousData,
   });
 
   const refresh = () => {

@@ -17,7 +17,7 @@ const COMMENTS: SmartComment[] = [
   },
   {
     id: "always",
-    text: "No condition — always shown.",
+    text: "No condition - always shown.",
   },
 ];
 
@@ -32,7 +32,7 @@ describe("SmartCommentChips", () => {
     );
     expect(screen.getByText("Cleared after 8 min.")).toBeInTheDocument();
     expect(screen.queryByText("Still discoloured.")).not.toBeInTheDocument();
-    expect(screen.getByText("No condition — always shown.")).toBeInTheDocument();
+    expect(screen.getByText("No condition - always shown.")).toBeInTheDocument();
   });
 
   it("disables chips with unresolved variables and surfaces the missing field", () => {

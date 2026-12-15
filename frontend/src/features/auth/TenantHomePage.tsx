@@ -2,7 +2,7 @@ import { Dashboard } from "../dashboard/Dashboard";
 import { useAuth } from "./useAuth";
 
 /**
- * Landing page for `/{slug}/`. Thin wrapper — the substantive
+ * Landing page for `/{slug}/`. Thin wrapper - the substantive
  * dashboard composition lives in `features/dashboard/Dashboard.tsx`
  * with subcomponents in the same directory.
  */

@@ -588,7 +588,7 @@ export function BactiChecklistCard({
                 <span className="font-mono text-xs font-semibold uppercase tracking-wider">
                   AWAITING 2ND CLEAR SAMPLE
                 </span>{" "}
-                — Sample 1 (24h) is clear. Record Sample 2 (48h) clear before ORO sign-off.
+                Sample 1 (24h) is clear. Record Sample 2 (48h) clear before ORO sign-off.
               </Alert>
             )}
 
@@ -706,7 +706,7 @@ export function BactiChecklistCard({
                     value={oroNotes}
                     onChange={(e) => setOroNotes(e.target.value)}
                     disabled={!bothSamplesClear || oroClearMutation.isPending}
-                    placeholder="e.g. Both lab reports verified — boil water advisory lifted"
+                    placeholder="e.g. Both lab reports verified; boil water advisory lifted"
                     className="input text-xs"
                   />
                 </div>

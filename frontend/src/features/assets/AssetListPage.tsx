@@ -105,7 +105,7 @@ export function AssetListPage() {
     );
   }
 
-  // Summary stats — derived from the current page's items + the
+  // Summary stats - derived from the current page's items + the
   // total count from the API. With paginated data we can't show
   // "active" vs "all" accurately across pages without an API change;
   // surfacing the total + the visible active count is honest.
@@ -256,7 +256,7 @@ export function AssetListPage() {
                 </td>
               </tr>
             )}
-            {sortedItems.length === 0 && !assetsQuery.isLoading && (
+            {sortedItems.length === 0 && !assetsQuery.isLoading && !assetsQuery.isError && (
               <tr>
                 <td colSpan={showOptional ? 7 : 5} className="p-0">
                   <EmptyState
@@ -382,7 +382,7 @@ export function AssetListPage() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Sortable header cell — chevron indicates active sort + direction.          */
+/* Sortable header cell - chevron indicates active sort + direction.          */
 /* -------------------------------------------------------------------------- */
 
 function SortHeader({

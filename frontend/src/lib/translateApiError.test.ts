@@ -33,7 +33,7 @@ describe("translateApiError", () => {
 
   it("returns friendly offline copy for OfflineQueuedError", () => {
     expect(translateApiError(new OfflineQueuedError())).toBe(
-      "Saved offline — will sync when you reconnect.",
+      "Saved offline: will sync when you reconnect.",
     );
   });
 });

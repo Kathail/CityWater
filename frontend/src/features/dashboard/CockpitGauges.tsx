@@ -5,7 +5,7 @@ import type { DashTab } from "./DashboardTabs";
 
 /**
  * Right-rail readout gauges. Radial SVG arcs that animate from 0 to
- * value on first paint — gives the page a moment of life on load and
+ * value on first paint - gives the page a moment of life on load and
  * communicates "live readout" without needing a chart library.
  *
  * Three gauges per tab:
@@ -97,7 +97,7 @@ const ARC_C = 2 * Math.PI * ARC_R;
 function Arc({ value, cap, tone }: { value: number; cap: number; tone: Gauge["tone"] }) {
   const ratio = cap === 0 ? 0 : Math.max(0, Math.min(1, value / cap));
   const target = ARC_C * (1 - ratio);
-  // CSS variables drive the keyframe — see tailwind.config.ts. The arc
+  // CSS variables drive the keyframe - see tailwind.config.ts. The arc
   // animates from `circumference` (empty) to `target` (filled) in
   // ~0.9s on mount.
   const style: React.CSSProperties = {
@@ -113,7 +113,7 @@ function Arc({ value, cap, tone }: { value: number; cap: number; tone: Gauge["to
       aria-hidden
       className="shrink-0 -rotate-90"
     >
-      {/* Track — full circle in muted slate. */}
+      {/* Track - full circle in muted slate. */}
       <circle
         cx={ARC_SIZE / 2}
         cy={ARC_SIZE / 2}
@@ -122,7 +122,7 @@ function Arc({ value, cap, tone }: { value: number; cap: number; tone: Gauge["to
         stroke="rgb(30 41 59)"
         strokeWidth={ARC_STROKE}
       />
-      {/* Tick marks at quarters — gives the gauge an instrument feel. */}
+      {/* Tick marks at quarters - gives the gauge an instrument feel. */}
       {[0, 0.25, 0.5, 0.75].map((t) => {
         const a = t * 2 * Math.PI;
         const x1 = ARC_SIZE / 2 + (ARC_R - 2) * Math.cos(a);
@@ -133,7 +133,7 @@ function Arc({ value, cap, tone }: { value: number; cap: number; tone: Gauge["to
           <line key={t} x1={x1} y1={y1} x2={x2} y2={y2} stroke="rgb(51 65 85)" strokeWidth="1" />
         );
       })}
-      {/* Filled arc — animates with arc-draw keyframe. */}
+      {/* Filled arc - animates with arc-draw keyframe. */}
       <circle
         cx={ARC_SIZE / 2}
         cy={ARC_SIZE / 2}
@@ -219,7 +219,7 @@ function useGauges(data: DashboardResponse, slug: string, tab: DashTab): Gauge[]
   // manager
   const completionPct =
     wo.completion_rate_30d == null ? 0 : Math.round(wo.completion_rate_30d * 100);
-  // Sum the trailing 7 days only — the array is 14 days oldest-first so
+  // Sum the trailing 7 days only - the array is 14 days oldest-first so
   // the last 7 entries are "this week".
   const throughput = data.throughput_14d.slice(-7).reduce((s, d) => s + d.completed, 0);
   return [

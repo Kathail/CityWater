@@ -6,7 +6,7 @@ import type { DashTab } from "./DashboardTabs";
 /**
  * The strip beneath the map. Three slim panels in one rule:
  *  · Throughput 7d sparkline + closed-this-week chip.
- *  · Service area chips — domain-coloured pills that deep-link to
+ *  · Service area chips - domain-coloured pills that deep-link to
  *    /map?area=<code>.
  *  · Today's category mix as a tiny stacked bar.
  *
@@ -62,7 +62,7 @@ function Spark({
           7d · <span className="tabular-nums text-slate-200">{closedThisWeek}</span> this wk
         </span>
       </div>
-      {/* Week-over-week caption — operator's first read of this panel.
+      {/* Week-over-week caption - operator's first read of this panel.
           A bare "6 this week" doesn't tell them whether the team is
           ahead, behind, or holding steady; the comparison does. */}
       <div className="mb-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 font-mono text-[11px] uppercase tracking-wider">
@@ -80,7 +80,7 @@ function Spark({
         role="group"
         aria-label={`Daily completed work for the past 7 days. ${closedThisWeek} this week, ${lastWeekTotal} last week.`}
       >
-        {/* Ghost reference line at last week's daily average — gives
+        {/* Ghost reference line at last week's daily average - gives
             today's bars something to be measured against without
             cluttering with 14 actual bars. */}
         {lastWeekTotal > 0 && (
@@ -96,7 +96,7 @@ function Spark({
           const isToday = i === thisWeek.length - 1;
           const dayLabel = new Date(d.date).toLocaleDateString(undefined, { weekday: "short" });
           // Each bar links to the WO list filtered to that day's
-          // completed work — reduces "I see throughput on Wed dropped,
+          // completed work - reduces "I see throughput on Wed dropped,
           // what specifically did we close?" from a 4-click drill-down
           // to one. Days with zero completions still link (operator
           // sees an empty list, confirming the gap).
@@ -106,7 +106,7 @@ function Spark({
               to={`/${encodeURIComponent(slug)}/work-orders?status=completed&completed_on=${encodeURIComponent(d.date)}`}
               className="group/bar relative flex flex-1 flex-col items-stretch gap-1"
               title={`${dayLabel}: ${d.completed} completed`}
-              aria-label={`${dayLabel}: ${d.completed} completed work orders — open list`}
+              aria-label={`${dayLabel}: ${d.completed} completed work orders: open list`}
             >
               <div className="relative flex flex-1 items-end overflow-hidden rounded-sm bg-slate-800/40 transition-colors group-hover/bar:bg-slate-800/70">
                 <div
@@ -140,7 +140,7 @@ function AreaChips({ areas, slug }: { areas: DashboardResponse["by_area"]; slug:
       </div>
     );
   }
-  // Group by kind for the chip strip — keeps the same visual order as
+  // Group by kind for the chip strip - keeps the same visual order as
   // the map's layer panel.
   const grouped = new Map<string, DashboardResponse["by_area"]>();
   for (const a of areas) {
@@ -174,7 +174,7 @@ function AreaChips({ areas, slug }: { areas: DashboardResponse["by_area"]; slug:
                   }`}
                   title={`${DOMAIN_LABEL_SHORT[kind] ?? kind} · ${a.name} · ${a.active_wos} open · ${a.active_srs} SR · ${a.overdue_wos} overdue`}
                 >
-                  {/* Domain dot is the only kind affordance — the
+                  {/* Domain dot is the only kind affordance - the
                       label was redundant when the area name already
                       includes "maintenance"/"water"/etc. */}
                   <span

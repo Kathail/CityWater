@@ -172,7 +172,7 @@ export function CctvForm({ onChange }: Props) {
                   <option value="">—</option>
                   {codesQuery.data?.map((c) => (
                     <option key={c.code} value={c.code}>
-                      {c.code} — {c.description}
+                      {c.code} - {c.description}
                     </option>
                   ))}
                 </select>

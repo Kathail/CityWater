@@ -287,7 +287,7 @@ export async function downloadShiftTimesheet(
       const parsed = JSON.parse(text) as { error?: { message?: string } };
       if (parsed.error?.message) message = parsed.error.message;
     } catch {
-      // Non-JSON error body — keep fallback message.
+      // Non-JSON error body - keep fallback message.
     }
     throw new ApiError(res.status, "timesheet_export_failed", message);
   }

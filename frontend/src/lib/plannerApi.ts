@@ -635,7 +635,7 @@ export async function commitRouteClusters(
   const body: RawRecord = {
     scheduled_for: input.scheduled_for ?? null,
     clusters: input.clusters.map((c) => ({
-      title: input.title_prefix ? `${input.title_prefix} — ${c.name}` : c.name,
+      title: input.title_prefix ? `${input.title_prefix} - ${c.name}` : c.name,
       asset_uids: c.asset_uids,
       priority: input.priority ?? "normal",
       estimated_hours: c.estimated_hours,

@@ -341,7 +341,8 @@ export function AdminTaskDefinitionDetailPage() {
             <Button
               type="button"
               size="sm"
-              variant={tab === "builder" ? "primary" : "ghost"}
+              variant={tab === "builder" ? "secondary" : "ghost"}
+              aria-pressed={tab === "builder"}
               onClick={() => setTab("builder")}
             >
               {isDraft ? "Visual Builder" : "Definition"}
@@ -349,7 +350,8 @@ export function AdminTaskDefinitionDetailPage() {
             <Button
               type="button"
               size="sm"
-              variant={tab === "preview" ? "primary" : "ghost"}
+              variant={tab === "preview" ? "secondary" : "ghost"}
+              aria-pressed={tab === "preview"}
               onClick={() => setTab("preview")}
             >
               Live Preview
@@ -831,13 +833,26 @@ export function AdminTaskDefinitionDetailPage() {
                                 type="button"
                                 size="sm"
                                 variant="ghost"
+                                aria-label={`Remove choice ${ch.label || cIdx + 1}`}
                                 onClick={() =>
                                   updateField({
                                     choices: (field.choices ?? []).filter((_, i) => i !== cIdx),
                                   })
                                 }
                               >
-                                ×
+                                <svg
+                                  aria-hidden="true"
+                                  xmlns="http://www.w3.org/2000/svg"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2.25"
+                                  strokeLinecap="round"
+                                  className="h-3.5 w-3.5"
+                                >
+                                  <line x1="6" y1="6" x2="18" y2="18" />
+                                  <line x1="18" y1="6" x2="6" y2="18" />
+                                </svg>
                               </Button>
                             </div>
                           ))}
@@ -918,6 +933,7 @@ export function AdminTaskDefinitionDetailPage() {
                             type="button"
                             size="sm"
                             variant="ghost"
+                            aria-label={`Move step ${idx + 1} up`}
                             disabled={idx === 0}
                             onClick={() =>
                               setDraft({ ...draft, steps: moveItem(draft.steps, idx, -1) })
@@ -929,6 +945,7 @@ export function AdminTaskDefinitionDetailPage() {
                             type="button"
                             size="sm"
                             variant="ghost"
+                            aria-label={`Move step ${idx + 1} down`}
                             disabled={idx === draft.steps.length - 1}
                             onClick={() =>
                               setDraft({ ...draft, steps: moveItem(draft.steps, idx, 1) })
@@ -1083,6 +1100,7 @@ export function AdminTaskDefinitionDetailPage() {
                       type="button"
                       size="sm"
                       variant="ghost"
+                      aria-label={`Remove smart comment template ${idx + 1}`}
                       onClick={() =>
                         setDraft({
                           ...draft,
@@ -1090,7 +1108,19 @@ export function AdminTaskDefinitionDetailPage() {
                         })
                       }
                     >
-                      ×
+                      <svg
+                        aria-hidden="true"
+                        xmlns="http://www.w3.org/2000/svg"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.25"
+                        strokeLinecap="round"
+                        className="h-3.5 w-3.5"
+                      >
+                        <line x1="6" y1="6" x2="18" y2="18" />
+                        <line x1="18" y1="6" x2="6" y2="18" />
+                      </svg>
                     </Button>
                   </div>
                 </div>

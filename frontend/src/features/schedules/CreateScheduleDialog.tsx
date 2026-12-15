@@ -37,7 +37,7 @@ const INSPECTION_KINDS = [
   "cctv",
 ];
 
-/** Optional prefill — used by the "suggested template" cards on the
+/** Optional prefill - used by the "suggested template" cards on the
  * Schedules empty state so a user can land on this dialog with a
  * realistic name + RRULE already filled in. */
 export interface ScheduleTemplatePrefill {
@@ -126,7 +126,7 @@ export function CreateScheduleDialog({ onClose, initial }: Props) {
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
-            placeholder="Quarterly hydrant flushing — N grid"
+            placeholder="Quarterly hydrant flushing · N grid"
           />
         </label>
 
@@ -177,7 +177,7 @@ export function CreateScheduleDialog({ onClose, initial }: Props) {
             >
               {RRULE_PRESETS.map((p) => (
                 <option key={p.rrule} value={p.rrule}>
-                  {p.label} — {p.rrule}
+                  {p.label} · {p.rrule}
                 </option>
               ))}
               <option value="custom">Custom RRULE…</option>

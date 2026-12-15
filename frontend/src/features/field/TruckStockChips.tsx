@@ -143,7 +143,7 @@ export function TruckStockChips({
             <button
               type="button"
               onClick={() => setShowAll((prev) => !prev)}
-              className="min-h-11 rounded border border-slate-800 px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider text-slate-300 hover:border-slate-700 hover:text-slate-100 sm:min-h-8"
+              className="field-target min-h-11 rounded border border-slate-800 px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider text-slate-300 hover:border-slate-700 hover:text-slate-100"
             >
               {showAll ? "Filter by WO" : "All Stock"}
             </button>
@@ -153,7 +153,7 @@ export function TruckStockChips({
               type="button"
               onClick={clearAll}
               disabled={disabled}
-              className="min-h-11 rounded border border-slate-800 px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider text-slate-400 hover:border-rose-500/40 hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-8"
+              className="field-target min-h-11 rounded border border-slate-800 px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider text-slate-400 hover:border-rose-500/40 hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Clear
             </button>

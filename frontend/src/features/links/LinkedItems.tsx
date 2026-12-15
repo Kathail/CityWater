@@ -201,11 +201,11 @@ function AddLinkForm({
 
   const create = useCreateLink(sourceType, sourceId);
 
-  // Pull a small list of candidates so the user can pick by code rather
-  // than memorizing numeric ids — we resolve the code to id locally.
-  const wos = useWorkOrders({ page: 1, page_size: 200 });
-  const srs = useServiceRequests({ page: 1, page_size: 200 });
-  const ins = useInspections({ page: 1, page_size: 200 });
+  // Pull candidates only for the active targetType tab so opening the picker
+  // fires 1 query instead of 3 simultaneous page_size=200 fetches.
+  const wos = useWorkOrders({ page: 1, page_size: 200 }, targetType === "work_order");
+  const srs = useServiceRequests({ page: 1, page_size: 200 }, targetType === "service_request");
+  const ins = useInspections({ page: 1, page_size: 200 }, targetType === "inspection");
 
   async function lookupId(): Promise<number | null> {
     const ref = targetRef.trim();
@@ -252,7 +252,7 @@ function AddLinkForm({
     }
   }
 
-  // Datalist hints — show recent codes for the chosen target type.
+  // Datalist hints - show recent codes for the chosen target type.
   const hints =
     targetType === "work_order"
       ? (wos.data?.items.map((w) => w.wo_number) ?? [])

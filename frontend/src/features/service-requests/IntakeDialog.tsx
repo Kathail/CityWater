@@ -89,7 +89,7 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
       if (!srNumber) {
         showToast({
           tone: "info",
-          message: "Saved offline — service request will sync when you're back online.",
+          message: "Saved offline: service request will sync when you're back online.",
         });
         onClose();
         return;
@@ -98,7 +98,7 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
       setCreatedSrNumber(srNumber);
       setDuplicates(dupes);
       if (dupes.length === 0) {
-        // No warnings — go straight to detail
+        // No warnings - go straight to detail
         navigate(`/${encSlug}/service-requests/${encodeURIComponent(srNumber)}`);
       }
     } catch (err) {
@@ -106,7 +106,7 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
         showToast({
           tone: "info",
           message:
-            err.message || "Saved offline — service request will sync when you're back online.",
+            err.message || "Saved offline: service request will sync when you're back online.",
         });
         onClose();
         return;

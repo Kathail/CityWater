@@ -84,7 +84,7 @@ describe("LocateClearancePanel", () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getByText(/Pending — dig blocked/i)).toBeInTheDocument();
+    expect(screen.getByText(/Pending: dig blocked/i)).toBeInTheDocument();
     expect(screen.getByText(/Excavation gating active/i)).toBeInTheDocument();
     expect(screen.getByText("ON1C-2026-999")).toBeInTheDocument();
 

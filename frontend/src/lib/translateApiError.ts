@@ -22,7 +22,7 @@ const MESSAGES: Record<string, string> = {
   rate_limited: "Too many requests. Wait a moment and try again.",
 };
 
-const GENERIC = "Something went wrong. Try again — if it keeps happening, contact support.";
+const GENERIC = "Something went wrong. Try again; if it keeps happening, contact support.";
 
 export function translateApiError(err: unknown): string {
   if (err instanceof OfflineQueuedError) {

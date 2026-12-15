@@ -11,9 +11,12 @@ export default defineConfig({
       // mid-session and breaking lazy-loaded route chunks.
       registerType: "prompt",
       injectRegister: null,
-      // Disable in dev — service workers + Vite HMR don't mix gracefully and
+      // Disable in dev: service workers + Vite HMR don't mix gracefully and
       // we want field testing to use the actual production-built worker.
       devOptions: { enabled: false },
+      // globPatterns already matches public/*.svg; avoid duplicate icon entries
+      // in Workbox's precache manifest.
+      includeManifestIcons: false,
       manifest: {
         name: "CityWater",
         short_name: "CityWater",
@@ -41,9 +44,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"],
-        // Don't precache MapLibre chunks — they're large and only the /map
-        // route needs them.
-        globIgnores: ["**/maplibre-*.js"],
+        // Don't precache MapLibre JS or CSS chunks: they are large and only
+        // map routes need them.
+        globIgnores: ["**/maplibre-*"],
         // Each rebrand bumps cache names so old SWs purge cleanly.
         cacheId: "citywater",
         // Authenticated tenant /api/v1/* responses are deliberately NEVER
@@ -59,8 +62,21 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          maplibre: ["maplibre-gl"],
+        manualChunks(id) {
+          // Keep Rollup's virtual \0commonjsHelpers.js alongside React so
+          // Rollup never assigns it to the lazy `maplibre` chunk (which would
+          // force the main entry chunk and /login to statically import and
+          // modulepreload maplibre-gl).
+          if (
+            id.includes("commonjsHelpers") ||
+            /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)
+          ) {
+            return "vendor-react";
+          }
+          if (/[\\/]node_modules[\\/]maplibre-gl[\\/]/.test(id)) {
+            return "maplibre";
+          }
+          return undefined;
         },
       },
     },

@@ -63,7 +63,9 @@ export function MapContextMenu({
     (targetAsset.domain === "water" || targetAsset.class_code.startsWith("WAT_"));
   const isSewer =
     targetAsset !== null &&
-    (targetAsset.domain === "sewer" || targetAsset.class_code.startsWith("SAN_"));
+    (targetAsset.domain === "sewer" ||
+      targetAsset.class_code.startsWith("SAN_") ||
+      targetAsset.class_code.startsWith("SEW_"));
   const isHydrant = targetAsset?.class_code === "WAT_HYD";
   const isHydrantOos = targetAsset?.status === "out_of_service";
 

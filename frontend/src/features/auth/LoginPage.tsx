@@ -11,7 +11,7 @@ import { login, type AuthEnvelope } from "./api";
 import { ME_QUERY_KEY } from "./useAuth";
 
 // Sandbox demo tenant pre-loaded with simulated work. Anyone hitting the
-// "Try the demo" button lands on the admin profile of this tenant — the
+// "Try the demo" button lands on the admin profile of this tenant - the
 // data is sandbox content, no real customers.
 const DEMO_LOGIN = {
   tenant_slug: "demo",
@@ -131,7 +131,7 @@ export function LoginPage() {
           <div className="h-px flex-1 bg-slate-800" />
         </div>
 
-        {/* Demo button keeps a one-off emerald accent — it's a deliberate
+        {/* Demo button keeps a one-off emerald accent - it's a deliberate
             "try this" call-to-action that should read differently from the
             primary submit. */}
         <button

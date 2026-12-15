@@ -30,13 +30,13 @@ const MapPreview = lazy(() => import("./MapPreview").then((m) => ({ default: m.M
  *   └───────────┴──────────────────────────┴──────────────┘
  *
  * Tab bar above the grid switches the active "lens":
- *   · supervisor — default. Triage queue + ops snapshot.
- *   · crew      — your stops, your queue, your route.
- *   · manager   — backlog burn-down, throughput, weekly digest.
+ *   · supervisor - default. Triage queue + ops snapshot.
+ *   · crew      - your stops, your queue, your route.
+ *   · manager   - backlog burn-down, throughput, weekly digest.
  *
  * Each lens reuses the same column shell and swaps its content; the
  * gauge labels, feed filters, and pulse readouts change but the
- * shape doesn't. The familiar shell is the point — supervisors rarely
+ * shape doesn't. The familiar shell is the point - supervisors rarely
  * wear two hats at once, but the page should still feel like the same
  * page when they do.
  *
@@ -84,7 +84,7 @@ export function Dashboard({ user, tenant }: Props) {
   return (
     <div className="relative min-h-full">
       {/* Faint dot grid behind the whole page (.dot-grid-bg from
-          index.css) — operations-console feel without competing for
+          index.css) - operations-console feel without competing for
           attention. */}
       <div aria-hidden className="dot-grid-bg" />
 

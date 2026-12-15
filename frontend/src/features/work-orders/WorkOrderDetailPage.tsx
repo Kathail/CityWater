@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { Alert } from "../../components/Alert";
@@ -9,7 +9,7 @@ import { Modal } from "../../components/Modal";
 import { ErrorState, LoadingState } from "../../components/States";
 import { StatusPill as SharedStatusPill } from "../../components/StatusPill";
 import { UnsavedChangesGuard } from "../../components/UnsavedChangesGuard";
-import { isOfflineQueuedError } from "../../lib/apiClient";
+import { ApiError, isOfflineQueuedError } from "../../lib/apiClient";
 import { formatDateTime } from "../../lib/format";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
@@ -17,7 +17,7 @@ import { useDebouncedTaskDataSave } from "../../lib/useDebouncedTaskDataSave";
 import type { WorkOrderWithContracting } from "../../lib/contractorsApi";
 import { inferIncidentKind } from "../../lib/incidentReportsApi";
 import { ActivityTimeline } from "../activity/ActivityTimeline";
-import { QuickCloseoutBar } from "../field";
+import { QuickCloseoutBar, useFieldMode } from "../field";
 import { LinkedItems } from "../links/LinkedItems";
 import { BactiChecklistCard } from "../scada";
 import { AreaChips } from "../tasks/AreaChips";
@@ -83,6 +83,7 @@ export function WorkOrderDetailPage() {
   const queryClient = useQueryClient();
   const woQuery = useWorkOrder(woNumber);
   const { user } = useAuth();
+  const { fieldMode } = useFieldMode();
   const isAdmin = !!user?.roles.some((r) => r.code === "admin");
   const isSupervisor = !!user?.roles.some((r) => r.code === "supervisor");
   const canWrite = !!user?.roles.some((r) =>
@@ -93,25 +94,42 @@ export function WorkOrderDetailPage() {
   const [pendingAssetRefs, setPendingAssetRefs] = useState<
     { asset_uid: string; comment: string | null }[]
   >([]);
-  const recordCompletedAsset = (asset_uid: string, comment: string | null) =>
-    setPendingAssetRefs((prev) =>
-      prev.some((p) => p.asset_uid === asset_uid) ? prev : [...prev, { asset_uid, comment }],
-    );
-  const clearPendingAssetRefs = () => setPendingAssetRefs([]);
+  const recordCompletedAsset = useCallback(
+    (asset_uid: string, comment: string | null) =>
+      setPendingAssetRefs((prev) =>
+        prev.some((p) => p.asset_uid === asset_uid) ? prev : [...prev, { asset_uid, comment }],
+      ),
+    [],
+  );
+  const clearPendingAssetRefs = useCallback(() => setPendingAssetRefs([]), []);
 
   const [transitionError, setTransitionError] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [locateOverrideOpen, setLocateOverrideOpen] = useState(false);
+  const [locateBlockReason, setLocateBlockReason] = useState<string | null>(null);
+  const [overrideReason, setOverrideReason] = useState("");
+  const [overrideError, setOverrideError] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [locateRequestOpen, setLocateRequestOpen] = useState(false);
   const [incidentDrawerOpen, setIncidentDrawerOpen] = useState(false);
   const [doorHangerOpen, setDoorHangerOpen] = useState(false);
   const [closeoutReportPrompt, setCloseoutReportPrompt] = useState(false);
 
+  type TransitionVars = {
+    to: WoStatus;
+    opts?: { emergency_locate_override?: boolean; override_reason?: string };
+  };
+
   const transition = useMutation({
-    mutationFn: (to: WoStatus) => transitionWorkOrder(woNumber!, to),
+    mutationFn: ({ to, opts }: TransitionVars) =>
+      transitionWorkOrder(woNumber!, to, undefined, opts),
     onSuccess: (next) => {
       setTransitionError(null);
       setConfirmCancel(false);
+      setLocateOverrideOpen(false);
+      setLocateBlockReason(null);
+      setOverrideReason("");
+      setOverrideError(null);
       queryClient.setQueryData(["work-order", woNumber], next);
       queryClient.invalidateQueries({ queryKey: ["work-orders"] });
       queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
@@ -126,14 +144,38 @@ export function WorkOrderDetailPage() {
         setCloseoutReportPrompt(true);
       }
     },
-    onError: (err: Error) => {
+    onError: (err: Error, vars) => {
       if (isOfflineQueuedError(err)) {
         setTransitionError(null);
         setConfirmCancel(false);
+        setLocateOverrideOpen(false);
         showToast({ tone: "info", message: err.message });
         return;
       }
+      const isLocateBlocked =
+        err instanceof ApiError &&
+        err.status === 409 &&
+        (err.code === "locate_clearance_required" ||
+          err.code === "locate_required" ||
+          err.code === "locate_expired");
+      if (
+        isLocateBlocked &&
+        (isAdmin || isSupervisor) &&
+        vars.to === "in_progress" &&
+        !vars.opts?.emergency_locate_override
+      ) {
+        setLocateBlockReason(err.message);
+        setOverrideReason("");
+        setOverrideError(null);
+        setTransitionError(null);
+        setLocateOverrideOpen(true);
+        return;
+      }
       const msg = translateApiError(err);
+      if (vars.opts?.emergency_locate_override) {
+        setOverrideError(msg);
+        return;
+      }
       setTransitionError(msg);
       showToast({ tone: "danger", message: msg });
     },
@@ -149,15 +191,17 @@ export function WorkOrderDetailPage() {
       setConfirmCancel(true);
       return;
     }
-    transitionMutate(to);
+    transitionMutate({ to });
   }
+
+  const woStatus = woQuery.data?.status;
 
   // Alt+Shift+<key> hotkeys for status transitions (WCAG 2.1.4 requires
   // modifier keys for single-character shortcuts). Skips editable fields,
   // open dialogs, in-flight transitions, readonly users, and non-admin reopens;
   // opens confirmation dialog before cancelling.
   useEffect(() => {
-    if (!canWrite) return;
+    if (!canWrite || !woStatus) return;
     function isEditableTarget(t: EventTarget | null): boolean {
       if (!(t instanceof HTMLElement)) return false;
       const tag = t.tagName;
@@ -170,29 +214,35 @@ export function WorkOrderDetailPage() {
       if (isEditableTarget(e.target)) return;
       if (document.querySelector('[role="dialog"],[role="alertdialog"]')) return;
       if (transitionPendingRef.current) return;
-      if (!woQuery.data) return;
-      const allowed = TRANSITIONS[woQuery.data.status];
+      const allowed = TRANSITIONS[woStatus!];
       const target = allowed.find((s) => WO_HOTKEY[s] === e.key.toLowerCase());
       if (!target) return;
-      if (isReopen(woQuery.data.status, target) && !isAdmin) return;
+      if (isReopen(woStatus!, target) && !isAdmin) return;
       e.preventDefault();
       if (target === "cancelled") {
         setTransitionError(null);
         setConfirmCancel(true);
       } else {
-        transitionMutate(target);
+        transitionMutate({ to: target });
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [woQuery.data, transitionMutate, isAdmin, canWrite]);
+  }, [woStatus, transitionMutate, isAdmin, canWrite]);
 
   const taskCode = woQuery.data?.task_definition_code ?? null;
   const taskQuery = useQuery<TaskDefinitionRead, Error>({
     queryKey: ["task-definition", taskCode],
     queryFn: () => getTaskDefinition(taskCode!),
     enabled: !!taskCode,
+    staleTime: 5 * 60_000,
   });
+
+  const woTasks = woQuery.data?.tasks;
+  const checkedSteps = useMemo(
+    () => (woTasks ?? []).filter((t) => t.is_complete).map((t) => t.title),
+    [woTasks],
+  );
 
   if (woQuery.isLoading) return <LoadingState />;
   if (woQuery.error)
@@ -252,15 +302,15 @@ export function WorkOrderDetailPage() {
                       }
                       title={
                         reopen
-                          ? "Re-open this work order — admin only. Clears completed_at."
+                          ? "Re-open this work order (admin only). Clears completed_at."
                           : hotkey
                             ? `Shortcut: Alt+Shift+${hotkey.toUpperCase()}`
                             : undefined
                       }
                     >
                       {reopen ? "↻ re-open" : `→ ${to.replace("_", " ")}`}
-                      {!reopen && hotkey && (
-                        <kbd className="ml-1.5 hidden rounded bg-slate-800 px-1 text-[10px] font-mono text-slate-400 sm:inline">
+                      {!fieldMode && !reopen && hotkey && (
+                        <kbd className="ml-1.5 hidden rounded bg-slate-800 px-1 text-[10px] font-mono text-slate-400 lg:inline">
                           Alt+Shift+{hotkey.toUpperCase()}
                         </kbd>
                       )}
@@ -310,7 +360,7 @@ export function WorkOrderDetailPage() {
       {closeoutReportPrompt && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-signal/40 bg-signal/10 px-4 py-3 text-sm text-slate-100">
           <div>
-            <p className="font-medium">Work order closed — ready for post-incident review</p>
+            <p className="font-medium">Work order closed: ready for post-incident review</p>
             <p className="text-xs text-slate-300">
               Review auto-populated MECP/sewer fields and export the finalized PDF in one tap.
             </p>
@@ -372,13 +422,107 @@ export function WorkOrderDetailPage() {
           confirmLabel="Cancel work order"
           errorMessage={transitionError}
           busy={transition.isPending}
-          onConfirm={() => transitionMutate("cancelled")}
+          onConfirm={() => transitionMutate({ to: "cancelled" })}
           onCancel={() => {
             setConfirmCancel(false);
             setTransitionError(null);
           }}
         />
       )}
+
+      {locateOverrideOpen && (
+        <Modal
+          open
+          role="alertdialog"
+          title="811 Emergency Locate Override"
+          dismissible={!transition.isPending}
+          onClose={() => {
+            setLocateOverrideOpen(false);
+            setOverrideError(null);
+          }}
+        >
+          <div className="space-y-3 text-sm text-slate-200">
+            <Alert variant="warning">
+              {locateBlockReason ||
+                "Excavation locate clearance is pending or expired on this work order."}
+            </Alert>
+            <p className="text-xs text-slate-300">
+              Supervisor or admin emergency overrides allow immediate excavation start for active
+              emergencies (e.g., undermining roadway or loss of fire flow). Your justification is
+              permanently recorded in the audit log.
+            </p>
+            <div>
+              <label htmlFor="wo-locate-override-reason" className="section-label block">
+                Emergency override reason
+              </label>
+              <textarea
+                id="wo-locate-override-reason"
+                rows={3}
+                required
+                data-autofocus
+                value={overrideReason}
+                onChange={(e) => setOverrideReason(e.target.value)}
+                placeholder="e.g. Active watermain break undermining roadway; hydrovac daylighting in use."
+                className="input mt-1 w-full"
+              />
+            </div>
+            {overrideError && <Alert>{overrideError}</Alert>}
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={transition.isPending}
+                onClick={() => {
+                  setLocateOverrideOpen(false);
+                  setOverrideError(null);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                disabled={transition.isPending || !overrideReason.trim()}
+                onClick={() => {
+                  if (!overrideReason.trim()) {
+                    setOverrideError("Provide an emergency justification before overriding.");
+                    return;
+                  }
+                  setOverrideError(null);
+                  transitionMutate({
+                    to: "in_progress",
+                    opts: {
+                      emergency_locate_override: true,
+                      override_reason: overrideReason.trim(),
+                    },
+                  });
+                }}
+              >
+                {transition.isPending ? "Starting work…" : "Override & Start Work"}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {fieldMode &&
+        (() => {
+          const activeStop = wo.assets.find((a) => !a.completed_at) ?? wo.assets[0];
+          const targetAssetUid = activeStop?.asset_uid ?? wo.asset_uid;
+          return (
+            <QuickCloseoutBar
+              woNumber={wo.wo_number}
+              woCategory={wo.category}
+              assetUid={targetAssetUid}
+              assetClassCode={activeStop?.class_code ?? null}
+              address={activeStop?.address_cached ?? null}
+              checkedSteps={checkedSteps}
+              taskData={wo.task_data}
+              readOnly={readOnly}
+              userUid={user?.user_uid}
+            />
+          );
+        })()}
 
       <AssignByEmployeeNumber
         woNumber={wo.wo_number}
@@ -458,25 +602,25 @@ export function WorkOrderDetailPage() {
         onAssetCompleted={recordCompletedAsset}
       />
 
-      {(() => {
-        const activeStop = wo.assets.find((a) => !a.completed_at) ?? wo.assets[0];
-        const targetAssetUid = activeStop?.asset_uid ?? wo.asset_uid;
-        return (
-          <QuickCloseoutBar
-            woNumber={wo.wo_number}
-            woCategory={wo.category}
-            assetUid={targetAssetUid}
-            assetClassCode={activeStop?.class_code ?? null}
-            address={activeStop?.address_cached ?? null}
-            checkedSteps={wo.tasks.filter((t) => t.is_complete).map((t) => t.title)}
-            taskData={wo.task_data}
-            readOnly={readOnly}
-            userUid={user?.user_uid}
-          />
-        );
-      })()}
-
       <TasksSection wo={wo} readOnly={readOnly} />
+      {!fieldMode &&
+        (() => {
+          const activeStop = wo.assets.find((a) => !a.completed_at) ?? wo.assets[0];
+          const targetAssetUid = activeStop?.asset_uid ?? wo.asset_uid;
+          return (
+            <QuickCloseoutBar
+              woNumber={wo.wo_number}
+              woCategory={wo.category}
+              assetUid={targetAssetUid}
+              assetClassCode={activeStop?.class_code ?? null}
+              address={activeStop?.address_cached ?? null}
+              checkedSteps={checkedSteps}
+              taskData={wo.task_data}
+              readOnly={readOnly}
+              userUid={user?.user_uid}
+            />
+          );
+        })()}
       <TimeSection wo={wo} readOnly={readOnly} />
       <MaterialsSection wo={wo} readOnly={readOnly} />
       <AttachmentsSection wo={wo} slug={slug} readOnly={readOnly} />
@@ -725,7 +869,7 @@ function TaskSection({
         {status === "saving" && <span>Saving…</span>}
         {status === "saved" && savedAt && <span>Saved {savedAt.toLocaleTimeString()}</span>}
         {status === "queued" && (
-          <span className="text-signal">Saved offline — will sync when reconnected.</span>
+          <span className="text-signal">Saved offline: will sync when reconnected.</span>
         )}
       </div>
       {errorMessage && (
@@ -1200,7 +1344,7 @@ function AttachmentsSection({
         setErrorMessage(null);
         showToast({
           tone: "info",
-          message: "Attachment queued offline — will upload when you reconnect.",
+          message: "Attachment queued offline: will upload when you reconnect.",
         });
         return;
       }

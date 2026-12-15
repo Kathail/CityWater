@@ -183,7 +183,7 @@ export function BulkDispatchDialog({ srNumbers, onClose, onComplete }: Props) {
                 ))}
               </select>
               <p className="mt-1 text-[11px] text-slate-400">
-                Sets a floor — emergencies are never downgraded.
+                Sets a floor: emergencies are never downgraded.
               </p>
             </label>
 
@@ -271,7 +271,7 @@ export function BulkDispatchDialog({ srNumbers, onClose, onComplete }: Props) {
                   {result.skipped.map((row) => (
                     <li key={row.sr_number} className="font-mono">
                       <span className="text-slate-200">{row.sr_number}</span>
-                      <span className="text-slate-400"> — {row.reason}</span>
+                      <span className="text-slate-400"> · {row.reason}</span>
                     </li>
                   ))}
                 </ul>

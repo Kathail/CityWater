@@ -17,11 +17,12 @@ import {
 export const SR_LIST_KEY = "service-requests";
 export const SR_DETAIL_KEY = "service-request";
 
-export function useServiceRequests(params: ServiceRequestListParams) {
+export function useServiceRequests(params: ServiceRequestListParams, enabled: boolean = true) {
   return useQuery<ServiceRequestListResponse, Error>({
     queryKey: [SR_LIST_KEY, params],
     queryFn: () => listServiceRequests(params),
     placeholderData: (prev) => prev,
+    enabled,
   });
 }
 

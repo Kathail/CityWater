@@ -53,7 +53,7 @@ export interface IncomingQueuePanelProps {
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
-  /** SR currently being assigned — disables its CTA and displays progress. */
+  /** SR currently being assigned - disables its CTA and displays progress. */
   assigningSrNumber?: string | null;
   /** Currently focused SR on the live dispatch map. */
   selectedSrNumber?: string | null;

@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useFieldMode } from "../field/useFieldMode";
 import type { ServiceAreaFeatureProps, TileLayerDescriptor } from "./api";
 import { BASEMAP_OPTIONS, type BasemapId } from "./basemap";
 import { getLayerZoomHint, MAP_PRESETS, type MapPresetId } from "./mapStyles";
@@ -61,25 +62,27 @@ export function LayerPanel({
   onSelectPreset,
 }: Props) {
   const asideRef = useRef<HTMLElement | null>(null);
+  const { fieldMode } = useFieldMode();
   const [collapsedDomains, setCollapsedDomains] = useState<Set<string>>(() => new Set());
-  const [isNarrow, setIsNarrow] = useState<boolean>(() =>
+  const [isDrawerViewport, setIsDrawerViewport] = useState<boolean>(() =>
     typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(max-width: 767px)").matches
+      ? window.matchMedia("(max-width: 1279px)").matches
       : false,
   );
+  const isOverlayDrawer = isDrawerViewport || fieldMode;
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-    const mq = window.matchMedia("(max-width: 767px)");
-    const onChange = () => setIsNarrow(mq.matches);
+    const mq = window.matchMedia("(max-width: 1279px)");
+    const onChange = () => setIsDrawerViewport(mq.matches);
     onChange();
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
-  // Mobile drawer Escape handler
+  // Overlay drawer Escape handler (<1280px or Field Mode)
   useEffect(() => {
-    if (!isNarrow || !open || !onClose) return;
+    if (!isOverlayDrawer || !open || !onClose) return;
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -88,7 +91,7 @@ export function LayerPanel({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isNarrow, open, onClose]);
+  }, [isOverlayDrawer, open, onClose]);
 
   // Sync the HTML `inert` attribute imperatively (React 18 lacks native
   // boolean `inert` JSX typing) so off-screen checkboxes are never keyboard-
@@ -103,16 +106,20 @@ export function LayerPanel({
     }
   }, [open]);
 
-  const areasByKind = serviceAreas.reduce<
-    Record<
-      string,
-      GeoJSON.Feature<GeoJSON.MultiPolygon | GeoJSON.Polygon, ServiceAreaFeatureProps>[]
-    >
-  >((acc, f) => {
-    const k = f.properties.area_kind;
-    (acc[k] ??= []).push(f);
-    return acc;
-  }, {});
+  const areasByKind = useMemo(
+    () =>
+      serviceAreas.reduce<
+        Record<
+          string,
+          GeoJSON.Feature<GeoJSON.MultiPolygon | GeoJSON.Polygon, ServiceAreaFeatureProps>[]
+        >
+      >((acc, f) => {
+        const k = f.properties.area_kind;
+        (acc[k] ??= []).push(f);
+        return acc;
+      }, {}),
+    [serviceAreas],
+  );
   const AREA_KIND_LABELS: Record<string, string> = {
     maintenance: "Maintenance districts",
     water_system: "Water systems",
@@ -137,29 +144,28 @@ export function LayerPanel({
           mobile via Tailwind responsive variants.) */}
       {open && (
         <div
-          className="fixed inset-0 z-20 bg-slate-950/70 backdrop-blur-sm md:hidden"
+          className={`fixed inset-0 z-20 bg-slate-950/70 backdrop-blur-sm ${fieldMode ? "" : "xl:hidden"}`}
           onClick={onClose}
           aria-hidden="true"
         />
       )}
       <aside
         ref={asideRef}
-        role={isNarrow && open ? "dialog" : undefined}
-        aria-modal={isNarrow && open ? true : undefined}
-        aria-label={isNarrow && open ? "Map layers" : undefined}
-        // Mobile (<md): always position fixed, slide in/out via
-        //   translate-x; off-screen by default.
-        // Desktop (>=md): same fixed/slide pattern, but the slot in
-        //   the main flex row collapses to 0 width when closed so the
-        //   map gets the full width back.
-        className={`w-72 max-w-[85vw] shrink-0 border-r border-slate-800 bg-slate-950/90 backdrop-blur fixed inset-y-0 left-0 z-30 overflow-y-auto transition-transform duration-200 md:relative md:z-auto md:h-full ${
+        role={isOverlayDrawer && open ? "dialog" : undefined}
+        aria-modal={isOverlayDrawer && open ? true : undefined}
+        aria-label={isOverlayDrawer && open ? "Map layers" : undefined}
+        className={`w-72 max-w-[85vw] shrink-0 border-r border-slate-800 bg-slate-950/90 backdrop-blur fixed inset-y-0 left-0 z-30 overflow-y-auto transition-transform duration-200 ${
+          fieldMode ? "" : "xl:relative xl:z-auto xl:h-full"
+        } ${
           open
             ? "translate-x-0"
-            : "-translate-x-full pointer-events-none invisible overflow-hidden md:hidden"
+            : `-translate-x-full pointer-events-none invisible overflow-hidden ${
+                fieldMode ? "" : "xl:hidden"
+              }`
         }`}
         aria-hidden={!open}
       >
-        {/* Sticky panel header — close button lives inside the sticky header
+        {/* Sticky panel header: close button lives inside the sticky header
             so scrolling down long layer lists never covers it. */}
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-dashed border-slate-800 bg-slate-950/95 px-4 py-2.5 backdrop-blur">
           <p className="section-label-strong">Layers</p>
@@ -168,7 +174,7 @@ export function LayerPanel({
               type="button"
               onClick={onClose}
               aria-label="Hide layers panel"
-              className="field-target flex min-h-11 min-w-11 items-center justify-center rounded border border-transparent text-slate-300 transition-colors hover:border-slate-700 hover:bg-slate-800 hover:text-signal sm:min-h-9 sm:min-w-9"
+              className="field-target flex min-h-11 min-w-11 items-center justify-center rounded border border-transparent text-slate-300 transition-colors hover:border-slate-700 hover:bg-slate-800 hover:text-signal"
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -215,7 +221,7 @@ export function LayerPanel({
           <select
             value={basemap}
             onChange={(e) => onBasemapChange(e.target.value as BasemapId)}
-            className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-slate-100 focus-visible:border-signal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50"
+            className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-slate-100 focus-visible:border-signal"
             aria-label="Basemap"
           >
             {BASEMAP_OPTIONS.map((b) => (
@@ -471,7 +477,7 @@ export function LayerPanel({
 }
 
 /**
- * Section frame — hairline-dotted rule + section-label heading +
+ * Section frame - hairline-dotted rule + section-label heading +
  * optional trailing content (e.g. the All/None mini-toggles on
  * domain sections). Keeps the LayerPanel's grouping uniform with
  * the rest of the operations console.
@@ -506,7 +512,7 @@ function Section({
 }
 
 /**
- * Toggle row — checkbox + colour swatch + label + (count|tail) +
+ * Toggle row - checkbox + colour swatch + label + (count|tail) +
  * subtle hover/focus affordance. Replaces the half-dozen near-
  * duplicate `<label>`/`<input>` blocks the panel had.
  */

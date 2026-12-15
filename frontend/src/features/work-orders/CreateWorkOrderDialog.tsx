@@ -106,7 +106,7 @@ export function CreateWorkOrderDialog({
       } else {
         showToast({
           tone: "info",
-          message: "Saved offline — work order will sync when you're back online.",
+          message: "Saved offline: work order will sync when you're back online.",
         });
         onClose();
       }
@@ -115,7 +115,7 @@ export function CreateWorkOrderDialog({
       if (isOfflineQueuedError(err)) {
         showToast({
           tone: "info",
-          message: err.message || "Saved offline — work order will sync when you're back online.",
+          message: err.message || "Saved offline: work order will sync when you're back online.",
         });
         onClose();
         return;
@@ -259,7 +259,7 @@ export function CreateWorkOrderDialog({
               // Picking a template pre-fills category, priority, title,
               // and description so the operator doesn't re-enter what
               // the template already specifies. We only overwrite empty
-              // fields — anything the operator already typed stays.
+              // fields - anything the operator already typed stays.
               setForm((prev) => ({
                 ...prev,
                 from_template_id: id,

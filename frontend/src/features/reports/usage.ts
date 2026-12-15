@@ -1,5 +1,5 @@
 /**
- * Per-browser tracking of report usage — favorites and last-run timestamps.
+ * Per-browser tracking of report usage - favorites and last-run timestamps.
  * Stored in localStorage. Pure client state, intentionally not in the
  * database: it's a personal preference per device, not tenant data.
  *
@@ -29,7 +29,7 @@ function write<T>(key: string, value: T): void {
     // only fires on *other* tabs, so we dispatch a custom one here.
     window.dispatchEvent(new CustomEvent("citywater:reports-usage"));
   } catch {
-    /* localStorage unavailable (private mode, quota) — silent no-op. */
+    /* localStorage unavailable (private mode, quota) - silent no-op. */
   }
 }
 

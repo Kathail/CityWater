@@ -59,6 +59,10 @@ export function MapSearchBar({
   // fetch and so freshly-created WOs/SRs (which invalidate the
   // ["map-overlays"] key) appear in search results without a refresh.
   const overlays = useMapOverlays();
+  const overlaysDataRef = useRef(overlays.data);
+  useEffect(() => {
+    overlaysDataRef.current = overlays.data;
+  }, [overlays.data]);
 
   // Debounced asset lookup + WO/SR filter against the overlay cache.
   useEffect(() => {
@@ -69,8 +73,9 @@ export function MapSearchBar({
     let cancelled = false;
     const trimmed = q.trim();
     const timer = window.setTimeout(async () => {
-      const wos = searchOverlay(overlays.data?.open_wos.features ?? [], trimmed, "wo");
-      const srs = searchOverlay(overlays.data?.active_srs.features ?? [], trimmed, "sr");
+      const overlaySnap = overlaysDataRef.current;
+      const wos = searchOverlay(overlaySnap?.open_wos.features ?? [], trimmed, "wo");
+      const srs = searchOverlay(overlaySnap?.active_srs.features ?? [], trimmed, "sr");
       const [assetsResult, gisResult] = await Promise.allSettled([
         listAssets({ q: trimmed, page_size: 6 }),
         gisAutocomplete(trimmed, 6),
@@ -109,7 +114,7 @@ export function MapSearchBar({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [q, overlays.data]);
+  }, [q]);
 
   function pick(hit: MapSearchHit) {
     onPick(hit);
@@ -157,7 +162,7 @@ export function MapSearchBar({
             blurTimerRef.current = window.setTimeout(() => setOpen(false), 150);
           }}
           placeholder="Search addresses, streets, assets, WOs, SRs…"
-          className="w-full rounded border border-slate-800 bg-slate-950/90 px-3 py-2 text-sm text-slate-100 backdrop-blur placeholder:text-slate-400 focus-visible:border-signal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/40"
+          className="w-full rounded border border-slate-800 bg-slate-950/90 px-3 py-2 text-sm text-slate-100 backdrop-blur placeholder:text-slate-400 focus-visible:border-signal"
         />
         {isExpanded && (
           <ul
@@ -245,7 +250,7 @@ function representativePoint(geom: GeoJSON.Geometry | null | undefined): [number
     case "LineString": {
       const cs = geom.coordinates;
       if (cs.length === 0) return null;
-      // Midpoint vertex — close enough for a fly-to.
+      // Midpoint vertex - close enough for a fly-to.
       return cs[Math.floor(cs.length / 2)] as [number, number];
     }
     case "Polygon": {
@@ -276,7 +281,7 @@ function searchOverlay(
   const hits: MapSearchHit[] = [];
   for (const f of features) {
     // The overlay endpoint emits typed properties (WoFeatureProps /
-    // SrFeatureProps), but searchOverlay is generic over both — index
+    // SrFeatureProps), but searchOverlay is generic over both - index
     // through Record<string, unknown> at the use site so TS doesn't
     // complain about the union-typed fields.
     const props = (f.properties ?? {}) as Record<string, unknown>;

@@ -70,10 +70,10 @@ export function LocateClearancePanel({ wo, readOnly }: { wo: WorkOrderDetail; re
   const badge: { label: string; tone: PillTone } = !locate.required
     ? { label: "Not required", tone: "muted" }
     : expiredByDate || locate.status === "expired"
-      ? { label: "Expired — dig blocked", tone: "danger" }
+      ? { label: "Expired: dig blocked", tone: "danger" }
       : locate.status === "cleared"
         ? { label: "Cleared", tone: "success" }
-        : { label: "Pending — dig blocked", tone: "warning" };
+        : { label: "Pending: dig blocked", tone: "warning" };
 
   const save = useMutation({
     mutationFn: () =>

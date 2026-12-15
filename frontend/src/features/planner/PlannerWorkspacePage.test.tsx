@@ -322,7 +322,7 @@ function createFetchMock(roleCode: "admin" | "supervisor" | "tech" | "readonly" 
           work_orders: [
             {
               wo_number: "WO-2026-0910",
-              title: "Spring Flush — North Timmins Hydrants #1",
+              title: "Spring Flush - North Timmins Hydrants #1",
               stop_count: 3,
               cluster_id: "cluster-1",
             },
@@ -532,7 +532,7 @@ describe("PlannerWorkspacePage", () => {
     expect(JSON.parse(String(commitCall?.[1]?.body))).toMatchObject({
       clusters: [
         {
-          title: "Spring Flush — North Timmins Hydrants #1",
+          title: "Spring Flush - North Timmins Hydrants #1",
           asset_uids: ["HYD-0101", "HYD-0102", "HYD-0103"],
         },
       ],

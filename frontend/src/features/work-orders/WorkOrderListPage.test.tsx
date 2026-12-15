@@ -87,10 +87,10 @@ describe("WorkOrderListPage", () => {
   it("kanban view renders the column headers", async () => {
     renderList("/acme/work-orders?view=kanban");
     await waitFor(() => {
-      expect(screen.getByText("Open")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Open" })).toBeInTheDocument();
     });
-    expect(screen.getByText("Draft")).toBeInTheDocument();
-    expect(screen.getByText("On hold")).toBeInTheDocument();
-    expect(screen.getByText("In progress")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Draft" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "On hold" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "In progress" })).toBeInTheDocument();
   });
 });

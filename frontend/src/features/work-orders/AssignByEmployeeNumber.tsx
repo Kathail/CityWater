@@ -15,7 +15,7 @@ import { updateWorkOrder } from "./api";
  *
  * Lookup is exact-match against `User.employee_number`; if the typed
  * code resolves to zero or multiple users we surface the issue inline
- * rather than guessing — the dispatcher repeats the radio call instead
+ * rather than guessing - the dispatcher repeats the radio call instead
  * of mis-assigning a callout.
  *
  * Permission: admin/supervisor only. Hidden for tech (the field crew

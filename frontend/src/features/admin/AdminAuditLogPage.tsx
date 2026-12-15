@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState, type FormEvent } from "react";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
@@ -8,6 +8,7 @@ import { EmptyState, ErrorState, LoadingState } from "../../components/States";
 import { type PillTone, StatusPill } from "../../components/StatusPill";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
+import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import {
   type AuditCleanupResponse,
   type AuditLogEntry,
@@ -70,6 +71,8 @@ export function AdminAuditLogPage() {
   const [q, setQ] = useState("");
   const [entityType, setEntityType] = useState("");
   const [action, setAction] = useState("");
+  const debouncedQ = useDebouncedValue(q, 250);
+  const debouncedAction = useDebouncedValue(action, 250);
   const [sinceDate, setSinceDate] = useState("");
   const [untilDate, setUntilDate] = useState("");
   const [expandedId, setExpandedId] = useState<number | null>(null);
@@ -79,17 +82,22 @@ export function AdminAuditLogPage() {
   const untilIso = untilDate ? `${untilDate}T23:59:59Z` : undefined;
 
   const query = useQuery({
-    queryKey: ["admin", "audit-log", { page, q, entityType, action, sinceIso, untilIso }],
+    queryKey: [
+      "admin",
+      "audit-log",
+      { page, q: debouncedQ, entityType, action: debouncedAction, sinceIso, untilIso },
+    ],
     queryFn: () =>
       listAuditLog({
         page,
         page_size: PAGE_SIZE,
-        q: q.trim() || undefined,
+        q: debouncedQ.trim() || undefined,
         entity_type: entityType || undefined,
-        action: action.trim() || undefined,
+        action: debouncedAction.trim() || undefined,
         since: sinceIso,
         until: untilIso,
       }),
+    placeholderData: keepPreviousData,
   });
 
   const hasFilters = Boolean(q.trim() || entityType || action.trim() || sinceDate || untilDate);

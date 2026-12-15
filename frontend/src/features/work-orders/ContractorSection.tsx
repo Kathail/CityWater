@@ -428,7 +428,7 @@ export function ContractorSection({ wo, slug, canManage, canSpawnRestoration }: 
         {isClosedBreak && !spawnedWo && canSpawnRestoration && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-signal/30 bg-signal/5 px-3 py-2 text-xs text-slate-200">
             <span>
-              Watermain break closed — schedule spring asphalt, curb, or sod restoration in one
+              Watermain break closed: schedule spring asphalt, curb, or sod restoration in one
               click.
             </span>
             <Button

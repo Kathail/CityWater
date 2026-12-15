@@ -6,7 +6,7 @@ import { useRef } from "react";
  * components inside each column adapt their content.
  *
  * Visual: monospace label + a small numeric badge for what's relevant
- * to that lens. No bottom border / no underline — the active tab uses
+ * to that lens. No bottom border / no underline - the active tab uses
  * a soft signal-cyan inner ring instead, which sits more quietly with
  * the operations-console aesthetic than the usual underline.
  */

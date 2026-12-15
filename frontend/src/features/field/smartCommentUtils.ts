@@ -125,7 +125,7 @@ export function synthesizeFieldNote(input: SynthesizeFieldNoteInput): string {
 
   if (segments.length === 0) return "";
   if (assetLabel) {
-    return `${assetLabel} — ${segments.join(" ")}`;
+    return `${assetLabel}: ${segments.join(" ")}`;
   }
   return segments.join(" ");
 }

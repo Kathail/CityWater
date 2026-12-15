@@ -591,21 +591,41 @@ function DispatchMapCanvas({
     const map = mapRef.current;
     if (!map || appliedBasemapRef.current === basemap) return;
     appliedBasemapRef.current = basemap;
-    map.once("styledata", () => {
+    const onStyleLoad = () => {
       ensureLayers(map);
-    });
+    };
+    map.once("style.load", onStyleLoad);
     map.setStyle(DISPATCH_BASEMAP_STYLES[basemap]);
+    return () => {
+      map.off("style.load", onStyleLoad);
+    };
   }, [basemap, ensureLayers]);
 
-  // Sync GeoJSON data into live sources whenever board data changes.
+  // Sync each GeoJSON source independently so focusing a pin never re-uploads
+  // the three unchanged operational layers to MapLibre's worker thread.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     (map.getSource(SOURCE_CREWS) as maplibregl.GeoJSONSource | undefined)?.setData(crewsGeoJson);
+  }, [crewsGeoJson, styleReadyTick]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
     (map.getSource(SOURCE_SRS) as maplibregl.GeoJSONSource | undefined)?.setData(srsGeoJson);
+  }, [srsGeoJson, styleReadyTick]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
     (map.getSource(SOURCE_WOS) as maplibregl.GeoJSONSource | undefined)?.setData(wosGeoJson);
+  }, [wosGeoJson, styleReadyTick]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
     (map.getSource(SOURCE_FOCUS) as maplibregl.GeoJSONSource | undefined)?.setData(focusGeoJson);
-  }, [crewsGeoJson, srsGeoJson, wosGeoJson, focusGeoJson, styleReadyTick]);
+  }, [focusGeoJson, styleReadyTick]);
 
   // Sync layer visibility toggles.
   useEffect(() => {
@@ -932,7 +952,7 @@ function DispatchMapCanvas({
               type="button"
               aria-label="Close map selection"
               onClick={() => setSelected(null)}
-              className="field-target flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded border border-slate-700 bg-slate-900/80 text-slate-300 transition-colors hover:border-slate-600 hover:bg-slate-800 hover:text-slate-100 sm:min-h-8 sm:min-w-8"
+              className="field-target flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded border border-slate-700 bg-slate-900/80 text-slate-300 transition-colors hover:border-slate-600 hover:bg-slate-800 hover:text-slate-100"
             >
               <svg
                 aria-hidden="true"

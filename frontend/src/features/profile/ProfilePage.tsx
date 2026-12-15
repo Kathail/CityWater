@@ -18,7 +18,7 @@ import { listServiceAreas } from "../planning/api";
  *
  * Design note: this page is the *operator's* view of themselves, so
  * the email + employee number are surfaced as identity/breadcrumb
- * rather than editable fields — operators trying to "fix" their email
+ * rather than editable fields - operators trying to "fix" their email
  * should ask their admin instead.
  */
 export function ProfilePage() {
@@ -34,7 +34,7 @@ export function ProfilePage() {
   const [savedAt, setSavedAt] = useState<number | null>(null);
 
   // Hydrate the draft once the GET returns. We don't keep the form
-  // value in tanstack-query because edits should feel optimistic — the
+  // value in tanstack-query because edits should feel optimistic - the
   // textbox should reflect what the user is typing, not the cached
   // server value.
   useEffect(() => {

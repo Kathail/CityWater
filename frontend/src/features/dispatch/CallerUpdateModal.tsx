@@ -452,7 +452,7 @@ export function CallerUpdateModal({
               )}
             </div>
 
-            {/* Action footer — single #67e8f9 primary CTA */}
+            {/* Action footer - single #67e8f9 primary CTA */}
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-dashed border-slate-800 pt-3">
               <Button variant="ghost" onClick={onClose} disabled={submitting}>
                 Cancel

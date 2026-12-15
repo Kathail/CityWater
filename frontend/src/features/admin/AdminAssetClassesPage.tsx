@@ -353,11 +353,11 @@ export function AdminAssetClassesPage() {
                   className="mt-1 block w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-sm text-slate-100"
                 >
                   <option value="">None</option>
-                  <option value="1">1 — Low</option>
-                  <option value="2">2 — Moderate</option>
-                  <option value="3">3 — Elevated</option>
-                  <option value="4">4 — High</option>
-                  <option value="5">5 — Critical</option>
+                  <option value="1">1 - Low</option>
+                  <option value="2">2 - Moderate</option>
+                  <option value="3">3 - Elevated</option>
+                  <option value="4">4 - High</option>
+                  <option value="5">5 - Critical</option>
                 </select>
               </label>
 
@@ -487,7 +487,19 @@ export function AdminAssetClassesPage() {
                                 setVisualRows((prev) => prev.filter((_, i) => i !== idx))
                               }
                             >
-                              ×
+                              <svg
+                                aria-hidden="true"
+                                xmlns="http://www.w3.org/2000/svg"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.25"
+                                strokeLinecap="round"
+                                className="h-3.5 w-3.5"
+                              >
+                                <line x1="6" y1="6" x2="18" y2="18" />
+                                <line x1="18" y1="6" x2="6" y2="18" />
+                              </svg>
                             </Button>
                           </div>
                         </div>

@@ -51,7 +51,7 @@ describe("ImportDialog", () => {
     const init = fetchMock.mock.calls[0][1] as RequestInit;
     expect(init.method).toBe("POST");
     expect(init.body).toBeInstanceOf(FormData);
-    // Don't pre-set Content-Type when body is FormData — browser fills boundary
+    // Don't pre-set Content-Type when body is FormData - browser fills boundary
     const headers = new Headers(init.headers);
     expect(headers.get("Content-Type")).toBeNull();
   });
@@ -78,7 +78,7 @@ describe("ImportDialog", () => {
     await waitFor(() => {
       expect(screen.getByText(/Failed: 1/)).toBeInTheDocument();
     });
-    await userEvent.click(screen.getByText(/1 error — show/i));
+    await userEvent.click(screen.getByText(/1 error · show/i));
     expect(screen.getByText(/unknown_class/)).toBeInTheDocument();
     expect(screen.getByText(/row 2/)).toBeInTheDocument();
   });

@@ -1,8 +1,8 @@
 /**
- * Tiny safe expression evaluator — TypeScript mirror of `app/services/expr.py`.
+ * Tiny safe expression evaluator - TypeScript mirror of `app/services/expr.py`.
  *
  * Used by `show_if`, `auto_complete_when`, completion `expression`, spawn
- * `when`, clock `applies_when` — anywhere a task definition needs to
+ * `when`, clock `applies_when` - anywhere a task definition needs to
  * branch on `task_data` or `entity_ctx`. Hand-written recursive descent
  * parser + interpreter; never falls back to `eval` or `Function()`.
  *
@@ -297,7 +297,7 @@ class Parser {
   }
 }
 
-// Cache parsed ASTs — task definitions reuse the same expressions across renders.
+// Cache parsed ASTs - task definitions reuse the same expressions across renders.
 const parseCache = new Map<string, Node>();
 
 export function parse(expression: string): Node {
@@ -398,7 +398,7 @@ export function evaluate(expression: string, context: unknown): boolean {
   return evaluateBool(parse(expression), context);
 }
 
-/** Wrapper for `show_if` etc. — broken rules return `default` (false by
+/** Wrapper for `show_if` etc. - broken rules return `default` (false by
  * default, hiding the field rather than crashing the form). */
 export function safeEvaluate(
   expression: string | null | undefined,

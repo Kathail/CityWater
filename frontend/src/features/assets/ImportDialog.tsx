@@ -72,7 +72,7 @@ export function ImportDialog({ onClose }: Props) {
 
         <label className="block">
           <span className="text-xs text-slate-300">
-            Default asset class (optional — for GIS layers without a{" "}
+            Default asset class (optional, for GIS layers without a{" "}
             <code className="font-mono">class_code</code> column)
           </span>
           <input
@@ -97,7 +97,7 @@ export function ImportDialog({ onClose }: Props) {
         {isGpkg && (
           <label className="block">
             <span className="text-xs text-slate-300">
-              GeoPackage layer name (optional — defaults to first feature layer)
+              GeoPackage layer name (optional, defaults to first feature layer)
             </span>
             <input
               type="text"
@@ -144,7 +144,7 @@ export function ImportDialog({ onClose }: Props) {
               <details className="text-xs">
                 <summary className="cursor-pointer text-slate-300 hover:text-slate-100">
                   {upload.data.errors.length} error
-                  {upload.data.errors.length === 1 ? "" : "s"} — show
+                  {upload.data.errors.length === 1 ? "" : "s"} · show
                 </summary>
                 <ul className="mt-2 space-y-1 max-h-40 overflow-auto">
                   {upload.data.errors.map((e, i) => (

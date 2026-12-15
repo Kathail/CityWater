@@ -35,7 +35,7 @@ const baseTask = {
   },
 } satisfies TaskDefinitionRead;
 
-describe("ProcedureRunner — clickability", () => {
+describe("ProcedureRunner - clickability", () => {
   it("clicks toggle a step that has an auto rule (manual override wins)", () => {
     const onChange = vi.fn();
     render(<ProcedureRunner task={baseTask} taskData={{}} onChange={onChange} />);

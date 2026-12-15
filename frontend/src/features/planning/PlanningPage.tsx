@@ -18,7 +18,7 @@ import {
 } from "./api";
 
 /**
- * Day-planning roster — supervisor surfaces who's covering which
+ * Day-planning roster - supervisor surfaces who's covering which
  * service area today (and any other date). Each area renders as a
  * column with assigned operators as removable chips; an inline picker
  * inside each column lets the supervisor add an operator by clicking
@@ -214,7 +214,7 @@ function AreaColumn({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pendingPriority, setPendingPriority] = useState(1);
   const prioritySelectId = useId();
-  // Hide operators already assigned at any priority — the unique
+  // Hide operators already assigned at any priority - the unique
   // constraint would 409 anyway and the picker should reflect that.
   const assignedIds = new Set(assignments.map((a) => a.user_id));
   const available = operators.filter((u) => !assignedIds.has(u.id));
@@ -301,8 +301,8 @@ function AreaColumn({
                   onChange={(e) => setPendingPriority(Number(e.target.value))}
                   className="rounded border border-slate-700 bg-slate-950/40 px-2 py-0.5 text-xs"
                 >
-                  <option value={1}>1 — primary</option>
-                  <option value={2}>2 — backup</option>
+                  <option value={1}>1 - primary</option>
+                  <option value={2}>2 - backup</option>
                   <option value={3}>3</option>
                 </select>
               </div>

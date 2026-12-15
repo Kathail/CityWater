@@ -207,7 +207,7 @@ function FilterField({
           <option value="">All classes</option>
           {assetClasses.map((c) => (
             <option key={c.code} value={c.code}>
-              {c.code} — {c.name}
+              {c.code} - {c.name}
             </option>
           ))}
         </select>

@@ -44,7 +44,7 @@ export function SewerTracePanel({
             <button
               type="button"
               onClick={onClear}
-              className="font-mono text-[10px] uppercase tracking-wider text-slate-400 hover:text-slate-100"
+              className="field-target inline-flex min-h-11 items-center rounded px-2 font-mono text-[10px] uppercase tracking-wider text-slate-400 hover:bg-slate-800/70 hover:text-slate-100"
             >
               Clear
             </button>
@@ -165,7 +165,7 @@ export function SewerTracePanel({
                           ? ` @ ${d.distance_m}m`
                           : ""}
                         {d.severity ? ` · sev ${d.severity}` : ""}
-                        {d.remarks ? ` — ${d.remarks}` : ""}
+                        {d.remarks ? ` · ${d.remarks}` : ""}
                       </li>
                     ))}
                   </ul>
@@ -221,19 +221,11 @@ function ManholeCard({
   onFocus?: (asset: OroAssetSummary) => void;
 }) {
   const borderClass = tone === "emerald" ? "border-emerald-500/40" : "border-signal/40";
-  const pillClass =
-    tone === "emerald"
-      ? "bg-emerald-500/15 text-emerald-200 ring-emerald-500/30"
-      : "bg-signal/15 text-signal ring-signal/30";
 
   return (
     <div className={`rounded border ${borderClass} bg-slate-900/80 p-2.5`}>
       <div className="flex items-center justify-between gap-2">
-        <span
-          className={`inline-flex items-center rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ring-1 ${pillClass}`}
-        >
-          {badgeLabel}
-        </span>
+        <StatusPill tone={tone === "emerald" ? "success" : "info"}>{badgeLabel}</StatusPill>
         <span className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
           {subtitle}
         </span>
@@ -244,7 +236,7 @@ function ManholeCard({
             <button
               type="button"
               onClick={() => onFocus?.(manhole)}
-              className="font-mono text-xs font-semibold text-slate-100 hover:text-signal hover:underline"
+              className="field-target inline-flex min-h-11 items-center font-mono text-xs font-semibold text-slate-100 hover:text-signal hover:underline"
             >
               {manhole.asset_uid}
             </button>

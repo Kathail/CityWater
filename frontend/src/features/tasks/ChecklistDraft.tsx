@@ -6,7 +6,7 @@ import { isStepChecked } from "./stepState";
 /**
  * Aggregates the `comment_when_checked` templates of every ticked
  * procedure step into a single draft, interpolated against task_data.
- * Suggestive only — operator taps "Use this comment" to insert into the
+ * Suggestive only - operator taps "Use this comment" to insert into the
  * activity composer.
  */
 
@@ -26,7 +26,7 @@ export function ChecklistDraft({ task, taskData, onPick }: Props) {
       const rendered = interpolate(step.comment_when_checked, taskData);
       // If any `{var}` couldn't resolve, `interpolate` substitutes "?".
       // Posting "Cleared ?." is the artefact we keep finding in the
-      // activity feed — operators tick steps faster than they fill the
+      // activity feed - operators tick steps faster than they fill the
       // numeric fields. Drop the line so the draft only carries
       // sentences whose data is actually present; the operator can
       // type a free-text addendum if a missing fact is load-bearing.

@@ -59,7 +59,7 @@ export function ServiceRequestListPage() {
     setPendingQ(search.get("q") ?? "");
   }, [search]);
 
-  // Default scope: "needs attention" — anything new or triaged.
+  // Default scope: "needs attention" - anything new or triaged.
   // Exception: when filtered by asset, show all history by default.
   const assetUidFilter = search.get("asset_uid") || undefined;
   const scope =
@@ -223,7 +223,7 @@ export function ServiceRequestListPage() {
 
   // Bulk-dispatch dialog. Only one phase of bulk action runs at a time
   // (the deferred-mutate triage actions and the dispatch dialog are
-  // mutually exclusive — the dialog uses its own mutation, not deferBulk).
+  // mutually exclusive - the dialog uses its own mutation, not deferBulk).
   const [bulkDispatchOpen, setBulkDispatchOpen] = useState(false);
 
   // Bulk-select state. Cleared on filter change so the operator doesn't
@@ -344,9 +344,21 @@ export function ServiceRequestListPage() {
                 type="button"
                 aria-label={`Clear ${chip.label} filter`}
                 onClick={() => setParam(chip.key, null)}
-                className="ml-1 text-slate-400 hover:text-slate-100"
+                className="field-target ml-1 inline-flex items-center justify-center rounded p-1 text-slate-400 hover:text-slate-100"
               >
-                ✕
+                <svg
+                  aria-hidden="true"
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.25"
+                  strokeLinecap="round"
+                  className="h-3 w-3"
+                >
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                </svg>
               </button>
             </span>
           ))}
@@ -451,7 +463,7 @@ export function ServiceRequestListPage() {
         </form>
       </div>
 
-      {/* Bulk action bar — only renders when there's a selection and user can triage/dispatch. */}
+      {/* Bulk action bar - only renders when there's a selection and user can triage/dispatch. */}
       {canDispatch && selected.size > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-signal/30 bg-signal/5 px-3 py-2 text-sm text-slate-100">
           <span className="font-medium">{selected.size} selected</span>
@@ -729,7 +741,7 @@ export function ServiceRequestListPage() {
           srNumbers={[...selected]}
           onClose={() => setBulkDispatchOpen(false)}
           onComplete={(result) => {
-            // Clear selection — dispatched rows have moved out of the
+            // Clear selection - dispatched rows have moved out of the
             // current scope ("attention") so they won't reappear in this
             // view; skipped rows are still relevant but the supervisor
             // saw the reasons in the dialog.

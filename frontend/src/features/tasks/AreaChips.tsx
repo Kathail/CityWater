@@ -42,7 +42,7 @@ export function AreaChips({
       {visible.map((a) => (
         <li
           key={a.id}
-          title={`${KIND_LABEL[a.kind]} — ${a.code}`}
+          title={`${KIND_LABEL[a.kind]} · ${a.code}`}
           className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-900/80 px-2 py-0.5 text-[11px] text-slate-200"
         >
           <span

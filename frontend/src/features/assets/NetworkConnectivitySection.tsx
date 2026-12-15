@@ -315,7 +315,7 @@ export function IsolationTraceModal({
         <CreateWorkOrderDialog
           routeAssetUids={routeUids}
           defaults={{
-            title: `Emergency valve isolation — ${assetUid}`,
+            title: `Emergency valve isolation: ${assetUid}`,
             category: "main_break",
             priority: "emergency",
             type: "reactive",

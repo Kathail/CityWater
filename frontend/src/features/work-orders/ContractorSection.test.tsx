@@ -207,7 +207,7 @@ describe("ContractorSection", () => {
             id: 88,
             wo_number: "WO-2026-0088",
             status: "open",
-            title: `Restoration (${body.surface_type}) — Algonquin Blvd`,
+            title: `Restoration (${body.surface_type}) - Algonquin Blvd`,
           }),
           { status: 201, headers: { "Content-Type": "application/json" } },
         );

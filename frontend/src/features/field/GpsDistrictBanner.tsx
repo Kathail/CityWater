@@ -83,9 +83,9 @@ export function GpsDistrictBanner({
       if (err && typeof err === "object" && "code" in err && typeof err.code === "number") {
         // Standard GeolocationPositionError codes: 1 = denied, 2 = unavailable, 3 = timeout
         if (err.code === 1) {
-          setErrorMsg("Location permission denied — enable GPS to detect service districts.");
+          setErrorMsg("Location permission denied: enable GPS to detect service districts.");
         } else if (err.code === 3) {
-          setErrorMsg("GPS fix timed out — tap Retry when outdoors.");
+          setErrorMsg("GPS fix timed out: tap Retry when outdoors.");
         } else {
           setErrorMsg("Unable to determine GPS position right now.");
         }

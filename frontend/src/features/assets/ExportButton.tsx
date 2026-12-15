@@ -83,7 +83,7 @@ export function ExportButton() {
             <a
               href={exportAssetsUrl("geojson", filters)}
               download
-              className="btn-primary flex-1 text-center"
+              className="btn-secondary flex-1 text-center"
             >
               GeoJSON
             </a>

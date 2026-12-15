@@ -150,7 +150,7 @@ export function AdminInvitationsPage() {
             <p className="font-medium text-emerald-300">
               Invitation created for {created.invitation.email}.
             </p>
-            <p className="mt-1 text-xs text-emerald-300">Send this link — it's only shown once:</p>
+            <p className="mt-1 text-xs text-emerald-300">Send this link (shown once):</p>
             <code className="mt-1 block break-all rounded bg-slate-950 p-2 text-xs text-slate-200">
               {created.accept_url}
             </code>

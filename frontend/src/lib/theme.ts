@@ -1,20 +1,20 @@
 /**
  * Operations-console theme tokens shared across features.
  *
- * Pure data + pure functions only — no React. Anywhere a domain or
+ * Pure data + pure functions only - no React. Anywhere a domain or
  * priority maps to a colour, this is the source of truth, so a tone
  * tweak in one place (rose → ruby, etc.) propagates without grepping
  * 30 files for "fb7185".
  *
  * The dot/text/bg classes return *Tailwind class strings* rather than
  * hex values so the JIT can pick them up at build time. Don't compute
- * class names by string interpolation in callers — pass through the
+ * class names by string interpolation in callers - pass through the
  * helpers below.
  */
 
 export type Tone = "signal" | "warn" | "danger" | "neutral";
 
-/** Hex values — only used by SVG / inline-style call sites where a
+/** Hex values - only used by SVG / inline-style call sites where a
  * Tailwind class won't work (gauges, MapLibre paint). React components
  * should prefer the class helpers below. */
 export const TONE_HEX: Record<Tone, string> = {
@@ -57,7 +57,7 @@ export const DOMAIN_LABEL_SHORT: Record<string, string> = {
   storm_system: "Storm",
 };
 
-/** Priority order — used by SR/WO ranking and the colour ramp below. */
+/** Priority order - used by SR/WO ranking and the colour ramp below. */
 export const PRIORITY_ORDER = ["emergency", "high", "normal", "low", "other"] as const;
 export type Priority = (typeof PRIORITY_ORDER)[number];
 
@@ -86,7 +86,7 @@ export function toneForRatio(rate: number | null): Tone {
   return "danger";
 }
 
-/** Tone-classed helper — picks the right text colour for a tone. */
+/** Tone-classed helper - picks the right text colour for a tone. */
 export function toneText(tone: Tone): string {
   return TONE_TEXT[tone];
 }

@@ -13,6 +13,7 @@ import {
 } from "../../lib/offline";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
+import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { useAssetClasses, useAssets } from "../assets/hooks";
 import { TaskFormRenderer } from "../tasks/TaskFormRenderer";
 import type { TaskDefinitionRead } from "../tasks/api";
@@ -25,7 +26,7 @@ import {
 } from "./api";
 
 /** Most common asset class on this WO so the AssetPicker can default
- * its class filter to it — second/third stop adds don't make the
+ * its class filter to it - second/third stop adds don't make the
  * operator re-pick the same class every time. Returns undefined for
  * an empty WO so the picker stays "Any class". */
 function mostCommonClassOf(assets: { class_code: string }[]): string | undefined {
@@ -46,7 +47,7 @@ function mostCommonClassOf(assets: { class_code: string }[]): string | undefined
 /** Render the first matching smart_comment for `taskData` against the
  * task definition. Returns null when nothing applies. Mirrors the
  * SmartCommentChips pick logic so the operator gets the same narrative
- * the chip strip would produce — without typing anything. */
+ * the chip strip would produce - without typing anything. */
 function renderSmartComment(
   task: TaskDefinitionRead | undefined,
   taskData: Record<string, unknown>,
@@ -64,7 +65,7 @@ function renderSmartComment(
  * Route view for a work order's assets.
  *
  * Daily WOs (hydrant flushing, valve exercising, manhole inspection)
- * carry many assets — sometimes 20+ per day. This panel renders them as
+ * carry many assets - sometimes 20+ per day. This panel renders them as
  * an ordered checklist with per-stop completion + a multi-select picker
  * for adding more.
  *
@@ -89,7 +90,7 @@ export function RouteSection({
   readOnly?: boolean;
   /** Called when the operator ticks an asset complete. The second arg
    * is the rendered smart-comment text (if the task definition + this
-   * stop's task_data produced one) — null otherwise so the parent can
+   * stop's task_data produced one) - null otherwise so the parent can
    * fall back to the bare UID chip. */
   onAssetCompleted?: (asset_uid: string, comment: string | null) => void;
 }) {
@@ -97,7 +98,7 @@ export function RouteSection({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
-  // Completed stops disappear from the visible list by default — the
+  // Completed stops disappear from the visible list by default - the
   // operator's mental model is "what's left to do." A toggle expands
   // them inline when needed (audit, mistake recovery).
   const [showCompleted, setShowCompleted] = useState(false);
@@ -135,7 +136,7 @@ export function RouteSection({
       } else {
         showToast({
           tone: "danger",
-          message: "Could not cache route for offline use — check connection.",
+          message: "Could not cache route for offline use: check connection.",
         });
       }
     } finally {
@@ -607,13 +608,14 @@ function AssetPicker({
   isPending: boolean;
 }) {
   const [q, setQ] = useState("");
+  const debouncedQ = useDebouncedValue(q, 250);
   const [classCode, setClassCode] = useState(defaultClass ?? "");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const classesQuery = useAssetClasses();
 
   const assetsQuery = useAssets(
-    { q, class: classCode || undefined, page_size: 50 },
-    q.length >= 1 || !!classCode,
+    { q: debouncedQ, class: classCode || undefined, page_size: 50 },
+    debouncedQ.length >= 1 || !!classCode,
   );
 
   function togglePick(uid: string) {
@@ -650,7 +652,7 @@ function AssetPicker({
             <option value="">Any class</option>
             {(classesQuery.data ?? []).map((cls) => (
               <option key={cls.code} value={cls.code}>
-                {cls.code} — {cls.name}
+                {cls.code} · {cls.name}
               </option>
             ))}
           </select>

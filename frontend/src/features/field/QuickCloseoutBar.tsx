@@ -128,7 +128,7 @@ export function QuickCloseoutBar({
         onCompleted?.(null, true);
         showToast({
           tone: "info",
-          message: `Stop ${assetUid ?? ""} completion queued offline — will sync on reconnect.`,
+          message: `Stop ${assetUid ?? ""} completion queued offline: will sync on reconnect.`,
         });
         return;
       }

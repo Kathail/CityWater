@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useInRouterContext } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
@@ -56,6 +56,7 @@ import {
 } from "../../lib/plannerApi";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
+import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { useAuth } from "../auth/useAuth";
 
 type PlannerTabId = "compliance" | "pm-rules" | "clusters" | "backlog" | "forecast" | "programs";
@@ -267,6 +268,7 @@ function ComplianceTab({ tenantSlug }: { tenantSlug?: string }) {
   const [classCode, setClassCode] = useState("all");
   const [status, setStatus] = useState<ComplianceStatus | "all">("all");
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
 
   const fwId = useId();
   const classId = useId();
@@ -274,18 +276,20 @@ function ComplianceTab({ tenantSlug }: { tenantSlug?: string }) {
   const searchId = useId();
 
   const query = useQuery({
-    queryKey: ["planner", "compliance", { framework, classCode, status, search }],
+    queryKey: ["planner", "compliance", { framework, classCode, status, search: debouncedSearch }],
     queryFn: () =>
       getComplianceDashboard({
         framework,
         class_code: classCode,
         status,
-        q: search,
+        q: debouncedSearch,
       }),
+    placeholderData: keepPreviousData,
   });
 
-  if (query.isLoading) return <LoadingState label="Loading regulatory compliance…" />;
-  if (query.isError) {
+  if (query.isLoading && !query.data)
+    return <LoadingState label="Loading regulatory compliance…" />;
+  if (query.isError && !query.data) {
     return (
       <ErrorState
         message={translateApiError(query.error)}
@@ -316,7 +320,7 @@ function ComplianceTab({ tenantSlug }: { tenantSlug?: string }) {
 
   return (
     <div className="space-y-4">
-      {/* KPI strip — single editorial serif numeral on Compliance % */}
+      {/* KPI strip - single editorial serif numeral on Compliance % */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-md border border-slate-800 bg-slate-900/60 p-4">
           <p className="section-label">Compliance %</p>
@@ -1929,6 +1933,7 @@ function DefectBacklogTab({ canManage, tenantSlug }: { canManage: boolean; tenan
   const [sourceFilter, setSourceFilter] = useState<BacklogSourceType | "all">("all");
   const [severityFilter, setSeverityFilter] = useState<BacklogSeverity | "all">("all");
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [convertingId, setConvertingId] = useState<number | null>(null);
@@ -1956,14 +1961,19 @@ function DefectBacklogTab({ canManage, tenantSlug }: { canManage: boolean; tenan
   const searchId = useId();
 
   const backlogQuery = useQuery({
-    queryKey: ["planner", "backlog", { statusFilter, sourceFilter, severityFilter, search }],
+    queryKey: [
+      "planner",
+      "backlog",
+      { statusFilter, sourceFilter, severityFilter, search: debouncedSearch },
+    ],
     queryFn: () =>
       listBacklog({
         status: statusFilter,
         source_type: sourceFilter,
         severity: severityFilter,
-        q: search,
+        q: debouncedSearch,
       }),
+    placeholderData: keepPreviousData,
   });
 
   const syncMut = useMutation({
@@ -2069,8 +2079,10 @@ function DefectBacklogTab({ canManage, tenantSlug }: { canManage: boolean; tenan
     });
   };
 
-  if (backlogQuery.isLoading) return <LoadingState label="Loading defect backlog…" />;
-  if (backlogQuery.isError) {
+  if (backlogQuery.isLoading && !backlogQuery.data) {
+    return <LoadingState label="Loading defect backlog…" />;
+  }
+  if (backlogQuery.isError && !backlogQuery.data) {
     return (
       <ErrorState
         message={translateApiError(backlogQuery.error)}
@@ -2497,9 +2509,10 @@ function DefectBacklogTab({ canManage, tenantSlug }: { canManage: boolean; tenan
 
 function ForecastTab() {
   const [capacityOverride, setCapacityOverride] = useState("");
+  const debouncedCapacity = useDebouncedValue(capacityOverride, 250);
   const capId = useId();
 
-  const parsedCapacity = Number(capacityOverride);
+  const parsedCapacity = Number(debouncedCapacity);
   const query = useQuery({
     queryKey: [
       "planner",
@@ -2516,10 +2529,13 @@ function ForecastTab() {
         weekly_capacity_hours:
           Number.isFinite(parsedCapacity) && parsedCapacity > 0 ? parsedCapacity : undefined,
       }),
+    placeholderData: keepPreviousData,
   });
 
-  if (query.isLoading) return <LoadingState label="Loading 90-day crew workload forecast…" />;
-  if (query.isError) {
+  if (query.isLoading && !query.data) {
+    return <LoadingState label="Loading 90-day crew workload forecast…" />;
+  }
+  if (query.isError && !query.data) {
     return (
       <ErrorState
         message={translateApiError(query.error)}

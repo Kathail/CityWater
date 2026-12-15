@@ -19,7 +19,7 @@ interface FixtureCase {
 }
 
 // `expr.fixtures.json` is a copy of `backend/tests/fixtures/expr_cases.json`.
-// Both implementations of the evaluator must agree on every case — that's
+// Both implementations of the evaluator must agree on every case - that's
 // the whole point of the shared fixture suite. A repo pre-commit hook
 // fails if the two files drift (added in a follow-up PR).
 const cases = fixtures as FixtureCase[];

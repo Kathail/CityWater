@@ -15,14 +15,14 @@ interface Props {
   entityType: ActivityEntityType;
   entityId: number;
   /** When the parent entity is task-driven, pass the active task and the
-   * operator's current task_data — both the smart-comment chips and the
+   * operator's current task_data - both the smart-comment chips and the
    * checklist draft will render in the comment composer. */
   task?: TaskDefinitionRead;
   taskData?: Record<string, unknown>;
   /** Per-stop entries the parent recently observed the operator complete
    * (e.g. route-WO stops ticked off). When `comment` is present, the
    * composer surfaces it as a ready-to-post draft rendered from the
-   * task definition's smart_comments — no typing required. When null,
+   * task definition's smart_comments - no typing required. When null,
    * the bare UID is shown as a fallback. Cleared via
    * onClearPendingAssetRefs after the comment is posted. */
   pendingAssetRefs?: { asset_uid: string; comment: string | null }[];
@@ -53,7 +53,7 @@ export function ActivityTimeline({
       out.push({ kind: "comment", at: c.created_at, data: c });
     }
     for (const e of history.data?.items ?? []) {
-      // Don't double-count comment_create events — the comment itself is
+      // Don't double-count comment_create events - the comment itself is
       // already in the feed and richer.
       if (e.entity_type === "Comment") continue;
       out.push({ kind: "event", at: e.occurred_at, data: e });
@@ -236,7 +236,7 @@ function EventRow({ event }: { event: HistoryEvent }) {
       <div className="flex-1 min-w-0 text-sm">
         <p className="text-slate-300">
           {formatEvent(event)}
-          {event.actor && <span className="text-slate-400"> — {event.actor}</span>}
+          {event.actor && <span className="text-slate-400"> · {event.actor}</span>}
         </p>
         <p className="text-xs text-slate-400">{relativeTime(event.occurred_at)}</p>
       </div>
@@ -244,7 +244,7 @@ function EventRow({ event }: { event: HistoryEvent }) {
   );
 }
 
-// Lightweight relative-time formatter — avoids pulling date-fns just for this.
+// Lightweight relative-time formatter - avoids pulling date-fns just for this.
 function relativeTime(iso: string): string {
   const then = new Date(iso).getTime();
   const now = Date.now();

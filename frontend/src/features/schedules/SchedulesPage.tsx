@@ -19,12 +19,12 @@ import { useDeleteSchedule, useSchedules, useTickSchedules, useUpdateSchedule } 
 
 /**
  * Suggested schedules tailored to small-utility maintenance programs.
- * These are NOT created automatically — they're inspirational
+ * These are NOT created automatically - they're inspirational
  * starting points that prefill the Create dialog when clicked.
  */
 const SCHEDULE_TEMPLATES: Array<ScheduleTemplatePrefill & { blurb: string }> = [
   {
-    name: "Hydrant flushing — quarterly",
+    name: "Hydrant flushing (quarterly)",
     description: "AWWA-recommended unidirectional flush across each pressure zone.",
     blurb:
       "Quarterly flushing keeps water-quality complaints down and exercises the valves at the same time.",
@@ -33,7 +33,7 @@ const SCHEDULE_TEMPLATES: Array<ScheduleTemplatePrefill & { blurb: string }> = [
     woCategory: "flushing",
   },
   {
-    name: "Valve exercising — semi-annual",
+    name: "Valve exercising (semi-annual)",
     description: "Operate every distribution valve through full open/close, log torque + turns.",
     blurb:
       "Stuck valves cost hours during a main-break response. Twice-a-year exercising catches them early.",
@@ -42,7 +42,7 @@ const SCHEDULE_TEMPLATES: Array<ScheduleTemplatePrefill & { blurb: string }> = [
     woCategory: "valve_exercise",
   },
   {
-    name: "Catch basin cleaning — pre-spring",
+    name: "Catch basin cleaning (pre-spring)",
     description: "Sediment + debris removal ahead of snowmelt + spring rains.",
     blurb: "Run once in March before peak rainfall. Reduces downstream flooding complaints.",
     kind: "work_order",
@@ -50,7 +50,7 @@ const SCHEDULE_TEMPLATES: Array<ScheduleTemplatePrefill & { blurb: string }> = [
     woCategory: "cleaning",
   },
   {
-    name: "Lift station rounds — weekly",
+    name: "Lift station rounds (weekly)",
     description: "Visual + operational check of pumps, alarms, wet wells.",
     blurb: "Weekly rounds catch impeller wear + float issues before they become callouts.",
     kind: "inspection",
@@ -58,7 +58,7 @@ const SCHEDULE_TEMPLATES: Array<ScheduleTemplatePrefill & { blurb: string }> = [
     insKind: "lift_station_round",
   },
   {
-    name: "Manhole condition assessment — annual",
+    name: "Manhole condition assessment (annual)",
     description: "Visual inspection of the top 10% of the network on a 10-year rotating cycle.",
     blurb: "Cheaper than CCTV, identifies candidates for full PACP survey.",
     kind: "inspection",
@@ -66,7 +66,7 @@ const SCHEDULE_TEMPLATES: Array<ScheduleTemplatePrefill & { blurb: string }> = [
     insKind: "manhole",
   },
   {
-    name: "Hydrant flow test — annual",
+    name: "Hydrant flow test (annual)",
     description: "Static + residual + flow on every hydrant; updates AWWA NFPA 291 colour class.",
     blurb:
       "Required by most insurance + ISO ratings. Drives hydrant colour-coding for fire response.",
@@ -103,7 +103,7 @@ export function SchedulesPage() {
       const r = await tick.mutateAsync();
       setTickResult(
         `Fired ${r.fired} of ${r.schedules_processed} due schedule${r.schedules_processed === 1 ? "" : "s"}` +
-          (r.instances.length ? ` — created ${r.instances.join(", ")}` : ""),
+          (r.instances.length ? ` · created ${r.instances.join(", ")}` : ""),
       );
     } catch (err) {
       setTickError(translateApiError(err));
@@ -250,8 +250,8 @@ function Row({ schedule, canManage }: { schedule: ScheduleRead; canManage: boole
               className={`text-xs hover:underline ${schedule.active ? "text-emerald-300" : "text-slate-400"}`}
               aria-label={
                 schedule.active
-                  ? `Active — pause ${schedule.name}`
-                  : `Paused — activate ${schedule.name}`
+                  ? `Active: pause ${schedule.name}`
+                  : `Paused: activate ${schedule.name}`
               }
             >
               {schedule.active ? "Active" : "Paused"}
@@ -415,7 +415,7 @@ function EditScheduleDialog({
 }
 
 /* -------------------------------------------------------------------------- */
-/* Empty-state hero — value pitch + suggested template cards.                 */
+/* Empty-state hero - value pitch + suggested template cards.                 */
 /* -------------------------------------------------------------------------- */
 
 function EmptySchedulesHero({

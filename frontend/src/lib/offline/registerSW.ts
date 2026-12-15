@@ -24,7 +24,7 @@ export function registerServiceWorker(onUpdate: (apply: () => void) => void): vo
       });
     });
     void wb.register().catch(() => {
-      /* no SW in this environment — fine */
+      /* no SW in this environment - fine */
     });
   }
 

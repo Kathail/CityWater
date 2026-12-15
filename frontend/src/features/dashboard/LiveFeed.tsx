@@ -4,10 +4,10 @@ import type { DashboardResponse } from "./api";
 import type { DashTab } from "./DashboardTabs";
 
 /**
- * Live activity feed — the left rail of the operations console.
+ * Live activity feed - the left rail of the operations console.
  *
  * Visual:
- *  · A single hairline rule running down the left edge — items hang
+ *  · A single hairline rule running down the left edge - items hang
  *    off it as a timeline. Newer items have a brighter timecode.
  *  · "LIVE" header with a slow pulse dot, signalling the auto-refresh.
  *  · Every row is a single click target (kind chip + entity code +
@@ -16,7 +16,7 @@ import type { DashTab } from "./DashboardTabs";
  *
  * Per-tab variants:
  *  · supervisor → unfiltered; everything that moved.
- *  · crew      → filter to "mine" — items I commented on or that
+ *  · crew      → filter to "mine" - items I commented on or that
  *               touched a WO assigned to me. Cheap heuristic without a
  *               new endpoint: backend doesn't include `actor_id` yet,
  *               so for now we keep the unfiltered view and surface a
@@ -30,7 +30,7 @@ interface Props {
   activity: DashboardResponse["recent_activity"];
   slug: string;
   tab: DashTab;
-  // Reserved — the per-user filter on the crew lens will use this once
+  // Reserved - the per-user filter on the crew lens will use this once
   // the backend exposes actor_id on activity rows.
   userId: number;
 }
@@ -75,7 +75,7 @@ export function LiveFeed({ activity, slug, tab }: Props) {
                 so it spans every scrolled row instead of cutting off at 640px. */}
             <li
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 left-[1.125rem] w-px bg-gradient-to-b from-slate-700 via-slate-800 to-transparent"
+              className="pointer-events-none absolute inset-y-0 left-[1.125rem] border-l border-dashed border-slate-800"
             />
             {activity.map((item, idx) => (
               <FeedRow
@@ -126,7 +126,7 @@ function FeedRow({
         to={meta.href}
         className="group/row block py-2.5 pl-9 pr-4 transition-colors hover:bg-slate-900/60"
       >
-        {/* Timeline dot — sits on top of the rule. Cyan when comment,
+        {/* Timeline dot - sits on top of the rule. Cyan when comment,
             slate when transition. Subtly larger on hover. */}
         <span
           aria-hidden
@@ -174,7 +174,7 @@ function countByKind(
   return n;
 }
 
-/** Tighter than `helpers.relativeTime` — fits in a small timeline gutter. */
+/** Tighter than `helpers.relativeTime` - fits in a small timeline gutter. */
 function compactRelative(iso: string): string {
   const seconds = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
   if (seconds < 60) return "now";

@@ -21,6 +21,7 @@ import {
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
 import { useAuth } from "../auth/useAuth";
+import { useFieldMode } from "../field/useFieldMode";
 import { getAsset } from "../assets/api";
 import { useMapOverlays, useTileLayers } from "./hooks";
 import { LayerPanel } from "./LayerPanel";
@@ -58,7 +59,7 @@ const SATELLITE_TILE_URL = (import.meta as { env: { VITE_SATELLITE_TILE_URL?: st
 const OSM_TILES = ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"];
 
 const BASEMAP_STYLES: Record<BasemapId, maplibregl.StyleSpecification> = {
-  // Dark — desaturated brightness-clamped OSM with a deep slate tint
+  // Dark - desaturated brightness-clamped OSM with a deep slate tint
   // overlay so labels smear to a near-uniform dark grey while streets
   // and waterways still ghost through enough to ground the markers.
   // Same approach as the dashboard mini-map; tuned slightly less
@@ -216,17 +217,17 @@ export function MapPage() {
   const mapRef = useRef<MapLibreMap | null>(null);
   const tileLayersQuery = useTileLayers();
   const overlaysQuery = useMapOverlays();
-  // URL state — `?ll=lon,lat&z=zoom&focus=ASSET-UID` makes the current
+  // URL state - `?ll=lon,lat&z=zoom&focus=ASSET-UID` makes the current
   // map view sharable. Center/zoom round-trip through `moveend` so the
   // back button replays panning history. `?focus=` opens the side
   // panel for a specific asset on first paint.
   const [search, setSearch] = useSearchParams();
-  // Snapshot the URL params at mount — we don't want to re-read them
+  // Snapshot the URL params at mount - we don't want to re-read them
   // on every render because the listener writes back to the URL
   // continuously and that would create a feedback loop.
   const initialView = useRef(readCenterZoom(search));
   // Was a `?ll=` provided in the URL? If not, we'll auto-fit the map
-  // to the tenant's service-area bounds once overlays load — saves the
+  // to the tenant's service-area bounds once overlays load - saves the
   // operator the manual pan-and-zoom on first visit, which has been
   // the "I don't see any assets" complaint forever.
   const hadInitialLL = useRef(search.has("ll"));
@@ -243,7 +244,7 @@ export function MapPage() {
   // user just clicked.
   const suppressUrlWrite = useRef(false);
 
-  // Layer toggles persist across refresh, scoped per tenant — operators
+  // Layer toggles persist across refresh, scoped per tenant - operators
   // routinely turn off entire domains (e.g. only show storm assets while
   // triaging a flood) and shouldn't have to redo that every page load.
   const [storedBasemap, setBasemap] = usePersistedState<BasemapId>(
@@ -284,13 +285,14 @@ export function MapPage() {
 
   // Bumped each time ensureLayers finishes adding the asset+overlay
   // layers to the style. Visibility effects depend on this so they
-  // re-run AFTER layers exist — covers the race where the visibility
+  // re-run AFTER layers exist - covers the race where the visibility
   // state was set before the layer was added (effect ran but the
   // getLayer guard bailed) and the ref-based fallback inside
   // ensureLayers happened to read a stale ref because state hadn't
   // committed yet. Belt-and-suspenders.
   const [layersAddedTick, setLayersAddedTick] = useState(0);
   const { user } = useAuth();
+  const { fieldMode, viewportTier } = useFieldMode();
   const canCreateWo = !!user?.roles.some((r) =>
     ["admin", "supervisor", "dispatcher", "tech"].includes(r.code),
   );
@@ -339,6 +341,7 @@ export function MapPage() {
   });
   const highlightedStreetIdRef = useRef<number | null>(null);
   const highlightedAddressIdRef = useRef<number | null>(null);
+  const reverseReqIdRef = useRef(0);
   const routeSelectModeRef = useRef(routeSelectMode);
   useEffect(() => {
     routeSelectModeRef.current = routeSelectMode;
@@ -349,7 +352,7 @@ export function MapPage() {
   // checks `getLayer(...)` and bails if the layer isn't there yet.
   // Without these refs, the layer would be added with maplibre's
   // default visibility (visible), and the persisted "off" state would
-  // never apply until the user toggled — exactly the SR-on-by-default
+  // never apply until the user toggled - exactly the SR-on-by-default
   // bug the operator hit.
   const showWosRef = useRef(showWos);
   const showSrsRef = useRef(showSrs);
@@ -389,12 +392,22 @@ export function MapPage() {
   const [mapRetryNonce, setMapRetryNonce] = useState(0);
   const [mapReadyTick, setMapReadyTick] = useState(0);
   const [currentZoom, setCurrentZoom] = useState<number>(initialView.current.zoom);
-  // Layers-drawer state — used on mobile (<md) and as a hide-toggle
-  // on desktop. On mobile, the panel slides over the map; on desktop,
-  // it's the left rail. Persisted so an operator who hides it stays
-  // hidden across sessions. Default `true` (visible) so the first-
-  // visit experience still surfaces the layer controls.
-  const [layersOpen, setLayersOpen] = usePersistedState("map.layersOpen", true, undefined, slug);
+  const defaultLayersOpen =
+    typeof window === "undefined" ? true : window.innerWidth >= 1280 && !fieldMode;
+  const [layersOpen, setLayersOpen] = usePersistedState(
+    "map.layersOpen",
+    defaultLayersOpen,
+    undefined,
+    slug,
+  );
+  // On Laptop (<1280px) or Field Mode, collapse the left Layers panel when a
+  // right-hand detail/context panel opens so the map canvas never collapses
+  // into a narrow sliver.
+  useEffect(() => {
+    if ((viewportTier !== "desktop" || fieldMode) && (selected || selectedHouse || scadaOpen)) {
+      setLayersOpen(false);
+    }
+  }, [viewportTier, fieldMode, selected, selectedHouse, scadaOpen, setLayersOpen]);
   useEffect(() => {
     if (!layersOpen) return;
     function onKey(e: KeyboardEvent) {
@@ -407,7 +420,7 @@ export function MapPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [layersOpen, setLayersOpen, contextMenu]);
 
-  // Initialize layer visibility once classes load — but ONLY on the
+  // Initialize layer visibility once classes load - but ONLY on the
   // first ever visit. Once the user has interacted with the layer
   // panel, their saved set wins, even if they hid everything
   // intentionally.
@@ -416,7 +429,7 @@ export function MapPage() {
   // checking whether `map.visibleClasses` is set: under React
   // StrictMode dev, usePersistedState's mount effect runs twice, and
   // the second run writes the initial empty Set back to localStorage
-  // before this effect can read it — so a fresh visitor would see all
+  // before this effect can read it - so a fresh visitor would see all
   // layers OFF instead of all ON.
   const layerInitRan = useRef(false);
   useEffect(() => {
@@ -450,7 +463,7 @@ export function MapPage() {
   }, [tileLayersQuery.data, setVisibleClasses, setShowWos, setShowSrs, setShowHydrantFlow, slug]);
 
   // Track the applied basemap so the swap effect below can skip its
-  // first run — the map was created with this style already, and a
+  // first run - the map was created with this style already, and a
   // redundant setStyle while the initial load is in flight provokes
   // maplibre's "rebuilding the style from scratch" warning and can
   // leave layers in an inconsistent state.
@@ -520,7 +533,7 @@ export function MapPage() {
       urlWriteTimer = window.setTimeout(() => {
         const c = map.getCenter();
         const z = map.getZoom();
-        // setSearch via the latest setSearch reference — captured by
+        // setSearch via the latest setSearch reference - captured by
         // effect closure on each render via the urlSyncRef.
         urlSyncRef.current?.(c.lng.toFixed(5), c.lat.toFixed(5), z.toFixed(2));
       }, 300);
@@ -529,11 +542,32 @@ export function MapPage() {
     map.on("moveend", onMoveEnd);
     map.on("zoomend", onZoom);
 
+    // Keep MapLibre canvas sized properly on iPad orientation, Split View,
+    // and Layers/side-panel toggles that resize the container without firing
+    // window.resize.
+    const el = containerRef.current;
+    let resizeRaf: number | null = null;
+    const ro =
+      typeof ResizeObserver !== "undefined" && el
+        ? new ResizeObserver(() => {
+            if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf);
+            resizeRaf = window.requestAnimationFrame(() => {
+              resizeRaf = null;
+              map.resize();
+            });
+          })
+        : null;
+    if (ro && el) ro.observe(el);
+
     return () => {
+      if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf);
+      ro?.disconnect();
       if (urlWriteTimer !== null) window.clearTimeout(urlWriteTimer);
       map.off("error", onMapError);
       map.off("moveend", onMoveEnd);
       map.off("zoomend", onZoom);
+      highlightedAddressIdRef.current = null;
+      highlightedStreetIdRef.current = null;
       map.remove();
       mapRef.current = null;
     };
@@ -582,7 +616,7 @@ export function MapPage() {
         tie_notes: asset.tie_notes ?? null,
       });
     } catch {
-      // Asset not found / unauthorized — leave map at current view.
+      // Asset not found / unauthorized - leave map at current view.
     }
   }, []);
 
@@ -768,7 +802,7 @@ export function MapPage() {
     );
   }, [overlaysQuery.data]);
 
-  // ?area=<code> — fit the map to the matching service area's bounds
+  // ?area=<code> - fit the map to the matching service area's bounds
   // and ensure that area-kind's layer is visible. Runs once when the
   // overlays payload first arrives (the area data lives there). The
   // `?area=` is then cleared from the URL so a subsequent pan doesn't
@@ -799,7 +833,7 @@ export function MapPage() {
       next.add(feature.properties.area_kind);
       return next;
     });
-    // Drop ?area from the URL — it served its purpose. Center/zoom
+    // Drop ?area from the URL - it served its purpose. Center/zoom
     // will be written by the upcoming moveend so the URL stays
     // sharable for the resulting view.
     setSearch(
@@ -832,7 +866,7 @@ export function MapPage() {
   }, [selected, setSearch]);
 
   // Switch basemap style; re-add the assets source/layers after style loads.
-  // Skip the first run — the map was already created with this style
+  // Skip the first run - the map was already created with this style
   // (see init effect) so calling setStyle here would just kick off a
   // rebuild over the in-flight initial load.
   useEffect(() => {
@@ -840,6 +874,8 @@ export function MapPage() {
     if (!map) return;
     if (appliedBasemap.current === basemap) return;
     appliedBasemap.current = basemap;
+    highlightedAddressIdRef.current = null;
+    highlightedStreetIdRef.current = null;
     map.setStyle(BASEMAP_STYLES[basemap]);
   }, [basemap]);
 
@@ -852,7 +888,7 @@ export function MapPage() {
     function ensureLayers() {
       if (!map || !layers) return;
       if (map.getSource("assets")) return;
-      // Operational overlay sources — cluster WOs and SRs at district zoom so
+      // Operational overlay sources - cluster WOs and SRs at district zoom so
       // hundreds of pins collapse into clean proportional cluster circles
       // instead of visual confetti, expanding smoothly as the operator zooms in.
       map.addSource("op-wos", {
@@ -898,22 +934,22 @@ export function MapPage() {
       map.addSource("timmins-streets", {
         type: "vector",
         tiles: [`${window.location.origin}/api/v1/tiles/streets/{z}/{x}/{y}.pbf`],
-        minzoom: 10,
-        maxzoom: 22,
+        minzoom: 11,
+        maxzoom: 16,
         promoteId: "id",
       });
       map.addSource("timmins-services", {
         type: "vector",
         tiles: [`${window.location.origin}/api/v1/tiles/services/{z}/{x}/{y}.pbf`],
         minzoom: 15,
-        maxzoom: 22,
+        maxzoom: 17,
         promoteId: "id",
       });
       map.addSource("assets", {
         type: "vector",
         tiles: [`${window.location.origin}/api/v1/tiles/assets/{z}/{x}/{y}.pbf`],
         minzoom: 0,
-        maxzoom: 22,
+        maxzoom: 16,
         promoteId: "asset_uid",
       });
 
@@ -1059,7 +1095,7 @@ export function MapPage() {
         }
       }
 
-      // Operational overlay layers — clustered at low zoom, individual priority-colored
+      // Operational overlay layers - clustered at low zoom, individual priority-colored
       // pins as you zoom in. No external glyphs needed (CSP & offline safe):
       // hover tooltip shows exact counts and click zooms straight into the cluster.
       const priorityColor: maplibregl.ExpressionSpecification = [
@@ -1099,7 +1135,7 @@ export function MapPage() {
         },
       });
 
-      // Clustered SRs — translucent amber halo + crisp core (crimson ring if any emergency inside)
+      // Clustered SRs - translucent amber halo + crisp core (crimson ring if any emergency inside)
       map.addLayer({
         id: "op-srs-clusters-halo",
         type: "circle",
@@ -1145,7 +1181,7 @@ export function MapPage() {
         },
       });
 
-      // Clustered WOs — translucent cyan halo + crisp ringed badge
+      // Clustered WOs - translucent cyan halo + crisp ringed badge
       map.addLayer({
         id: "op-wos-clusters-halo",
         type: "circle",
@@ -1191,7 +1227,7 @@ export function MapPage() {
         },
       });
 
-      // Live valve isolation highlight layers — rendered on top of everything
+      // Live valve isolation highlight layers - rendered on top of everything
       // when an operator traces shutoff valves for a selected water asset.
       map.addLayer({
         id: "isolation-affected-lines",
@@ -1277,7 +1313,7 @@ export function MapPage() {
         },
       });
 
-      // Sewer clearing map overlay — highlights upstream surcharge-risk mains,
+      // Sewer clearing map overlay - highlights upstream surcharge-risk mains,
       // target blocked sewer main, CHECK MH (upstream), and SETUP MH (downstream vac/jetter).
       map.addLayer({
         id: "sewer-trace-upstream-mains",
@@ -1412,7 +1448,7 @@ export function MapPage() {
         if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", svcVis);
       }
 
-      // Service-area filter — empty Set means "show no areas" (the
+      // Service-area filter - empty Set means "show no areas" (the
       // explicit __NONE__ filter the area-kinds effect uses below).
       // Without this, the layer is added with no filter and every
       // service area polygon paints, which the operator sees as
@@ -1427,6 +1463,8 @@ export function MapPage() {
 
       // Tell the visibility effects below that layers are present
       // and they should re-apply the latest state.
+      map.off("load", maybeRun);
+      map.off("styledata", maybeRun);
       setLayersAddedTick((n) => n + 1);
     }
 
@@ -1455,7 +1493,7 @@ export function MapPage() {
   }, [tileLayersQuery.data, basemap, mapReadyTick]);
 
   // Sync layer visibility. `layersAddedTick` ensures this runs once
-  // ensureLayers has actually added the layers — without that, this
+  // ensureLayers has actually added the layers - without that, this
   // effect could fire before the layer existed and silently skip
   // every iteration via the getLayer guard.
   useEffect(() => {
@@ -1504,7 +1542,7 @@ export function MapPage() {
     };
   }, [overlaysQuery.data, basemap, layersAddedTick]);
 
-  // Initialize area visibility — start with everything OFF (less noise);
+  // Initialize area visibility - start with everything OFF (less noise);
   // user toggles on the kinds they care about.
   useEffect(() => {
     if (overlaysQuery.data && areaKindsVisible.size === 0 && !areaKindsInited.current) {
@@ -1736,7 +1774,7 @@ export function MapPage() {
         return;
       }
 
-      // Check cluster circles first — clicking a cluster smoothly expands it.
+      // Check cluster circles first - clicking a cluster smoothly expands it.
       const clusterLayers = ["op-wos-clusters", "op-srs-clusters"].filter((id) => map.getLayer(id));
       const clusterHits = clusterLayers.length
         ? map.queryRenderedFeatures(e.point, { layers: clusterLayers })
@@ -1751,20 +1789,23 @@ export function MapPage() {
             ? (hit.geometry.coordinates as [number, number])
             : [e.lngLat.lng, e.lngLat.lat];
         if (src && Number.isFinite(clusterId)) {
+          const duration = prefersReducedMotion() ? 0 : 350;
           void src
             .getClusterExpansionZoom(clusterId)
             .then((zoom) => {
+              if (mapRef.current !== map) return;
               map.easeTo({
                 center: coords as [number, number],
                 zoom: Math.min(18, Math.max(zoom, map.getZoom() + 1.5)),
-                duration: 350,
+                duration,
               });
             })
             .catch(() => {
+              if (mapRef.current !== map) return;
               map.easeTo({
                 center: coords as [number, number],
                 zoom: Math.min(18, map.getZoom() + 2),
-                duration: 350,
+                duration,
               });
             });
         }
@@ -1772,7 +1813,7 @@ export function MapPage() {
         return;
       }
 
-      // First look for WO/SR pins — they're drawn on top and almost
+      // First look for WO/SR pins - they're drawn on top and almost
       // always what the operator means to click.
       const opLayers = ["op-wos-layer", "op-srs-layer"].filter((id) => map.getLayer(id));
       const opFeatures = opLayers.length
@@ -1853,8 +1894,10 @@ export function MapPage() {
       setSelectedHouse(null);
       const clickLng = e.lngLat.lng;
       const clickLat = e.lngLat.lat;
+      const reqId = ++reverseReqIdRef.current;
       void gisReverse(clickLat, clickLng)
         .then((hit) => {
+          if (reverseReqIdRef.current !== reqId || mapRef.current !== map) return;
           if (!hit) {
             setLocationPin(null);
             return;
@@ -1871,7 +1914,7 @@ export function MapPage() {
           });
         })
         .catch(() => {
-          // Non-blocking — ignore transient reverse-geocode misses.
+          // Non-blocking: ignore transient reverse-geocode misses.
         });
       setContextMenu(null);
     };
@@ -2025,7 +2068,7 @@ export function MapPage() {
       map.off("mouseenter", "sewer-trace-check-mh", onCheckMhEnter);
       map.off("mouseleave", "sewer-trace-check-mh", onClusterLeave);
     };
-  }, []);
+  }, [mapReadyTick]);
 
   function flyToHit(hit: MapSearchHit) {
     const map = mapRef.current;
@@ -2297,7 +2340,13 @@ export function MapPage() {
   }
 
   return (
-    <div className="relative flex h-[calc(100dvh-6.25rem)] min-h-[28rem] flex-1 overflow-hidden md:h-[calc(100dvh-2.25rem)]">
+    <div
+      className={
+        fieldMode
+          ? "relative flex h-[calc(100dvh-11rem-env(safe-area-inset-bottom,0px))] min-h-[24rem] flex-1 overflow-hidden"
+          : "relative flex h-[calc(100dvh-6.25rem)] min-h-[28rem] flex-1 overflow-hidden md:h-[calc(100dvh-2.25rem)]"
+      }
+    >
       <h1 className="sr-only">Map</h1>
       <LayerPanel
         layers={tileLayersQuery.data ?? []}
@@ -2390,7 +2439,7 @@ export function MapPage() {
             <div ref={containerRef} className="flex-1 w-full min-h-0" data-testid="map-container" />
           )}
         </ErrorBoundary>
-        {/* Responsive top overlay bar — stacks Layers/Home above Search on
+        {/* Responsive top overlay bar - stacks Layers/Home above Search on
             mobile (<md) so pills never collide, and lays out cleanly across
             the top on desktop while leaving room for MapLibre's top-right
             NavigationControl. */}
@@ -2421,7 +2470,7 @@ export function MapPage() {
             <div
               role="group"
               aria-label="Map focus presets"
-              className="hidden items-center gap-0.5 rounded border border-slate-800 bg-slate-950/90 p-0.5 backdrop-blur lg:flex"
+              className="hidden items-center gap-0.5 rounded border border-slate-800 bg-slate-950/90 p-0.5 backdrop-blur xl:flex"
             >
               {MAP_PRESETS.map((p) => {
                 const isActive = activePreset === p.id;
@@ -2556,7 +2605,7 @@ export function MapPage() {
           <div
             role="status"
             aria-label="Selected address readout"
-            className="absolute bottom-4 left-1/2 z-20 flex w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 items-center justify-between gap-3 rounded-md border border-signal/40 bg-slate-950/95 px-3 py-2 text-xs text-slate-100 backdrop-blur"
+            className="absolute bottom-4 left-1/2 z-20 flex w-[calc(100%-1.5rem)] max-w-2xl -translate-x-1/2 flex-wrap items-center justify-between gap-2 rounded-md border border-signal/40 bg-slate-950/95 px-3 py-2 text-xs text-slate-100 backdrop-blur"
           >
             <div className="min-w-0 flex-1">
               <p className="truncate font-medium text-slate-100">{locationPin.label}</p>
@@ -2565,9 +2614,47 @@ export function MapPage() {
                   `${locationPin.lat.toFixed(5)}, ${locationPin.lng.toFixed(5)}`}
               </p>
             </div>
-            <Button size="sm" variant="ghost" onClick={() => setLocationPin(null)}>
-              Clear
-            </Button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {canCreateWo && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="field-target"
+                  onClick={() => {
+                    setNewWoTitle(`Service call: ${locationPin.label}`);
+                    setNewWoCoords([locationPin.lng, locationPin.lat]);
+                  }}
+                >
+                  Create WO
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="secondary"
+                className="field-target"
+                onClick={() => setNewSrCoords([locationPin.lng, locationPin.lat])}
+              >
+                Create SR
+              </Button>
+              {canEditAssets && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="field-target"
+                  onClick={() => setAddCoords([locationPin.lng, locationPin.lat])}
+                >
+                  Add Asset
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                className="field-target"
+                onClick={() => setLocationPin(null)}
+              >
+                Clear
+              </Button>
+            </div>
           </div>
         )}
         {isolationTrace && !routeSelectMode && (
@@ -2596,7 +2683,7 @@ export function MapPage() {
               {dispatchedIsolationWo ? (
                 <Link
                   to={`/${encSlug}/work-orders/${encodeURIComponent(dispatchedIsolationWo)}`}
-                  className="btn-primary btn-sm font-mono"
+                  className={`${selected && !selectedHouse ? "btn-secondary" : "btn-primary"} btn-sm font-mono`}
                 >
                   Open {dispatchedIsolationWo}
                 </Link>
@@ -2605,7 +2692,7 @@ export function MapPage() {
                 isolationTrace.isolation_valves.length > 0 && (
                   <Button
                     size="sm"
-                    variant="primary"
+                    variant={selected && !selectedHouse ? "secondary" : "primary"}
                     disabled={isolationDispatching}
                     onClick={() => void handleDispatchIsolation(isolationTrace)}
                   >
@@ -2650,7 +2737,7 @@ export function MapPage() {
               {dispatchedSewerWo ? (
                 <Link
                   to={`/${encSlug}/work-orders/${encodeURIComponent(dispatchedSewerWo)}`}
-                  className="btn-primary btn-sm font-mono"
+                  className={`${selected && !selectedHouse ? "btn-secondary" : "btn-primary"} btn-sm font-mono`}
                 >
                   Open {dispatchedSewerWo}
                 </Link>
@@ -2658,7 +2745,7 @@ export function MapPage() {
                 canCreateWo && (
                   <Button
                     size="sm"
-                    variant="primary"
+                    variant={selected && !selectedHouse ? "secondary" : "primary"}
                     disabled={sewerDispatching}
                     onClick={() => void handleDispatchSewerVac(sewerTrace)}
                   >
@@ -2730,7 +2817,7 @@ export function MapPage() {
               void focusAssetByUid(uid).then(() => runSewerTraceForAsset(uid));
             }}
             onCreateWorkOrder={(coords, addrLabel) => {
-              setNewWoTitle(`Service call — ${addrLabel}`);
+              setNewWoTitle(`Service call: ${addrLabel}`);
               setNewWoCoords(coords);
             }}
             onLateralUpdated={refreshServicesTiles}

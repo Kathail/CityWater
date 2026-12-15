@@ -6,12 +6,14 @@ import {
   clearAssetCache,
   setActiveSessionOwner,
 } from "./offline";
+import { _resetNetworkStatusForTests } from "./offline/networkStatus";
 import { clearMutations, listMutations } from "./offline/queue";
 
 describe("apiClient", () => {
   beforeEach(async () => {
     document.cookie = "";
     setActiveSessionOwner(null);
+    _resetNetworkStatusForTests(true);
     await clearMutations().catch(() => {});
     await clearAssetCache().catch(() => {});
     _resetDBForTests();
@@ -148,7 +150,7 @@ describe("apiClient", () => {
       ).rejects.toMatchObject({
         status: 0,
         code: "offline_upload_unsupported",
-        message: "File uploads require an internet connection — try again when back online.",
+        message: "File uploads require an internet connection. Try again when back online.",
       });
       expect(fetchMock).not.toHaveBeenCalled();
     });

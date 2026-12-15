@@ -268,7 +268,7 @@ async function runDrain(): Promise<DrainResult> {
         return { replayed: 0, conflict: 0, remaining };
       }
     } catch {
-      // Transient network error — continue and let per-item error handling
+      // Transient network error - continue and let per-item error handling
       // record attempts or wait for the next online event.
     }
   }
@@ -316,7 +316,7 @@ async function runDrain(): Promise<DrainResult> {
         await db.delete("mutations", m.id);
         replayed += 1;
       } else if (resp.status === 401) {
-        // Session expired — revert back to `queued` (not `conflict`) so shift
+        // Session expired - revert back to `queued` (not `conflict`) so shift
         // work is preserved across re-login, notify the app, and halt draining.
         await updateRecord(m.id, {
           status: "queued",
@@ -337,7 +337,7 @@ async function runDrain(): Promise<DrainResult> {
         });
         conflict += 1;
       } else {
-        // 5xx — retry up to MAX_ATTEMPTS, then mark failed.
+        // 5xx - retry up to MAX_ATTEMPTS, then mark failed.
         const errorMessage = await extractErrorMessage(resp);
         const nextAttempts = m.attempts + 1;
         const nextStatus: MutationStatus = nextAttempts >= MAX_ATTEMPTS ? "failed" : "queued";

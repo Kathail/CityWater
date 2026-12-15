@@ -59,7 +59,7 @@ describe("autoChecked", () => {
     expect(autoChecked(stepWithRule, { flush_completed: true })).toBe(true);
     expect(autoChecked(stepWithRule, {})).toBe(false);
   });
-  it("ignores manual overrides — autoChecked is the rule's verdict only", () => {
+  it("ignores manual overrides - autoChecked is the rule's verdict only", () => {
     // override=false but rule says true → autoChecked still returns true
     expect(
       autoChecked(stepWithRule, {

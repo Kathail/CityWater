@@ -193,7 +193,7 @@ export function SmartCommentComposer({
         setIsListening(false);
         const code = event.error ?? "unknown";
         if (code === "not-allowed") {
-          setVoiceError("Microphone access denied — allow mic permission to use dictation.");
+          setVoiceError("Microphone access denied: allow mic permission to use dictation.");
         } else if (code !== "aborted") {
           setVoiceError(`Voice dictation stopped (${code}).`);
         }
@@ -243,7 +243,7 @@ export function SmartCommentComposer({
             <button
               type="button"
               onClick={handleApplySynthesized}
-              className="min-h-11 rounded border border-signal/40 bg-signal/10 px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider text-signal hover:bg-signal/20 sm:min-h-8"
+              className="field-target min-h-11 rounded border border-signal/40 bg-signal/10 px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider text-signal hover:bg-signal/20"
             >
               Sync from pills
             </button>
@@ -313,7 +313,7 @@ export function SmartCommentComposer({
           setManualEdited(true);
           updateNote(e.target.value);
         }}
-        placeholder="Tap quick phrases or SOP steps above to auto-build field notes — or dictate by voice…"
+        placeholder="Tap quick phrases or SOP steps above to auto-build field notes, or dictate by voice…"
         className="input min-h-[88px] w-full px-3 py-2 text-sm text-slate-100 placeholder-slate-400"
       />
 
@@ -331,7 +331,7 @@ export function SmartCommentComposer({
             type="button"
             onClick={handleClear}
             disabled={disabled}
-            className="min-h-11 rounded border border-slate-800 px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-slate-400 hover:border-rose-500/40 hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-9"
+            className="field-target min-h-11 rounded border border-slate-800 px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-slate-400 hover:border-rose-500/40 hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Clear Note
           </button>

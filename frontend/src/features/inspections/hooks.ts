@@ -8,11 +8,12 @@ import {
   updateInspection,
 } from "./api";
 
-export function useInspections(params: InspectionListParams) {
+export function useInspections(params: InspectionListParams, enabled: boolean = true) {
   return useQuery<InspectionListResponse, Error>({
     queryKey: ["inspections", params],
     queryFn: () => listInspections(params),
     placeholderData: (prev) => prev,
+    enabled,
   });
 }
 

@@ -157,7 +157,7 @@ describe("NetworkConnectivitySection and IsolationTraceModal", () => {
 
     await user.click(screen.getByRole("button", { name: /create emergency isolation wo/i }));
     await waitFor(() => {
-      expect(screen.getByDisplayValue(/Emergency valve isolation — MAIN-1/)).toBeInTheDocument();
+      expect(screen.getByDisplayValue(/Emergency valve isolation: MAIN-1/)).toBeInTheDocument();
     });
   });
 });

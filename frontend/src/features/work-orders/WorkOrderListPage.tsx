@@ -7,7 +7,7 @@ import { Dash } from "../../components/Dash";
 import { PageHeader } from "../../components/PageHeader";
 import { PaginationBar } from "../../components/PaginationBar";
 import { RowActions } from "../../components/RowActions";
-import { EmptyState, ErrorState } from "../../components/States";
+import { EmptyState, ErrorState, LoadingState } from "../../components/States";
 import { StatusPill } from "../../components/StatusPill";
 import { SummaryBar } from "../../components/SummaryBar";
 import { formatDate, formatRelative } from "../../lib/format";
@@ -43,7 +43,7 @@ const STATUSES: WoStatus[] = [
   "cancelled",
 ];
 
-/** Statuses that count as "active" for the default filter — anything
+/** Statuses that count as "active" for the default filter - anything
  *  that's not done. Drives the Active/All tab. */
 const ACTIVE_STATUSES: WoStatus[] = ["open", "assigned", "in_progress", "on_hold"];
 
@@ -203,7 +203,7 @@ export function WorkOrderListPage() {
     (scope !== "active" && scope !== "all")
   );
 
-  // Quick-transition mutation — used by the row-actions menu so a
+  // Quick-transition mutation - used by the row-actions menu so a
   // supervisor can mark a WO complete or in-progress without
   // navigating into the detail page.
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -303,9 +303,21 @@ export function WorkOrderListPage() {
                 type="button"
                 aria-label={`Clear ${chip.label} filter`}
                 onClick={() => setParam(chip.key, null)}
-                className="ml-1 text-slate-400 hover:text-slate-100"
+                className="field-target ml-1 inline-flex items-center justify-center rounded p-1 text-slate-400 hover:text-slate-100"
               >
-                ✕
+                <svg
+                  aria-hidden="true"
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.25"
+                  strokeLinecap="round"
+                  className="h-3 w-3"
+                >
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                </svg>
               </button>
             </span>
           ))}
@@ -465,7 +477,7 @@ export function WorkOrderListPage() {
                     </td>
                   </tr>
                 )}
-                {visibleItems.length === 0 && !woQuery.isLoading && (
+                {visibleItems.length === 0 && !woQuery.isLoading && !woQuery.isError && (
                   <tr>
                     <td colSpan={canBulkEdit ? 9 : 8} className="p-0">
                       <EmptyState
@@ -502,126 +514,127 @@ export function WorkOrderListPage() {
                     </td>
                   </tr>
                 )}
-                {visibleItems.map((w) => {
-                  const overdue =
-                    !!w.due_by &&
-                    w.due_by < new Date().toISOString() &&
-                    ACTIVE_STATUSES.includes(w.status);
-                  return (
-                    <tr
-                      key={w.wo_number}
-                      className={`border-t border-slate-800 transition-colors hover:bg-slate-800/30 ${
-                        overdue ? "bg-rose-500/5" : ""
-                      }`}
-                    >
-                      {canBulkEdit && (
-                        <td className="px-3 py-2">
-                          <input
-                            type="checkbox"
-                            aria-label={`Select ${w.wo_number}`}
-                            checked={selectedWos.has(w.wo_number)}
-                            onChange={() => toggleSelectWo(w.wo_number)}
-                          />
-                        </td>
-                      )}
-                      <td className="px-3 py-2 font-mono text-xs">
-                        <Link
-                          to={`./${encodeURIComponent(w.wo_number)}`}
-                          className="text-slate-100 hover:underline"
-                        >
-                          {w.wo_number}
-                        </Link>
-                      </td>
-                      <td className="px-3 py-2 text-slate-100">{w.title}</td>
-                      <td className="px-3 py-2">
-                        <StatusPill tone={STATUS_TONE[w.status]} dot>
-                          {w.status.replace("_", " ")}
-                        </StatusPill>
-                      </td>
-                      <td className="px-3 py-2">
-                        <StatusPill
-                          tone={PRIORITY_TONE[w.priority]}
-                          dot={w.priority === "emergency" || w.priority === "high"}
-                        >
-                          {w.priority}
-                        </StatusPill>
-                      </td>
-                      <td className="px-3 py-2 text-xs text-slate-300">
-                        {w.assigned_to_name ?? <Dash />}
-                      </td>
-                      <td className="px-3 py-2 font-mono text-xs">
-                        {w.asset_uid ? (
-                          <Link
-                            to={`/${encSlug}/assets/${encodeURIComponent(w.asset_uid)}`}
-                            className="text-slate-200 hover:text-cyan-200 hover:underline"
-                          >
-                            {w.asset_uid}
-                          </Link>
-                        ) : (
-                          <Dash />
+                {(() => {
+                  const nowIso = new Date().toISOString();
+                  return visibleItems.map((w) => {
+                    const overdue =
+                      !!w.due_by && w.due_by < nowIso && ACTIVE_STATUSES.includes(w.status);
+                    return (
+                      <tr
+                        key={w.wo_number}
+                        className={`border-t border-slate-800 transition-colors hover:bg-slate-800/30 ${
+                          overdue ? "bg-rose-500/5" : ""
+                        }`}
+                      >
+                        {canBulkEdit && (
+                          <td className="px-3 py-2">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${w.wo_number}`}
+                              checked={selectedWos.has(w.wo_number)}
+                              onChange={() => toggleSelectWo(w.wo_number)}
+                            />
+                          </td>
                         )}
-                      </td>
-                      <td className="px-3 py-2">
-                        {w.due_by ? <DueCell iso={w.due_by} overdue={overdue} /> : <Dash />}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        <RowActions label={`${w.wo_number} actions`}>
-                          <RowActions.Link to={`./${encodeURIComponent(w.wo_number)}`}>
-                            View details
-                          </RowActions.Link>
-                          {w.asset_uid && (
-                            <RowActions.Link
+                        <td className="px-3 py-2 font-mono text-xs">
+                          <Link
+                            to={`./${encodeURIComponent(w.wo_number)}`}
+                            className="text-slate-100 hover:underline"
+                          >
+                            {w.wo_number}
+                          </Link>
+                        </td>
+                        <td className="px-3 py-2 text-slate-100">{w.title}</td>
+                        <td className="px-3 py-2">
+                          <StatusPill tone={STATUS_TONE[w.status]} dot>
+                            {w.status.replace("_", " ")}
+                          </StatusPill>
+                        </td>
+                        <td className="px-3 py-2">
+                          <StatusPill
+                            tone={PRIORITY_TONE[w.priority]}
+                            dot={w.priority === "emergency" || w.priority === "high"}
+                          >
+                            {w.priority}
+                          </StatusPill>
+                        </td>
+                        <td className="px-3 py-2 text-xs text-slate-300">
+                          {w.assigned_to_name ?? <Dash />}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-xs">
+                          {w.asset_uid ? (
+                            <Link
                               to={`/${encSlug}/assets/${encodeURIComponent(w.asset_uid)}`}
+                              className="text-slate-200 hover:text-cyan-200 hover:underline"
                             >
-                              View asset
+                              {w.asset_uid}
+                            </Link>
+                          ) : (
+                            <Dash />
+                          )}
+                        </td>
+                        <td className="px-3 py-2">
+                          {w.due_by ? <DueCell iso={w.due_by} overdue={overdue} /> : <Dash />}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <RowActions label={`${w.wo_number} actions`}>
+                            <RowActions.Link to={`./${encodeURIComponent(w.wo_number)}`}>
+                              View details
                             </RowActions.Link>
-                          )}
-                          {canWrite && (
-                            <>
-                              <RowActions.Separator />
-                              {canTransition(w.status, "assigned") && (
-                                <RowActions.Action
-                                  onClick={() =>
-                                    transition.mutate({ wo: w.wo_number, to: "assigned" })
-                                  }
-                                >
-                                  Assign (advance)
-                                </RowActions.Action>
-                              )}
-                              {canTransition(w.status, "in_progress") && (
-                                <RowActions.Action
-                                  onClick={() =>
-                                    transition.mutate({ wo: w.wo_number, to: "in_progress" })
-                                  }
-                                >
-                                  Mark in progress
-                                </RowActions.Action>
-                              )}
-                              {canTransition(w.status, "completed") && (
-                                <RowActions.Action
-                                  onClick={() =>
-                                    transition.mutate({ wo: w.wo_number, to: "completed" })
-                                  }
-                                >
-                                  Mark complete
-                                </RowActions.Action>
-                              )}
-                              {canTransition(w.status, "on_hold") && (
-                                <RowActions.Action
-                                  onClick={() =>
-                                    transition.mutate({ wo: w.wo_number, to: "on_hold" })
-                                  }
-                                >
-                                  Put on hold
-                                </RowActions.Action>
-                              )}
-                            </>
-                          )}
-                        </RowActions>
-                      </td>
-                    </tr>
-                  );
-                })}
+                            {w.asset_uid && (
+                              <RowActions.Link
+                                to={`/${encSlug}/assets/${encodeURIComponent(w.asset_uid)}`}
+                              >
+                                View asset
+                              </RowActions.Link>
+                            )}
+                            {canWrite && (
+                              <>
+                                <RowActions.Separator />
+                                {canTransition(w.status, "assigned") && (
+                                  <RowActions.Action
+                                    onClick={() =>
+                                      transition.mutate({ wo: w.wo_number, to: "assigned" })
+                                    }
+                                  >
+                                    Assign (advance)
+                                  </RowActions.Action>
+                                )}
+                                {canTransition(w.status, "in_progress") && (
+                                  <RowActions.Action
+                                    onClick={() =>
+                                      transition.mutate({ wo: w.wo_number, to: "in_progress" })
+                                    }
+                                  >
+                                    Mark in progress
+                                  </RowActions.Action>
+                                )}
+                                {canTransition(w.status, "completed") && (
+                                  <RowActions.Action
+                                    onClick={() =>
+                                      transition.mutate({ wo: w.wo_number, to: "completed" })
+                                    }
+                                  >
+                                    Mark complete
+                                  </RowActions.Action>
+                                )}
+                                {canTransition(w.status, "on_hold") && (
+                                  <RowActions.Action
+                                    onClick={() =>
+                                      transition.mutate({ wo: w.wo_number, to: "on_hold" })
+                                    }
+                                  >
+                                    Put on hold
+                                  </RowActions.Action>
+                                )}
+                              </>
+                            )}
+                          </RowActions>
+                        </td>
+                      </tr>
+                    );
+                  });
+                })()}
               </tbody>
             </table>
           </div>
@@ -644,7 +657,10 @@ export function WorkOrderListPage() {
               retry={() => woQuery.refetch()}
             />
           )}
-          <KanbanBoard items={woQuery.data?.items ?? []} slug={slug ?? ""} />
+          {woQuery.isLoading && <LoadingState label="Loading board…" />}
+          {!woQuery.isLoading && !woQuery.isError && (
+            <KanbanBoard items={woQuery.data?.items ?? []} slug={slug ?? ""} />
+          )}
         </>
       )}
       {bulkOpen && selectedWos.size > 0 && (
@@ -664,14 +680,14 @@ export function WorkOrderListPage() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Due-date cell — relative time + absolute date for unambiguous reading.     */
+/* Due-date cell - relative time + absolute date for unambiguous reading.     */
 /* -------------------------------------------------------------------------- */
 
 function DueCell({ iso, overdue }: { iso: string; overdue: boolean }) {
   const date = new Date(iso);
   const ms = date.getTime() - Date.now();
   const days = Math.round(ms / 86_400_000);
-  // "Today" / "Tomorrow" / "in 3d" / "1d overdue" — short and scannable.
+  // "Today" / "Tomorrow" / "in 3d" / "1d overdue" - short and scannable.
   let chip: string;
   if (overdue) {
     const overdueDays = Math.abs(days);

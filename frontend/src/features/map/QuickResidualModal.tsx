@@ -75,7 +75,7 @@ export function QuickResidualModal({ open, assetUid, assetAddress, onClose, onLo
       if (reading.low_residual_flag) {
         showToast({
           tone: "danger",
-          message: `Residual logged for ${assetUid} — LOW free Cl₂ (< 0.05 mg/L) flagged for ORO review.`,
+          message: `Residual logged for ${assetUid}: LOW free Cl₂ (< 0.05 mg/L) flagged for ORO review.`,
           ttl: 8000,
         });
       } else {

@@ -145,7 +145,7 @@ export const DEFAULT_CALLER_TEMPLATES: readonly CallerTemplate[] = [
   {
     code: "crew_en_route",
     label: "Crew En Route",
-    subject: "Crew En Route — Service Request {{sr_number}}",
+    subject: "Crew En Route: Service Request {{sr_number}}",
     body_sms:
       "CityWater: {{crew_name}} is en route to {{address}} for {{sr_number}}. Estimated arrival: {{eta}}.",
     body_email:
@@ -154,7 +154,7 @@ export const DEFAULT_CALLER_TEMPLATES: readonly CallerTemplate[] = [
   {
     code: "crew_on_site",
     label: "Crew On Site",
-    subject: "Crew On Site — Service Request {{sr_number}}",
+    subject: "Crew On Site: Service Request {{sr_number}}",
     body_sms:
       "CityWater: {{crew_name}} has arrived on site at {{address}} for {{sr_number}} and is assessing the issue.",
     body_email:
@@ -163,7 +163,7 @@ export const DEFAULT_CALLER_TEMPLATES: readonly CallerTemplate[] = [
   {
     code: "shutoff_notice",
     label: "Shutoff Notice",
-    subject: "Temporary Water Shutoff Notice — {{sr_number}}",
+    subject: "Temporary Water Shutoff Notice: {{sr_number}}",
     body_sms:
       "CityWater: Temporary water shutoff near {{address}} for urgent repairs ({{sr_number}}). Est. restoration: {{eta}}.",
     body_email:

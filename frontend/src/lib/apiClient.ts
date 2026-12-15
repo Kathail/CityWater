@@ -1,6 +1,10 @@
 import { cacheAssetResponse, readAssetResponse } from "./offline/assetCache";
 import type { QueuedFormEntry } from "./offline/db";
-import { reportNetworkFailure, reportNetworkSuccess } from "./offline/networkStatus";
+import {
+  getNetworkReachable,
+  reportNetworkFailure,
+  reportNetworkSuccess,
+} from "./offline/networkStatus";
 import { enqueueMutation } from "./offline/queue";
 import { getActiveSessionOwner } from "./offline/sessionOwner";
 
@@ -122,7 +126,7 @@ export class ApiError extends Error {
 export class OfflineQueuedError extends Error {
   readonly queued = true as const;
 
-  constructor(message = "Saved offline — will sync when you reconnect.") {
+  constructor(message = "Saved offline: will sync when you reconnect.") {
     super(message);
     this.name = "OfflineQueuedError";
   }
@@ -142,7 +146,7 @@ function queuedResponse(): Response {
   return new Response(
     JSON.stringify({
       queued: true,
-      message: "Saved offline — will sync when you reconnect.",
+      message: "Saved offline: will sync when you reconnect.",
     }),
     {
       status: 202,
@@ -158,12 +162,12 @@ function offlineUploadError(): ApiError {
   return new ApiError(
     0,
     "offline_upload_unsupported",
-    "File uploads require an internet connection — try again when back online.",
+    "File uploads require an internet connection. Try again when back online.",
   );
 }
 
 function isOnline(): boolean {
-  return typeof navigator === "undefined" || navigator.onLine !== false;
+  return (typeof navigator === "undefined" || navigator.onLine !== false) && getNetworkReachable();
 }
 
 function isCacheableOfflineGet(method: string, path: string): boolean {

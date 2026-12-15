@@ -54,7 +54,7 @@ describe("usePersistedState", () => {
 
     expect(result.current[0]).toBe(false);
 
-    // Switch tenant from tenant-a to tenant-b — must read tenant-b's `true`
+    // Switch tenant from tenant-a to tenant-b - must read tenant-b's `true`
     // and NOT overwrite tenant-b's storage with tenant-a's `false`.
     rerender({ tenant: "tenant-b" });
 

@@ -9,11 +9,11 @@ import type { DashTab } from "./DashboardTabs";
 
 /**
  * Embedded mini-map for the dashboard center column. Same overlays the
- * full /map page uses — just smaller, with chrome stripped down so the
+ * full /map page uses - just smaller, with chrome stripped down so the
  * data points are the only focal element.
  *
  * Distinct from the full map:
- *  · Dark, near-monochrome basemap (no street labels) — keeps the
+ *  · Dark, near-monochrome basemap (no street labels) - keeps the
  *    overlay markers as the only colour against slate.
  *  · No basemap toggle, no layer panel; this is a glanceable preview.
  *  · Emergency SR pins get a slow ping ring around them.
@@ -72,7 +72,7 @@ export function MapPreview({ slug, tab }: Props) {
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
-    // Stay click-only — disable every other interaction handler so
+    // Stay click-only - disable every other interaction handler so
     // the operator can't accidentally pan or zoom the mini-map; the
     // map is meant to be glanceable, not navigable. Click events still
     // fire (we use them to drill into a marker or open the full map).
@@ -110,8 +110,15 @@ export function MapPreview({ slug, tab }: Props) {
       }
     };
     map.on("error", onMapError);
-    map.on("load", () => {
-      // Deduplicated district footprints — subtle tint + crisp slate outline.
+    const HOVER_LAYERS = ["wos", "srs", "wos-clusters", "srs-clusters"] as const;
+    const setPointer = () => {
+      map.getCanvas().style.cursor = "pointer";
+    };
+    const clearPointer = () => {
+      map.getCanvas().style.cursor = "";
+    };
+    const onLoad = () => {
+      // Deduplicated district footprints: subtle tint + crisp slate outline.
       map.addSource("areas", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
@@ -189,7 +196,7 @@ export function MapPreview({ slug, tab }: Props) {
         });
       }
 
-      // Active SRs — tightly clustered so dense districts stay readable.
+      // Active SRs - tightly clustered so dense districts stay readable.
       map.addSource("srs", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
@@ -257,7 +264,7 @@ export function MapPreview({ slug, tab }: Props) {
         },
       });
 
-      // Open WOs — compact cyan pins.
+      // Open WOs - compact cyan pins.
       map.addSource("wos", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
@@ -299,7 +306,7 @@ export function MapPreview({ slug, tab }: Props) {
         },
       });
 
-      // Emergency SR ring — a separate larger transparent circle
+      // Emergency SR ring - a separate larger transparent circle
       // sitting under the marker.
       map.addLayer({
         id: "srs-emergency-ring",
@@ -316,15 +323,14 @@ export function MapPreview({ slug, tab }: Props) {
       });
 
       // Pointer cursor when hovering an interactive marker.
-      const setPointer = () => (map.getCanvas().style.cursor = "pointer");
-      const clearPointer = () => (map.getCanvas().style.cursor = "");
-      for (const id of ["wos", "srs", "wos-clusters", "srs-clusters"]) {
+      for (const id of HOVER_LAYERS) {
         map.on("mouseenter", id, setPointer);
         map.on("mouseleave", id, clearPointer);
       }
-    });
+    };
+    map.on("load", onLoad);
 
-    // Click — drill into the entity if the click landed on a marker,
+    // Click - drill into the entity if the click landed on a marker,
     // otherwise open the full /map page so the operator can pan/zoom
     // freely. queryRenderedFeatures returns top-most-first; we also
     // give SRs priority over WOs since the WO outline tends to overlap
@@ -367,7 +373,12 @@ export function MapPreview({ slug, tab }: Props) {
     return () => {
       ro?.disconnect();
       map.off("error", onMapError);
+      map.off("load", onLoad);
       map.off("click", onClick);
+      for (const id of HOVER_LAYERS) {
+        map.off("mouseenter", id, setPointer);
+        map.off("mouseleave", id, clearPointer);
+      }
       map.remove();
       mapRef.current = null;
       fittedRef.current = false;
@@ -412,7 +423,7 @@ export function MapPreview({ slug, tab }: Props) {
     return () => {
       map.off("idle", apply);
     };
-  }, [overlaysQuery.data]);
+  }, [overlaysQuery.data, retryNonce]);
 
   const wos = overlaysQuery.data?.open_wos.features.length ?? 0;
   const srs = overlaysQuery.data?.active_srs.features.length ?? 0;
@@ -420,7 +431,7 @@ export function MapPreview({ slug, tab }: Props) {
     overlaysQuery.data?.active_srs.features.filter((f) => f.properties.priority === "emergency")
       .length ?? 0;
   const areaFeatures = overlaysQuery.data?.service_areas.features ?? [];
-  // Caption the dashed polygon that bounds the cluster — without a label
+  // Caption the dashed polygon that bounds the cluster - without a label
   // operators read it as "selection / filter / drilldown" and hesitate.
   // Single-area deployments name it; multi-area deployments call out the
   // count.
@@ -435,7 +446,7 @@ export function MapPreview({ slug, tab }: Props) {
 
   return (
     <section aria-label="Map preview" className="relative console-panel">
-      {/* Top strip — title + counts. Stays out of the map's visual
+      {/* Top strip - title + counts. Stays out of the map's visual
           frame so the data is the only thing competing for attention
           inside the canvas. */}
       <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-dashed border-slate-800 px-4 py-2.5">
@@ -504,7 +515,7 @@ export function MapPreview({ slug, tab }: Props) {
         ) : (
           <div ref={containerRef} className="h-full w-full" />
         )}
-        {/* Top overlay bar — keeps zone caption and Open Map link cleanly
+        {/* Top overlay bar - keeps zone caption and Open Map link cleanly
             separated without overlapping on narrower split-screen windows. */}
         <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex flex-wrap items-start justify-between gap-2">
           {areaLabel ? (

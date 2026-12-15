@@ -229,7 +229,7 @@ export function IncidentReportDrawer({ wo, slug, open, onClose, readOnly, initia
       return;
     }
 
-    // No server report yet — auto-populate from WO fields
+    // No server report yet - auto-populate from WO fields
     setActiveReport(null);
     const td = wo.task_data;
     setPipeMaterial(readString(td, "pipe_material") || readString(wo.attrs, "material"));
@@ -319,7 +319,7 @@ export function IncidentReportDrawer({ wo, slug, open, onClose, readOnly, initia
       showToast({
         tone: "success",
         message: finalize
-          ? `Report ${saved.report_number} finalized — downloading PDF.`
+          ? `Report ${saved.report_number} finalized: downloading PDF.`
           : `Draft report ${saved.report_number} saved.`,
       });
       if (finalize && saved.report_number) {
@@ -458,7 +458,7 @@ export function IncidentReportDrawer({ wo, slug, open, onClose, readOnly, initia
                 <a
                   href={pdfHref}
                   download
-                  className="btn-primary btn-sm"
+                  className="btn-secondary btn-sm"
                   aria-label={`Download PDF for ${activeReport.report_number}`}
                 >
                   Download PDF

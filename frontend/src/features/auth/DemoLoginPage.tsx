@@ -104,7 +104,7 @@ export function DemoLoginPage() {
     setRetryToken((n) => n + 1);
   }
 
-  // Force-reset the service worker + caches and reload — last-resort
+  // Force-reset the service worker + caches and reload - last-resort
   // recovery for visitors stuck on a stale SW.
   async function hardReset() {
     try {
