@@ -20,6 +20,7 @@ from app.schemas.work_order import (
     CrewRead,
     CrewUpdate,
 )
+from app.services.geometry import wkb_to_geojson
 from app.services.permissions import require_roles
 
 crews_bp = Blueprint("crews", __name__, url_prefix="/api/v1/crews")
@@ -62,6 +63,11 @@ def _hydrate_crews(crews: list[Crew]) -> list[dict[str, Any]]:
             lead_user_id=c.lead_user_id,
             lead_user_name=lead_names.get(c.lead_user_id) if c.lead_user_id is not None else None,
             is_active=c.is_active,
+            dispatch_status=c.dispatch_status,
+            equipment_kits=list(c.equipment_kits or []),
+            current_location=wkb_to_geojson(c.current_location),
+            status_updated_at=c.status_updated_at,
+            active_work_order_id=c.active_work_order_id,
             members=members_by_crew.get(c.id, []),
         )
         out.append(payload.model_dump(mode="json"))

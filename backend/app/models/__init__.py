@@ -6,8 +6,16 @@ from app.models.audit import AuditLog
 from app.models.comment import ENTITY_TYPES as COMMENT_ENTITY_TYPES
 from app.models.comment import Comment
 from app.models.contractor import CONTRACTOR_TRADES, Contractor
-from app.models.crew import Crew, CrewMember
+from app.models.crew import VALID_DISPATCH_STATUSES, Crew, CrewMember
 from app.models.daily_assignment import DailyAssignment
+from app.models.dispatch import (
+    VALID_CALLER_NOTIF_CHANNELS,
+    VALID_CALLER_NOTIF_STATUSES,
+    VALID_HANDOFF_ENTRY_TYPES,
+    VALID_HANDOFF_SEVERITIES,
+    CallerNotificationLog,
+    DispatchHandoffLog,
+)
 from app.models.entity_link import (
     ENTITY_TYPES as LINK_ENTITY_TYPES,
 )
@@ -68,7 +76,12 @@ __all__ = [
     "SCHEDULE_KINDS",
     "SERVICE_AREA_VALID_KINDS",
     "VALID_ATTACHMENT_KINDS",
+    "VALID_CALLER_NOTIF_CHANNELS",
+    "VALID_CALLER_NOTIF_STATUSES",
     "VALID_CATEGORIES",
+    "VALID_DISPATCH_STATUSES",
+    "VALID_HANDOFF_ENTRY_TYPES",
+    "VALID_HANDOFF_SEVERITIES",
     "VALID_INCIDENT_REPORT_STATUSES",
     "VALID_INCIDENT_REPORT_TYPES",
     "VALID_LATERAL_SERVICE_TYPES",
@@ -81,11 +94,13 @@ __all__ = [
     "AssetLink",
     "AuditLog",
     "AuditableMixin",
+    "CallerNotificationLog",
     "Comment",
     "Contractor",
     "Crew",
     "CrewMember",
     "DailyAssignment",
+    "DispatchHandoffLog",
     "EntityLink",
     "GeocodeQueue",
     "GisAddress",

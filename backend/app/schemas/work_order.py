@@ -349,6 +349,11 @@ class CrewRead(BaseModel):
     lead_user_id: int | None = None
     lead_user_name: str | None = None
     is_active: bool
+    dispatch_status: Literal["available", "en_route", "on_site", "out_of_service"] = "available"
+    equipment_kits: list[str] = Field(default_factory=list)
+    current_location: dict[str, Any] | None = None
+    status_updated_at: datetime | None = None
+    active_work_order_id: int | None = None
     members: list[CrewMemberRead] = Field(default_factory=list)
 
 

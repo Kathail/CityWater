@@ -68,6 +68,7 @@ from app.services.permissions import (
     user_roles,
 )
 from app.services.resolve import resolve_work_order
+from app.services.sse import publish_tenant_event
 from app.services.storage import delete_attachment, presigned_download_url, upload_attachment
 from app.services.wo_number import next_wo_number
 from app.services.wo_state import is_reopen, validate_transition
@@ -981,6 +982,17 @@ def transition_work_order(wo_number: str):
     )
     db.session.commit()
     db.session.refresh(wo)
+    publish_tenant_event(
+        wo.tenant_id,
+        "wo.transitioned",
+        {
+            "wo_number": wo.wo_number,
+            "from_status": prev_status,
+            "status": wo.status,
+            "priority": wo.priority,
+            "crew_id": wo.crew_id,
+        },
+    )
     return jsonify(_wo_payload(wo))
 
 

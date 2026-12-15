@@ -22,6 +22,7 @@ from app.api.contractors import contractors_bp
 from app.api.crews import crews_bp
 from app.api.daily_assignments import daily_assignments_bp
 from app.api.dashboard import dashboard_bp
+from app.api.dispatch import dispatch_bp, events_bp
 from app.api.field_ops import field_ops_bp, material_presets_bp
 from app.api.gis import gis_bp
 from app.api.health import health_bp
@@ -193,6 +194,8 @@ def create_app(settings: Settings | None = None) -> Flask:
     app.register_blueprint(service_requests_bp)
     app.register_blueprint(task_definitions_bp)
     app.register_blueprint(dashboard_bp)
+    app.register_blueprint(dispatch_bp)
+    app.register_blueprint(events_bp)
     app.register_blueprint(map_overlays_bp)
     app.register_blueprint(admin_audit_bp)
     app.register_blueprint(water_quality_bp)

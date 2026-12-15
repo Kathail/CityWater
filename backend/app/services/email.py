@@ -96,3 +96,10 @@ def send_invitation_email(*, to: str, accept_url: str, tenant_name: str) -> None
         f"<p>If you didn't expect this, ignore this email.</p>"
     )
     _driver().send(to=to, subject=subject, html=html, text=text)
+
+
+def send_caller_update_email(*, to: str, subject: str, body: str) -> None:
+    """Send a templated or dispatcher-composed status update email to a resident caller."""
+    paragraphs = [f"<p>{escape(line)}</p>" for line in body.splitlines() if line.strip()]
+    html = "".join(paragraphs) if paragraphs else f"<p>{escape(body)}</p>"
+    _driver().send(to=to, subject=subject, html=html, text=body)

@@ -35,6 +35,7 @@ from app.services.geometry import geojson_to_wkb, wkb_to_geojson
 from app.services.permissions import can_view_work_order, require_roles, user_roles
 from app.services.sr_duplicates import find_duplicates
 from app.services.sr_number import next_sr_number
+from app.services.sse import publish_tenant_event
 from app.services.tasks.match import find_matching_task
 from app.services.wo_number import next_wo_number
 
@@ -355,6 +356,19 @@ def create_service_request():
 
     db.session.commit()
     db.session.refresh(sr)
+
+    publish_tenant_event(
+        sr.tenant_id,
+        "sr.created",
+        {
+            "sr_number": sr.sr_number,
+            "priority": sr.priority,
+            "category": sr.category,
+            "domain": sr.domain,
+            "status": sr.status,
+            "reported_address": sr.reported_address,
+        },
+    )
 
     duplicate_payload = [
         DuplicateCandidate(
@@ -703,6 +717,17 @@ def dispatch_service_request(sr_number: str):
         from app.services.notifications import notify_work_order_assigned
 
         notify_work_order_assigned(work_order=wo, assignee_id=wo.assigned_to)
+
+    publish_tenant_event(
+        sr.tenant_id,
+        "sr.dispatched",
+        {
+            "sr_number": sr.sr_number,
+            "wo_number": wo.wo_number,
+            "crew_id": wo.crew_id,
+            "priority": wo.priority,
+        },
+    )
 
     return jsonify(_payload(sr))
 
