@@ -46,6 +46,7 @@ import click
 from flask import Flask, current_app, g
 from flask.cli import with_appcontext
 from geoalchemy2.shape import from_shape, to_shape
+from shapely.geometry import Point
 from sqlalchemy import func, insert, select
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -55,18 +56,24 @@ from app.models import (
     Asset,
     AssetLink,
     AuditLog,
+    BactiSampleChecklist,
     Comment,
     Contractor,
     Crew,
     CrewMember,
+    DispatchHandoffLog,
     EntityLink,
     GisAddress,
     GisServiceLateral,
     GisStreet,
     IncidentReport,
     Inspection,
+    InspectionProgram,
     MaterialPreset,
+    PmRule,
     Role,
+    ScadaAlarm,
+    ScadaTelemetryPoint,
     Schedule,
     ServiceArea,
     ServiceRequest,
@@ -78,6 +85,7 @@ from app.models import (
     WorkOrder,
     WorkOrderAsset,
     WorkOrderMaterial,
+    WorkOrderTask,
     WorkOrderTimeLog,
 )
 from app.schemas.incident_report import SewerBackupCreate, WatermainBreakCreate
@@ -1283,12 +1291,36 @@ def _seed_crews_and_operators(
     ).all()
     crews_by_name = {c.name: c for c in existing_crews}
     crews_by_key: dict[str, Crew] = {}
-    for spec in build_timmins_crew_specs():
+    crew_dispatch_defaults: list[tuple[str, list[str], float, float]] = [
+        ("available", ["valve_turner", "hydrant_kit"], -81.3305, 48.4758),
+        ("en_route", ["excavator", "valve_turner"], -81.2980, 48.4730),
+        ("on_site", ["vac_truck", "jetter"], -81.2040, 48.4810),
+        ("available", ["cctv_van", "jetter"], -81.3680, 48.4760),
+        ("available", ["vac_truck"], -81.1680, 48.4970),
+        ("on_site", ["hydrant_kit", "valve_turner"], -81.3210, 48.4820),
+    ]
+    now_utc = datetime.now(UTC)
+    for c_idx, spec in enumerate(build_timmins_crew_specs()):
+        d_status, d_kits, d_lon, d_lat = crew_dispatch_defaults[c_idx % len(crew_dispatch_defaults)]
         crew = crews_by_name.get(spec["name"])
         if crew is None:
-            crew = Crew(tenant_id=tid, name=spec["name"], is_active=True)
+            crew = Crew(
+                tenant_id=tid,
+                name=spec["name"],
+                is_active=True,
+                dispatch_status=d_status,
+                equipment_kits=list(d_kits),
+                current_location=from_shape(Point(d_lon, d_lat), srid=4326),
+                status_updated_at=now_utc,
+            )
             db.session.add(crew)
             db.session.flush()
+        else:
+            crew.dispatch_status = d_status
+            crew.equipment_kits = list(d_kits)
+            crew.current_location = from_shape(Point(d_lon, d_lat), srid=4326)
+            crew.status_updated_at = now_utc
+            flag_modified(crew, "equipment_kits")
         crews_by_key[spec["key"]] = crew
 
     # Compute Argon2id hash once and reuse across simulated demo operators for speed.
@@ -1361,6 +1393,31 @@ def _seed_crews_and_operators(
 
         operators.append(user)
         users_by_crew[spec["crew_key"]].append(user)
+
+    # Ensure existing admin login (e.g. admin@demo.citywater.io used by /try-demo)
+    # has a populated Timmins truck/shift profile so ShiftHeaderBar and timesheets
+    # work immediately out of the box without showing "NO TRUCK SET".
+    central_crew = next(iter(crews_by_key.values()), None)
+    central_area = areas_by_code.get("TIMMINS-CENTRAL") or next(iter(areas_by_code.values()), None)
+    simulated_emails = {s["email"].lower() for s in build_timmins_operator_specs()}
+    for email_key, existing_u in users_by_email.items():
+        if email_key in simulated_emails:
+            continue
+        cur_prof = dict(existing_u.shift_profile or {})
+        if not cur_prof.get("assigned_vehicle"):
+            cur_prof.update(
+                {
+                    "assigned_vehicle": "TRK-412",
+                    "home_crew_id": central_crew.id if central_crew else None,
+                    "home_crew": central_crew.name if central_crew else "Timmins Central Water",
+                    "default_labor_code": "WATER_DIST_OP",
+                    "shift_pattern": "day",
+                }
+            )
+            existing_u.shift_profile = cur_prof
+            flag_modified(existing_u, "shift_profile")
+        if existing_u.default_area_id is None and central_area is not None:
+            existing_u.default_area_id = central_area.id
 
     db.session.flush()
     return crews_by_key, operators, users_by_crew
@@ -3470,6 +3527,354 @@ def simulate_timmins_year(
 
     audit_rows.sort(key=lambda row: row["occurred_at"])
     counts["audit_logs"] = _bulk_insert(AuditLog, audit_rows)
+
+    # -----------------------------------------------------------------------
+    # 13. Demo Admin Today Shift Logs, SOP Tasks, Phase 8 SCADA/Bacti,
+    #     Maintenance Planner & Dispatcher Handoff Seed
+    # -----------------------------------------------------------------------
+    demo_admin = db.session.scalar(
+        select(User)
+        .where(User.tenant_id == tid, User.email == "admin@demo.citywater.io")
+        # justified: CLI demo admin lookup scoped explicitly to target tenant_id
+        .execution_options(skip_tenant_filter=True)
+    )
+    if demo_admin is not None:
+        recent_wos = list(
+            db.session.scalars(
+                select(WorkOrder)
+                .where(WorkOrder.tenant_id == tid, WorkOrder.deleted_at.is_(None))
+                .order_by(WorkOrder.created_at.desc(), WorkOrder.id.desc())
+                .limit(6)
+                # justified: CLI recent WO lookup scoped explicitly to target tenant_id
+                .execution_options(skip_tenant_filter=True)
+            ).all()
+        )
+        if recent_wos:
+            demo_day = ref_now.astimezone(TIMMINS_TZ).date()
+            shift_start_utc = _local_dt_to_utc(demo_day, 7, 30)
+            shift_mid_utc = _local_dt_to_utc(demo_day, 10, 0)
+            shift_end_utc = _local_dt_to_utc(demo_day, 11, 30)
+            demo_time_rows = [
+                {
+                    "work_order_id": recent_wos[0].id,
+                    "user_id": demo_admin.id,
+                    "tenant_id": tid,
+                    "started_at": shift_start_utc,
+                    "ended_at": shift_mid_utc,
+                    "hours_decimal": Decimal("2.50"),
+                    "labor_code": "WATER_DIST_OP",
+                    "notes": "Morning valve check and pressure verification (TRK-412).",
+                    "created_at": shift_mid_utc,
+                },
+            ]
+            if len(recent_wos) > 1:
+                demo_time_rows.append(
+                    {
+                        "work_order_id": recent_wos[1].id,
+                        "user_id": demo_admin.id,
+                        "tenant_id": tid,
+                        "started_at": shift_mid_utc,
+                        "ended_at": shift_end_utc,
+                        "hours_decimal": Decimal("1.50"),
+                        "labor_code": "WATER_DIST_OP",
+                        "notes": "Site inspection and residual log (TRK-412).",
+                        "created_at": shift_end_utc,
+                    }
+                )
+            _bulk_insert(WorkOrderTimeLog, demo_time_rows)
+            counts["time_logs"] = counts.get("time_logs", 0) + len(demo_time_rows)
+
+            # Seed realistic SOP checklist steps on recent WOs so SmartCommentComposer
+            # can synthesize field notes from tapped SOP steps right away.
+            sop_task_rows: list[dict[str, Any]] = []
+            for wo_item in recent_wos[:4]:
+                for seq_i, title in enumerate(
+                    (
+                        "Verify Ontario One Call / 811 locate clearance and traffic cones",
+                        "Exercise isolation valves and confirm depressurization / zero flow",
+                        "Flush main, record free chlorine residual, and capture after photo",
+                    ),
+                    start=1,
+                ):
+                    sop_task_rows.append(
+                        {
+                            "work_order_id": wo_item.id,
+                            "tenant_id": tid,
+                            "sequence": seq_i,
+                            "title": title,
+                            "is_done": seq_i == 1,
+                            "completed_at": shift_start_utc if seq_i == 1 else None,
+                            "completed_by": demo_admin.id if seq_i == 1 else None,
+                            "created_at": wo_item.created_at,
+                            "updated_at": wo_item.updated_at,
+                        }
+                    )
+            _bulk_insert(WorkOrderTask, sop_task_rows)
+
+    # Seed Phase 8 Read-Only SCADA Telemetry Points & Active Alarms
+    central_area = areas_by_code.get("TIMMINS-CENTRAL") or next(iter(areas_by_code.values()), None)
+    schum_area = areas_by_code.get("SCHUMACHER") or central_area
+    porc_area = areas_by_code.get("PORCUPINE") or central_area
+    mountjoy_area = areas_by_code.get("MOUNTJOY") or central_area
+    scada_specs = [
+        (
+            "TIM-ZONE1-PSI",
+            "Timmins Central Zone 1 Pressure",
+            "zone_pressure",
+            Decimal("62.400"),
+            "psi",
+            "normal",
+            central_area.id if central_area else None,
+            -81.3305,
+            48.4758,
+        ),
+        (
+            "TIM-HOLL-RES",
+            "Hollinger Reservoir Level",
+            "reservoir_level",
+            Decimal("88.200"),
+            "%",
+            "normal",
+            central_area.id if central_area else None,
+            -81.3180,
+            48.4720,
+        ),
+        (
+            "SCH-BOOST-01",
+            "Schumacher Booster Pump Discharge",
+            "booster_pump",
+            Decimal("41.800"),
+            "psi",
+            "warning",
+            schum_area.id if schum_area else None,
+            -81.2980,
+            48.4730,
+        ),
+        (
+            "PORC-TANK-01",
+            "Porcupine Elevated Tank Level",
+            "tank_level",
+            Decimal("74.500"),
+            "%",
+            "normal",
+            porc_area.id if porc_area else None,
+            -81.1680,
+            48.4970,
+        ),
+        (
+            "MJY-LS-WW01",
+            "Mountjoy Lift Station Wet Well",
+            "lift_station_wet_well",
+            Decimal("3.850"),
+            "m",
+            "alarm",
+            mountjoy_area.id if mountjoy_area else None,
+            -81.3680,
+            48.4760,
+        ),
+    ]
+    scada_point_objs: dict[str, ScadaTelemetryPoint] = {}
+    for pkey, plabel, ptype, pval, punit, pstatus, area_id, lon, lat in scada_specs:
+        pt = ScadaTelemetryPoint(
+            tenant_id=tid,
+            point_key=pkey,
+            label=plabel,
+            point_type=ptype,
+            value=pval,
+            unit=punit,
+            status=pstatus,
+            service_area_id=area_id,
+            location=from_shape(Point(lon, lat), srid=4326),
+            observed_at=ref_now - timedelta(minutes=6),
+            meta={"source": "timmins_scada_readonly_feed"},
+        )
+        db.session.add(pt)
+        db.session.flush()
+        scada_point_objs[pkey] = pt
+
+    db.session.add(
+        ScadaAlarm(
+            tenant_id=tid,
+            point_id=scada_point_objs["MJY-LS-WW01"].id,
+            dedup_key="MJY-LS-WW01:high_wet_well",
+            severity="critical",
+            message="Mountjoy Lift Station wet well above 3.6m high-level setpoint (3.85 m).",
+            status="active",
+            occurrences=3,
+            first_seen_at=ref_now - timedelta(minutes=38),
+            last_seen_at=ref_now - timedelta(minutes=6),
+        )
+    )
+    db.session.add(
+        ScadaAlarm(
+            tenant_id=tid,
+            point_id=scada_point_objs["SCH-BOOST-01"].id,
+            dedup_key="SCH-BOOST-01:low_discharge",
+            severity="warning",
+            message="Schumacher Booster Pump discharge pressure dipped to 41.8 psi during flushing.",
+            status="acknowledged",
+            occurrences=2,
+            first_seen_at=ref_now - timedelta(hours=3),
+            last_seen_at=ref_now - timedelta(hours=1),
+            acknowledged_at=ref_now - timedelta(minutes=45),
+            acknowledged_by=oro_supervisor.id,
+        )
+    )
+
+    # Seed O. Reg. 170/03 2-Step Bacti Sample Checklists (1 active AWAITING 2ND CLEAR SAMPLE, 1 cleared)
+    recent_break_wos = list(
+        db.session.scalars(
+            select(WorkOrder)
+            .where(
+                WorkOrder.tenant_id == tid,
+                WorkOrder.category == "main_break",
+                WorkOrder.deleted_at.is_(None),
+            )
+            .order_by(WorkOrder.created_at.desc(), WorkOrder.id.desc())
+            .limit(2)
+            # justified: CLI recent break WO lookup scoped explicitly to target tenant_id
+            .execution_options(skip_tenant_filter=True)
+        ).all()
+    )
+    if recent_break_wos:
+        repaired_1 = ref_now - timedelta(hours=30)
+        db.session.add(
+            BactiSampleChecklist(
+                tenant_id=tid,
+                work_order_id=recent_break_wos[0].id,
+                asset_id=recent_break_wos[0].asset_id,
+                category="cat_2",
+                status="awaiting_2nd_clear_sample",
+                break_repaired_at=repaired_1,
+                sample_1_due_at=repaired_1 + timedelta(hours=24),
+                sample_1_collected_at=repaired_1 + timedelta(hours=22),
+                sample_1_result="clear",
+                sample_1_lab_ref="PHOL-TIM-2026-4418",
+                sample_2_due_at=repaired_1 + timedelta(hours=48),
+                sample_2_result="pending",
+                created_by=oro_supervisor.id,
+            )
+        )
+    if len(recent_break_wos) > 1:
+        repaired_2 = ref_now - timedelta(days=5)
+        db.session.add(
+            BactiSampleChecklist(
+                tenant_id=tid,
+                work_order_id=recent_break_wos[1].id,
+                asset_id=recent_break_wos[1].asset_id,
+                category="cat_2",
+                status="cleared",
+                break_repaired_at=repaired_2,
+                sample_1_due_at=repaired_2 + timedelta(hours=24),
+                sample_1_collected_at=repaired_2 + timedelta(hours=23),
+                sample_1_result="clear",
+                sample_1_lab_ref="PHOL-TIM-2026-4381",
+                sample_2_due_at=repaired_2 + timedelta(hours=48),
+                sample_2_collected_at=repaired_2 + timedelta(hours=47),
+                sample_2_result="clear",
+                sample_2_lab_ref="PHOL-TIM-2026-4399",
+                oro_cleared_at=repaired_2 + timedelta(hours=52),
+                oro_cleared_by=oro_supervisor.id,
+                oro_notes="Both 24h and 48h PHOL samples absent for E. coli and total coliforms.",
+                created_by=oro_supervisor.id,
+            )
+        )
+
+    # Seed Maintenance Planner PM Rules & Multi-Year Inspection Programs
+    db.session.add_all(
+        [
+            PmRule(
+                tenant_id=tid,
+                name="Dead-End Watermain Semi-Annual Flushing",
+                class_code="WAT_MAIN",
+                attr_match={"dead_end": True},
+                interval_days=180,
+                regulatory_framework="MECP",
+                work_category="flushing",
+                priority="high",
+                estimated_hours=Decimal("1.50"),
+                is_active=True,
+                notes="Semi-annual unidirectional flushing on dead-end mains to protect free chlorine residual.",
+            ),
+            PmRule(
+                tenant_id=tid,
+                name="Transmission Isolation Valve Annual Exercising",
+                class_code="WAT_VLV",
+                attr_match={},
+                interval_days=365,
+                regulatory_framework="AWWA",
+                work_category="valve_exercise",
+                priority="normal",
+                estimated_hours=Decimal("0.75"),
+                is_active=True,
+                notes="AWWA M44 annual valve exercising and turn-count verification.",
+            ),
+            PmRule(
+                tenant_id=tid,
+                name="Fire Hydrant Semi-Annual Inspection & Winterization",
+                class_code="WAT_HYD",
+                attr_match={},
+                interval_days=180,
+                regulatory_framework="O. Reg. 170/03",
+                work_category="inspection",
+                priority="high",
+                estimated_hours=Decimal("0.50"),
+                is_active=True,
+                notes="Spring flow check and autumn dry-barrel pump-out before Timmins freeze-up.",
+            ),
+            InspectionProgram(
+                tenant_id=tid,
+                name="5-Year Sanitary PACP CCTV Program (2025-2029)",
+                program_type="pacp_cctv",
+                start_year=ref_now.year - 1,
+                end_year=ref_now.year + 3,
+                cycle_years=5,
+                target_class_codes=["SAN_MAIN"],
+                service_area_ids=[],
+                annual_budget=Decimal("185000.00"),
+                status="active",
+                notes="NASSCO PACP 7.0 sanitary main condition assessment across all Timmins districts.",
+            ),
+            InspectionProgram(
+                tenant_id=tid,
+                name="Sanitary Manhole Condition Cycle (2026-2030)",
+                program_type="manhole_condition",
+                start_year=ref_now.year,
+                end_year=ref_now.year + 4,
+                cycle_years=5,
+                target_class_codes=["SAN_MH"],
+                service_area_ids=[],
+                annual_budget=Decimal("64000.00"),
+                status="active",
+                notes="Bench, channel, frame, cover, and inflow/infiltration inspection cycle.",
+            ),
+            DispatchHandoffLog(
+                tenant_id=tid,
+                entry_type="on_call_escalation",
+                shift_label="After-Hours On-Call",
+                severity="urgent",
+                summary=(
+                    "Monitor Mountjoy Lift Station wet well SCADA alarm (3.85 m) "
+                    "and confirm vac truck standby overnight."
+                ),
+                on_call_user_id=oro_supervisor.id,
+                created_by=oro_supervisor.id,
+            ),
+            DispatchHandoffLog(
+                tenant_id=tid,
+                entry_type="shift_handoff",
+                shift_label="Day -> Afternoon",
+                severity="info",
+                summary=(
+                    "Algonquin Blvd Cat 2 break Sample 1 cleared at PHOL; 48h Sample 2 scheduled for 08:30 tomorrow."
+                ),
+                on_call_user_id=oro_supervisor.id,
+                created_by=oro_supervisor.id,
+                acknowledged_at=ref_now - timedelta(hours=1),
+                acknowledged_by=oro_supervisor.id,
+            ),
+        ]
+    )
 
     db.session.commit()
     return counts

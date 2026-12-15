@@ -1283,7 +1283,14 @@ def serialize_incident_report(report: IncidentReport) -> dict[str, Any]:
     snap = report.report_snapshot or {}
     wo_info = snap.get("work_order") if isinstance(snap.get("work_order"), dict) else {}
     asset_info = snap.get("asset") if isinstance(snap.get("asset"), dict) else {}
-    return {
+    ma = snap.get("mecp_awwa") if isinstance(snap.get("mecp_awwa"), dict) else {}
+    sb = snap.get("sewer_backup") if isinstance(snap.get("sewer_backup"), dict) else {}
+    iso = snap.get("isolation") if isinstance(snap.get("isolation"), dict) else {}
+    impact = iso.get("impact") if isinstance(iso.get("impact"), dict) else {}
+    trace = snap.get("sewer_trace") if isinstance(snap.get("sewer_trace"), dict) else {}
+    setup_mh = trace.get("setup_manhole") if isinstance(trace.get("setup_manhole"), dict) else {}
+    check_mh = trace.get("check_manhole") if isinstance(trace.get("check_manhole"), dict) else {}
+    out: dict[str, Any] = {
         "id": report.id,
         "report_number": report.report_number,
         "report_type": report.report_type,
@@ -1292,6 +1299,8 @@ def serialize_incident_report(report: IncidentReport) -> dict[str, Any]:
         "wo_number": wo_info.get("wo_number") or snap.get("wo_number"),
         "asset_id": report.asset_id,
         "asset_uid": asset_info.get("asset_uid") or snap.get("asset_uid"),
+        "address": snap.get("address"),
+        "district": snap.get("district") or asset_info.get("service_area"),
         "occurred_at": report.occurred_at.isoformat() if report.occurred_at else None,
         "finalized_at": report.finalized_at.isoformat() if report.finalized_at else None,
         "finalized_by": report.finalized_by,
@@ -1300,6 +1309,40 @@ def serialize_incident_report(report: IncidentReport) -> dict[str, Any]:
         "created_at": report.created_at.isoformat() if report.created_at else None,
         "updated_at": report.updated_at.isoformat() if report.updated_at else None,
     }
+    if report.report_type == "watermain_break":
+        out.update(
+            {
+                "mecp_category": ma.get("mecp_category"),
+                "break_type": ma.get("break_type"),
+                "pipe_material": ma.get("pipe_material"),
+                "pipe_diameter_mm": ma.get("pipe_diameter_mm"),
+                "repair_method": ma.get("repair_method"),
+                "depressurization_occurred": ma.get("depressurization_occurred"),
+                "boil_water_advisory": ma.get("boil_water_advisory"),
+                "chlorine_residual_mg_l": ma.get("chlorine_residual_mg_l"),
+                "turbidity_ntu": ma.get("turbidity_ntu"),
+                "valves_closed_count": impact.get("valves_to_close"),
+                "affected_buildings_count": impact.get("buildings_affected"),
+                "estimated_people_affected": impact.get("estimated_people_affected"),
+                "notes": ma.get("notes"),
+            }
+        )
+    elif report.report_type == "sewer_backup":
+        out.update(
+            {
+                "responsibility": sb.get("responsibility"),
+                "blockage_cause": sb.get("blockage_cause"),
+                "jetting_passes": sb.get("jetting_passes"),
+                "vac_truck_loads": sb.get("vac_truck_loads"),
+                "basement_flooding": sb.get("basement_flooding"),
+                "cctv_followup_required": sb.get("cctv_followup_required"),
+                "setup_manhole_uid": setup_mh.get("asset_uid"),
+                "check_manhole_uid": check_mh.get("asset_uid"),
+                "upstream_risk_homes": trace.get("upstream_surcharge_risk_homes"),
+                "notes": sb.get("notes"),
+            }
+        )
+    return out
 
 
 def watermain_breaks_table(reports: Sequence[IncidentReport]) -> tuple[list[str], list[list[Any]]]:
