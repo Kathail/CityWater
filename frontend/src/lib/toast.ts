@@ -11,17 +11,26 @@ import { useSyncExternalStore } from "react";
  * what every modern app does.
  */
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
+export const DEFAULT_TOAST_TTL_MS = 4000;
+export const REVERSIBLE_TOAST_TTL_MS = 8000;
+
 export interface Toast {
   id: number;
   message: string;
-  /** When set, the toast renders an "Undo" button that calls this. The
-   * caller is responsible for actually unwinding the action — typically
-   * by deferring the network commit until the toast expires (cleanest)
-   * OR by firing a compensating mutation on undo. */
+  /** Optional action button (e.g. `{ label: "Undo", onClick }`).
+   * Reversible toasts auto-dismiss after 8 seconds by default unless
+   * `ttl` is explicitly overridden. */
+  action?: ToastAction;
+  /** Shorthand for `{ label: "Undo", onClick }` kept for backwards compatibility. */
   undo?: () => void;
-  /** Style. "info" is the default; "success" tints emerald. */
-  tone?: "info" | "success" | "danger";
-  /** Total time to live, ms. Default 4000. */
+  /** Style. "info" is the default; "success" tints emerald; "warning" tints amber. */
+  tone?: "info" | "success" | "warning" | "danger";
+  /** Total time to live, ms. Defaults to 8000 when `action` or `undo` is set, else 4000. */
   ttl?: number;
 }
 
@@ -49,7 +58,8 @@ function getSnapshot(): Toast[] {
 
 export function showToast(toast: Omit<Toast, "id">): number {
   const id = ++counter;
-  const t: Toast = { id, ttl: 4000, tone: "info", ...toast };
+  const defaultTtl = toast.action || toast.undo ? REVERSIBLE_TOAST_TTL_MS : DEFAULT_TOAST_TTL_MS;
+  const t: Toast = { id, ttl: defaultTtl, tone: "info", ...toast };
   toasts = [...toasts, t];
   emit();
   if (t.ttl) {
@@ -68,6 +78,16 @@ export function dismissToast(id: number) {
   const next = toasts.filter((t) => t.id !== id);
   if (next.length === toasts.length) return;
   toasts = next;
+  emit();
+}
+
+export function clearToasts() {
+  for (const timerId of timers.values()) {
+    window.clearTimeout(timerId);
+  }
+  timers.clear();
+  if (toasts.length === 0) return;
+  toasts = [];
   emit();
 }
 

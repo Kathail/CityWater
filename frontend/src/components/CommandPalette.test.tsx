@@ -7,7 +7,7 @@ import { CommandPalette } from "./CommandPalette";
 
 function LocationEcho() {
   const loc = useLocation();
-  return <div data-testid="location">{loc.pathname}</div>;
+  return <div data-testid="location">{`${loc.pathname}${loc.search}`}</div>;
 }
 
 function renderPalette(props?: {
@@ -113,5 +113,38 @@ describe("CommandPalette", () => {
     await user.click(screen.getByRole("option", { name: /WO-2026-0042/i }));
     expect(onClose).toHaveBeenCalled();
     expect(screen.getByTestId("location")).toHaveTextContent("/acme/work-orders/WO-2026-0042");
+  });
+
+  it("renders verb-first chips [Map] [Isolate] [Backup] [New WO] and routes to map replay URLs", async () => {
+    const user = userEvent.setup();
+    const { onClose } = renderPalette();
+
+    expect(screen.getByRole("button", { name: /^map$/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^isolate$/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^backup$/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^new wo$/i })).toBeInTheDocument();
+
+    // Activate [Isolate] verb mode, search Maple, and click inline Isolate chip on HYD-101
+    await user.click(screen.getByRole("button", { name: /^isolate$/i }));
+    await user.type(screen.getByRole("combobox"), "Maple");
+
+    await waitFor(() => {
+      expect(screen.getByText("HYD-101")).toBeInTheDocument();
+    });
+    // Work orders are filtered out when Isolate mode is active
+    expect(screen.queryByText("WO-2026-0042")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /isolate valves for HYD-101/i }));
+    expect(onClose).toHaveBeenCalled();
+    expect(screen.getByTestId("location")).toHaveTextContent("/acme/map?isolate=HYD-101");
+  });
+
+  it("jumps directly to /work-orders?new=1 when clicking [New WO] with an empty query", async () => {
+    const user = userEvent.setup();
+    const { onClose } = renderPalette();
+
+    await user.click(screen.getByRole("button", { name: /^new wo$/i }));
+    expect(onClose).toHaveBeenCalled();
+    expect(screen.getByTestId("location")).toHaveTextContent("/acme/work-orders?new=1");
   });
 });

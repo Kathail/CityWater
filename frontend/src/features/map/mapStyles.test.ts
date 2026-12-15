@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { SewerTraceResponse } from "../../lib/oroApi";
 import type { IsolationTraceResponse } from "../assets/api";
 import type { TileLayerDescriptor } from "./api";
 import {
@@ -11,6 +12,8 @@ import {
   isolationBounds,
   isolationToFeatureCollection,
   polygonOutlineLayerId,
+  sewerTraceBounds,
+  sewerTraceToFeatureCollection,
   TIMMINS_SERVICES_LAYER_IDS,
 } from "./mapStyles";
 
@@ -214,5 +217,81 @@ describe("mapStyles", () => {
     expect(padded).not.toBeNull();
     expect(padded![0][0]).toBeLessThan(-79.4);
     expect(padded![1][0]).toBeGreaterThan(-79.4);
+  });
+
+  it("converts a sewer clearing trace into GeoJSON overlay features with SETUP MH / CHECK MH and bounds", () => {
+    const sewerTrace: SewerTraceResponse = {
+      mode: "topology",
+      radius_m: null,
+      target: {
+        id: 1,
+        asset_uid: "SAN-MAIN-1",
+        class_code: "SAN_MAIN",
+        status: "active",
+        address_cached: null,
+        condition: 4,
+        criticality: 4,
+        diameter_mm: 250,
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [-81.331, 48.476],
+            [-81.33, 48.476],
+          ],
+        },
+      },
+      setup_manhole: {
+        id: 2,
+        asset_uid: "SAN-MH-DOWN",
+        class_code: "SAN_MH",
+        status: "active",
+        address_cached: null,
+        condition: 3,
+        criticality: 3,
+        diameter_mm: 1200,
+        tie_notes: "3.1m N of curb",
+        geometry: { type: "Point", coordinates: [-81.329, 48.476] },
+      },
+      check_manhole: {
+        id: 3,
+        asset_uid: "SAN-MH-UP",
+        class_code: "SAN_MH",
+        status: "active",
+        address_cached: null,
+        condition: 3,
+        criticality: 3,
+        diameter_mm: 1200,
+        geometry: { type: "Point", coordinates: [-81.332, 48.4765] },
+      },
+      downstream_manholes: [],
+      upstream_manholes: [],
+      upstream_mains: [],
+      upstream_surcharge_risk_homes: [],
+      pacp_defects: [],
+      summary: {
+        has_setup_manhole: true,
+        has_check_manhole: true,
+        upstream_mains_count: 0,
+        surcharge_risk_buildings: 0,
+        surcharge_risk_units: 0,
+        surcharge_risk_occupants: 0,
+        critical_facility_count: 0,
+        pacp_defect_count: 0,
+      },
+    };
+
+    const fc = sewerTraceToFeatureCollection(sewerTrace);
+    expect(fc.features.map((f) => f.properties?.role)).toEqual([
+      "target",
+      "check_manhole",
+      "setup_manhole",
+    ]);
+    expect(fc.features[2].properties?.tie_notes).toBe("3.1m N of curb");
+
+    const bounds = sewerTraceBounds(sewerTrace);
+    expect(bounds).toEqual([
+      [-81.332, 48.476],
+      [-81.329, 48.4765],
+    ]);
   });
 });

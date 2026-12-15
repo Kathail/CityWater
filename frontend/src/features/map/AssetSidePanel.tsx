@@ -1,9 +1,23 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
-import { StatusPill } from "../../components/StatusPill";
+import {
+  type HydrantBagResponse,
+  type HydrantBagStatus,
+  type OroAssetSummary,
+  type OroIsolationTraceResponse,
+  type SewerTraceResponse,
+} from "../../lib/oroApi";
 import { PRIORITY_TEXT } from "../../lib/theme";
-import type { IsolationAssetSummary, IsolationTraceResponse } from "../assets/api";
+import { showToast } from "../../lib/toast";
+import { translateApiError } from "../../lib/translateApiError";
+import { type AssetOut, getAsset, type IsolationTraceResponse, updateAsset } from "../assets/api";
+import { HydrantBagControl } from "./HydrantBagControl";
+import { OroImpactCard } from "./OroImpactCard";
+import { QuickResidualModal } from "./QuickResidualModal";
+import { SewerTracePanel } from "./SewerTracePanel";
 
 export type ClickedFeature =
   | {
@@ -13,6 +27,7 @@ export type ClickedFeature =
       domain: string;
       status: string;
       condition: number | null;
+      tie_notes?: string | null;
     }
   | {
       kind: "work_order";
@@ -33,22 +48,47 @@ export type ClickedFeature =
       asset_uid: string | null;
     };
 
+const TIE_NOTES_CLASSES = new Set([
+  "WAT_VLV",
+  "WAT_HYD",
+  "WAT_SVC",
+  "WAT_CS",
+  "SAN_MH",
+  "SAN_CO",
+  "SAN_LAT",
+  "STM_MH",
+  "STR_MH",
+]);
+
 interface Props {
   feature: ClickedFeature;
   onClose: () => void;
   /** Optional valve-isolation trace controls for water assets on the map. */
-  isolationTrace?: IsolationTraceResponse | null;
+  isolationTrace?: OroIsolationTraceResponse | IsolationTraceResponse | null;
   isolationLoading?: boolean;
   isolationError?: string | null;
   isolationRadiusM?: number;
+  isolationDispatching?: boolean;
+  dispatchedIsolationWo?: string | null;
+  /** Optional sewer clearing trace controls for sanitary sewer assets on the map. */
+  sewerTrace?: SewerTraceResponse | null;
+  sewerLoading?: boolean;
+  sewerError?: string | null;
+  sewerDispatching?: boolean;
+  dispatchedSewerWo?: string | null;
   canCreateWo?: boolean;
+  canEditAssets?: boolean;
   onRunIsolation?: (assetUid: string, radiusM?: number) => void;
   onClearIsolation?: () => void;
-  onFocusIsolationAsset?: (asset: IsolationAssetSummary) => void;
-  onCreateIsolationWo?: (trace: IsolationTraceResponse) => void;
+  onFocusIsolationAsset?: (asset: OroAssetSummary) => void;
+  onCreateIsolationWo?: (trace: OroIsolationTraceResponse) => void;
+  onDispatchIsolation?: (trace: OroIsolationTraceResponse) => void;
+  onRunSewerTrace?: (assetUid: string) => void;
+  onClearSewerTrace?: () => void;
+  onFocusSewerAsset?: (asset: OroAssetSummary) => void;
+  onDispatchSewerVac?: (trace: SewerTraceResponse) => void;
+  onAssetMutated?: () => void;
 }
-
-const RADIUS_OPTIONS = [50, 150, 300, 500];
 
 export function AssetSidePanel({
   feature,
@@ -57,19 +97,43 @@ export function AssetSidePanel({
   isolationLoading = false,
   isolationError = null,
   isolationRadiusM = 150,
+  isolationDispatching = false,
+  dispatchedIsolationWo = null,
+  sewerTrace = null,
+  sewerLoading = false,
+  sewerError = null,
+  sewerDispatching = false,
+  dispatchedSewerWo = null,
   canCreateWo = false,
+  canEditAssets = false,
   onRunIsolation,
   onClearIsolation,
   onFocusIsolationAsset,
   onCreateIsolationWo,
+  onDispatchIsolation,
+  onRunSewerTrace,
+  onClearSewerTrace,
+  onFocusSewerAsset,
+  onDispatchSewerVac,
+  onAssetMutated,
 }: Props) {
   const { slug } = useParams<{ slug: string }>();
   const encSlug = encodeURIComponent(slug ?? "");
+  const [residualOpen, setResidualOpen] = useState(false);
+
+  const assetUid = feature.kind === "asset" ? feature.asset_uid : "";
+  const assetDetailQuery = useQuery<AssetOut, Error>({
+    queryKey: ["map-asset-detail", assetUid],
+    queryFn: () => getAsset(assetUid),
+    enabled: feature.kind === "asset" && Boolean(assetUid),
+    staleTime: 20_000,
+    retry: false,
+  });
 
   if (feature.kind === "work_order") {
     return (
       <PanelShell onClose={onClose} eyebrow="WORK ORDER" title={feature.wo_number}>
-        <p className="text-sm text-slate-200">{feature.title}</p>
+        <p className="mt-1 text-sm text-slate-200">{feature.title}</p>
         <dl className="mt-3 grid grid-cols-2 gap-y-1 text-sm">
           <Tag label="Status" value={feature.status} />
           <Tag label="Priority" value={feature.priority} priority={feature.priority} />
@@ -88,12 +152,42 @@ export function AssetSidePanel({
             />
           )}
         </dl>
-        <Link
-          to={`/${encSlug}/work-orders/${encodeURIComponent(feature.wo_number)}`}
-          className="mt-4 inline-block text-sm text-signal hover:text-cyan-100 hover:underline"
+        <div
+          role="group"
+          aria-label="Work order quick actions"
+          className="mt-4 grid grid-cols-3 gap-1.5 border-t border-dashed border-slate-800 pt-3"
         >
-          Open work order →
-        </Link>
+          <Link
+            to={`/${encSlug}/work-orders/${encodeURIComponent(feature.wo_number)}`}
+            className="btn-primary btn-sm text-center"
+          >
+            Open WO
+          </Link>
+          {feature.asset_uid ? (
+            <Link
+              to={`/${encSlug}/assets/${encodeURIComponent(feature.asset_uid)}`}
+              className="btn-secondary btn-sm text-center"
+            >
+              Asset
+            </Link>
+          ) : (
+            <Link to={`/${encSlug}/work-orders`} className="btn-secondary btn-sm text-center">
+              All WOs
+            </Link>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              if (navigator.clipboard?.writeText) {
+                void navigator.clipboard.writeText(feature.wo_number);
+              }
+              showToast({ tone: "info", message: `Copied ${feature.wo_number}.` });
+            }}
+          >
+            Copy ID
+          </Button>
+        </div>
       </PanelShell>
     );
   }
@@ -101,7 +195,7 @@ export function AssetSidePanel({
   if (feature.kind === "service_request") {
     return (
       <PanelShell onClose={onClose} eyebrow="SERVICE REQUEST" title={feature.sr_number}>
-        <dl className="mt-1 grid grid-cols-2 gap-y-1 text-sm">
+        <dl className="mt-2 grid grid-cols-2 gap-y-1 text-sm">
           <Tag label="Category" value={feature.category} />
           <Tag label="Priority" value={feature.priority} priority={feature.priority} />
           <Tag label="Status" value={feature.status} />
@@ -120,20 +214,74 @@ export function AssetSidePanel({
             />
           )}
         </dl>
-        <Link
-          to={`/${encSlug}/service-requests/${encodeURIComponent(feature.sr_number)}`}
-          className="mt-4 inline-block text-sm text-signal hover:text-cyan-100 hover:underline"
+        <div
+          role="group"
+          aria-label="Service request quick actions"
+          className="mt-4 grid grid-cols-3 gap-1.5 border-t border-dashed border-slate-800 pt-3"
         >
-          Open service request →
-        </Link>
+          <Link
+            to={`/${encSlug}/service-requests/${encodeURIComponent(feature.sr_number)}`}
+            className="btn-primary btn-sm text-center"
+          >
+            Open SR
+          </Link>
+          {feature.asset_uid ? (
+            <Link
+              to={`/${encSlug}/assets/${encodeURIComponent(feature.asset_uid)}`}
+              className="btn-secondary btn-sm text-center"
+            >
+              Asset
+            </Link>
+          ) : (
+            <Link to={`/${encSlug}/service-requests`} className="btn-secondary btn-sm text-center">
+              All SRs
+            </Link>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              if (navigator.clipboard?.writeText) {
+                void navigator.clipboard.writeText(feature.sr_number);
+              }
+              showToast({ tone: "info", message: `Copied ${feature.sr_number}.` });
+            }}
+          >
+            Copy ID
+          </Button>
+        </div>
       </PanelShell>
     );
   }
 
-  // Asset
+  // Asset console panel
+  const detail = assetDetailQuery.data;
+  const effectiveStatus = detail?.status ?? feature.status;
+  const effectiveCondition = detail?.condition ?? feature.condition;
+  const effectiveTieNotes = detail ? (detail.tie_notes ?? null) : (feature.tie_notes ?? null);
+  const attrs = detail?.attrs ?? {};
+  const isHydrant = feature.class_code === "WAT_HYD";
   const isWaterAsset = feature.domain === "water" || feature.class_code.startsWith("WAT_");
-  const activeTraceForThisAsset =
-    isolationTrace && isolationTrace.target.asset_uid === feature.asset_uid ? isolationTrace : null;
+  const isSewerAsset = feature.domain === "sewer" || feature.class_code.startsWith("SAN_");
+  const supportsTieNotes = TIE_NOTES_CLASSES.has(feature.class_code);
+  const isBagged = Boolean(attrs.bagged) || effectiveStatus === ("out_of_service" as string);
+  const bagStatus =
+    attrs.bag_status && typeof attrs.bag_status === "object"
+      ? (attrs.bag_status as HydrantBagStatus)
+      : null;
+
+  const activeTraceForThisAsset: OroIsolationTraceResponse | null =
+    isolationTrace && isolationTrace.target.asset_uid === feature.asset_uid
+      ? (isolationTrace as OroIsolationTraceResponse)
+      : null;
+
+  const activeSewerTraceForThisAsset: SewerTraceResponse | null =
+    sewerTrace && sewerTrace.target.asset_uid === feature.asset_uid ? sewerTrace : null;
+
+  const hasSubcardPrimaryCta = Boolean(activeTraceForThisAsset || activeSewerTraceForThisAsset);
+  const dispatchHandler = onDispatchIsolation ?? onCreateIsolationWo;
+
+  const encUid = encodeURIComponent(feature.asset_uid);
 
   return (
     <PanelShell
@@ -141,214 +289,367 @@ export function AssetSidePanel({
       eyebrow={(feature.domain || "ASSET").toUpperCase()}
       title={feature.asset_uid}
     >
-      <p className="text-xs text-slate-400">{feature.class_code}</p>
-      <dl className="mt-3 grid grid-cols-2 gap-y-1 text-sm">
-        <Tag label="Status" value={feature.status} />
-        <Tag label="Condition" value={feature.condition ?? "—"} />
+      <p className="font-mono text-xs text-slate-400">
+        {[
+          feature.class_code,
+          detail?.diameter_mm ? `${detail.diameter_mm}mm` : null,
+          detail?.material ?? null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      <dl className="mt-2.5 grid grid-cols-2 gap-y-1 text-sm">
+        <Tag label="Status" value={effectiveStatus} />
+        <Tag label="Condition" value={effectiveCondition ?? "—"} />
       </dl>
 
-      {isWaterAsset && onRunIsolation && (
-        <div className="mt-4 space-y-2.5 border-t border-dashed border-slate-800 pt-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="section-label-signal">Valve isolation</span>
-            {activeTraceForThisAsset && onClearIsolation && (
-              <button
-                type="button"
-                onClick={onClearIsolation}
-                className="font-mono text-[10px] uppercase tracking-wider text-slate-400 hover:text-slate-100"
-              >
-                Clear
-              </button>
-            )}
-          </div>
-
-          {!activeTraceForThisAsset ? (
+      {/* 3-Button Smart Action Strip — strictly one #67e8f9 primary CTA */}
+      <div
+        role="group"
+        aria-label="Asset smart actions"
+        className="mt-3 grid grid-cols-3 gap-1.5 border-y border-dashed border-slate-800 py-2.5"
+      >
+        {isHydrant ? (
+          <>
             <Button
-              type="button"
               size="sm"
-              variant="primary"
+              variant={hasSubcardPrimaryCta ? "secondary" : "primary"}
               className="w-full"
-              disabled={isolationLoading}
-              onClick={() => onRunIsolation(feature.asset_uid, isolationRadiusM)}
+              onClick={() => setResidualOpen(true)}
             >
-              {isolationLoading ? "Tracing isolation valves…" : "Find valves to isolate"}
+              Log Residual
             </Button>
-          ) : (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <StatusPill
-                  tone={activeTraceForThisAsset.mode === "topology" ? "success" : "warning"}
-                >
-                  {activeTraceForThisAsset.mode === "topology"
-                    ? "Topology trace"
-                    : `Nearby (${activeTraceForThisAsset.radius_m ?? isolationRadiusM}m)`}
-                </StatusPill>
-                {activeTraceForThisAsset.mode === "spatial_fallback" && (
-                  <div className="flex items-center gap-1" role="group" aria-label="Search radius">
-                    {RADIUS_OPTIONS.map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        onClick={() => onRunIsolation(feature.asset_uid, r)}
-                        disabled={isolationLoading}
-                        className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
-                          (activeTraceForThisAsset.radius_m ?? isolationRadiusM) === r
-                            ? "bg-signal/20 text-signal"
-                            : "bg-slate-800 text-slate-400 hover:text-slate-100"
-                        }`}
-                      >
-                        {r}m
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+            {onRunIsolation ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="w-full"
+                disabled={isolationLoading}
+                onClick={() => onRunIsolation(feature.asset_uid, isolationRadiusM)}
+              >
+                {isolationLoading ? "Tracing…" : "Isolate"}
+              </Button>
+            ) : (
+              <Link
+                to={`/${encSlug}/inspections?new=1&asset_uid=${encUid}`}
+                className="btn-secondary btn-sm text-center"
+              >
+                + Inspect
+              </Link>
+            )}
+            <Link
+              to={`/${encSlug}/work-orders?new=1&asset_uid=${encUid}`}
+              className="btn-ghost btn-sm text-center"
+            >
+              + New WO
+            </Link>
+          </>
+        ) : isWaterAsset ? (
+          <>
+            {onRunIsolation ? (
+              <Button
+                size="sm"
+                variant={hasSubcardPrimaryCta ? "secondary" : "primary"}
+                className="w-full"
+                disabled={isolationLoading}
+                aria-label="Find valves to isolate"
+                onClick={() => onRunIsolation(feature.asset_uid, isolationRadiusM)}
+              >
+                {isolationLoading ? "Tracing…" : "Isolate"}
+              </Button>
+            ) : (
+              <Link
+                to={`/${encSlug}/work-orders?new=1&asset_uid=${encUid}`}
+                className="btn-primary btn-sm text-center"
+              >
+                + New WO
+              </Link>
+            )}
+            <Button
+              size="sm"
+              variant="secondary"
+              className="w-full"
+              onClick={() => setResidualOpen(true)}
+            >
+              Log Residual
+            </Button>
+            <Link
+              to={`/${encSlug}/work-orders?new=1&asset_uid=${encUid}`}
+              className="btn-ghost btn-sm text-center"
+            >
+              + New WO
+            </Link>
+          </>
+        ) : isSewerAsset ? (
+          <>
+            {onRunSewerTrace ? (
+              <Button
+                size="sm"
+                variant={hasSubcardPrimaryCta ? "secondary" : "primary"}
+                className="w-full"
+                disabled={sewerLoading}
+                onClick={() => onRunSewerTrace(feature.asset_uid)}
+              >
+                {sewerLoading ? "Tracing…" : "Sewer Trace"}
+              </Button>
+            ) : (
+              <Link
+                to={`/${encSlug}/work-orders?new=1&asset_uid=${encUid}`}
+                className="btn-primary btn-sm text-center"
+              >
+                + New WO
+              </Link>
+            )}
+            <Link
+              to={`/${encSlug}/work-orders?new=1&asset_uid=${encUid}`}
+              className="btn-secondary btn-sm text-center"
+            >
+              + New WO
+            </Link>
+            <Link
+              to={`/${encSlug}/inspections?new=1&asset_uid=${encUid}`}
+              className="btn-ghost btn-sm text-center"
+            >
+              + Inspect
+            </Link>
+          </>
+        ) : (
+          <>
+            <Link
+              to={`/${encSlug}/work-orders?new=1&asset_uid=${encUid}`}
+              className="btn-primary btn-sm text-center"
+            >
+              + New WO
+            </Link>
+            <Link
+              to={`/${encSlug}/inspections?new=1&asset_uid=${encUid}`}
+              className="btn-secondary btn-sm text-center"
+            >
+              + Inspect
+            </Link>
+            <Link to={`/${encSlug}/assets/${encUid}`} className="btn-ghost btn-sm text-center">
+              Details
+            </Link>
+          </>
+        )}
+      </div>
 
-              <div className="grid grid-cols-3 gap-1.5 text-center">
-                <div className="rounded border border-rose-500/40 bg-rose-500/10 px-1.5 py-1.5">
-                  <p className="font-mono text-base font-semibold text-rose-200 tabular-nums">
-                    {activeTraceForThisAsset.summary.valves_to_close}
-                  </p>
-                  <p className="font-mono text-[9px] uppercase tracking-wider text-slate-300">
-                    Valves
-                  </p>
-                </div>
-                <div className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-1.5">
-                  <p className="font-mono text-base font-semibold text-amber-200 tabular-nums">
-                    {activeTraceForThisAsset.summary.affected_hydrants}
-                  </p>
-                  <p className="font-mono text-[9px] uppercase tracking-wider text-slate-300">
-                    Hydrants
-                  </p>
-                </div>
-                <div className="rounded border border-slate-700 bg-slate-950/60 px-1.5 py-1.5">
-                  <p className="font-mono text-base font-semibold text-slate-100 tabular-nums">
-                    {activeTraceForThisAsset.summary.affected_mains}
-                  </p>
-                  <p className="font-mono text-[9px] uppercase tracking-wider text-slate-300">
-                    Mains
-                  </p>
-                </div>
-              </div>
-
-              {activeTraceForThisAsset.isolation_valves.length === 0 ? (
-                <p className="rounded border border-dashed border-slate-700 bg-slate-950/60 p-2 text-xs text-slate-400">
-                  No operable valves found in range. Try widening the radius or adding network
-                  connections on the asset detail page.
-                </p>
-              ) : (
-                <div className="space-y-1">
-                  <p className="font-mono text-[10px] uppercase tracking-wider text-rose-300">
-                    Valves to close ({activeTraceForThisAsset.isolation_valves.length})
-                  </p>
-                  <ul className="max-h-36 space-y-1 overflow-y-auto pr-0.5">
-                    {activeTraceForThisAsset.isolation_valves.map((v) => (
-                      <li key={v.id}>
-                        <button
-                          type="button"
-                          onClick={() => onFocusIsolationAsset?.(v)}
-                          className="flex w-full items-center justify-between gap-2 rounded border border-rose-500/30 bg-slate-950/70 px-2 py-1.5 text-left text-xs transition-colors hover:border-rose-400 hover:bg-rose-500/10"
-                        >
-                          <span className="min-w-0">
-                            <span className="block font-mono font-medium text-rose-200">
-                              {v.asset_uid}
-                            </span>
-                            <span className="block truncate text-[11px] text-slate-400">
-                              {[
-                                v.diameter_mm ? `${v.diameter_mm}mm` : null,
-                                v.address_cached ?? null,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ") || "Water valve"}
-                            </span>
-                          </span>
-                          {v.distance_m !== undefined && (
-                            <span className="shrink-0 font-mono text-[10px] text-slate-400">
-                              {Math.round(v.distance_m)}m
-                            </span>
-                          )}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {activeTraceForThisAsset.affected_hydrants.length > 0 && (
-                <div className="space-y-1">
-                  <p className="font-mono text-[10px] uppercase tracking-wider text-amber-300">
-                    Affected hydrants ({activeTraceForThisAsset.affected_hydrants.length})
-                  </p>
-                  <ul className="max-h-24 space-y-1 overflow-y-auto pr-0.5">
-                    {activeTraceForThisAsset.affected_hydrants.map((h) => (
-                      <li key={h.id}>
-                        <button
-                          type="button"
-                          onClick={() => onFocusIsolationAsset?.(h)}
-                          className="flex w-full items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950/60 px-2 py-1 text-left text-xs hover:border-amber-400/50"
-                        >
-                          <span className="font-mono text-amber-200">{h.asset_uid}</span>
-                          {h.distance_m !== undefined && (
-                            <span className="font-mono text-[10px] text-slate-400">
-                              {Math.round(h.distance_m)}m
-                            </span>
-                          )}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {canCreateWo &&
-                onCreateIsolationWo &&
-                activeTraceForThisAsset.isolation_valves.length > 0 && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="danger"
-                    className="w-full"
-                    onClick={() => onCreateIsolationWo(activeTraceForThisAsset)}
-                  >
-                    Create emergency shutoff WO
-                  </Button>
-                )}
-            </div>
-          )}
-
-          {isolationError && <Alert>{isolationError}</Alert>}
+      {/* Hydrant 1-tap Bag Out of Service / Return to Service */}
+      {isHydrant && (
+        <div className="mt-3">
+          <HydrantBagControl
+            assetUid={feature.asset_uid}
+            bagged={isBagged}
+            bagStatus={bagStatus}
+            canEdit={canEditAssets}
+            onUpdated={(res) => {
+              handleHydrantBagUpdate(res);
+            }}
+          />
         </div>
       )}
 
-      <div className="mt-4 flex flex-col gap-2 border-t border-dashed border-slate-800 pt-3">
-        <div className="flex flex-wrap gap-2">
-          <Link
-            to={`/${encSlug}/work-orders?new=1&asset_uid=${encodeURIComponent(feature.asset_uid)}`}
-            className="btn-primary btn-sm"
-          >
-            + Create WO
-          </Link>
-          <Link
-            to={`/${encSlug}/inspections?new=1&asset_uid=${encodeURIComponent(feature.asset_uid)}`}
-            className="btn-secondary btn-sm"
-          >
-            + Log inspection
-          </Link>
+      {/* Editable monospace Tie Notes for Valves, Hydrants, Manholes, Curb Stops & Cleanouts */}
+      {supportsTieNotes && (
+        <div className="mt-3">
+          <AssetTieNotesEditor
+            assetUid={feature.asset_uid}
+            tieNotes={effectiveTieNotes}
+            canEdit={canEditAssets}
+            onSaved={onAssetMutated}
+          />
         </div>
+      )}
+
+      {/* ORO Impact Review Card when valve isolation trace is active */}
+      {isWaterAsset && activeTraceForThisAsset && (
+        <div className="mt-3">
+          <OroImpactCard
+            trace={activeTraceForThisAsset}
+            radiusM={isolationRadiusM}
+            loading={isolationLoading}
+            canCreateWo={canCreateWo}
+            encodedSlug={encSlug}
+            dispatching={isolationDispatching}
+            dispatchedWoNumber={dispatchedIsolationWo}
+            onRerunRadius={onRunIsolation ? (r) => onRunIsolation(feature.asset_uid, r) : undefined}
+            onClear={onClearIsolation}
+            onFocusAsset={onFocusIsolationAsset}
+            onDispatchIsolation={dispatchHandler}
+          />
+        </div>
+      )}
+      {isWaterAsset && isolationError && (
+        <div className="mt-2">
+          <Alert>{isolationError}</Alert>
+        </div>
+      )}
+
+      {/* Sewer Clearing Overlay summary when sewer trace is active */}
+      {isSewerAsset && activeSewerTraceForThisAsset && (
+        <div className="mt-3">
+          <SewerTracePanel
+            trace={activeSewerTraceForThisAsset}
+            canCreateWo={canCreateWo}
+            encodedSlug={encSlug}
+            dispatching={sewerDispatching}
+            dispatchedWoNumber={dispatchedSewerWo}
+            onClear={onClearSewerTrace}
+            onFocusAsset={onFocusSewerAsset}
+            onDispatchVacTruck={onDispatchSewerVac}
+          />
+        </div>
+      )}
+      {isSewerAsset && sewerError && (
+        <div className="mt-2">
+          <Alert>{sewerError}</Alert>
+        </div>
+      )}
+
+      <div className="mt-4 flex flex-col gap-1.5 border-t border-dashed border-slate-800 pt-3">
         <Link
-          to={`/${encSlug}/assets/${encodeURIComponent(feature.asset_uid)}`}
+          to={`/${encSlug}/assets/${encUid}`}
           className="text-sm text-signal hover:text-cyan-100 hover:underline"
         >
           Open asset details →
         </Link>
         <Link
-          to={`/${encSlug}/work-orders?asset_uid=${encodeURIComponent(feature.asset_uid)}`}
+          to={`/${encSlug}/work-orders?asset_uid=${encUid}`}
           className="text-sm text-slate-300 hover:text-cyan-100 hover:underline"
         >
           View work orders for this asset →
         </Link>
       </div>
+
+      {isWaterAsset && (
+        <QuickResidualModal
+          open={residualOpen}
+          assetUid={feature.asset_uid}
+          onClose={() => setResidualOpen(false)}
+        />
+      )}
     </PanelShell>
+  );
+
+  function handleHydrantBagUpdate(res: HydrantBagResponse) {
+    void assetDetailQuery.refetch();
+    onAssetMutated?.();
+    return res;
+  }
+}
+
+function AssetTieNotesEditor({
+  assetUid,
+  tieNotes,
+  canEdit,
+  onSaved,
+}: {
+  assetUid: string;
+  tieNotes: string | null;
+  canEdit: boolean;
+  onSaved?: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(tieNotes ?? "");
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const inputId = useId();
+
+  const saveMutation = useMutation({
+    mutationFn: (nextTieNotes: string | null) => updateAsset(assetUid, { tie_notes: nextTieNotes }),
+    onSuccess: async (_updated, nextTieNotes) => {
+      const previousTieNotes = tieNotes;
+      setEditing(false);
+      setSaveError(null);
+      await queryClient.invalidateQueries({ queryKey: ["map-asset-detail", assetUid] });
+      onSaved?.();
+      if (previousTieNotes !== nextTieNotes) {
+        showToast({
+          tone: "success",
+          message: `Saved tie notes for ${assetUid}.`,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              void updateAsset(assetUid, { tie_notes: previousTieNotes })
+                .then(() =>
+                  queryClient.invalidateQueries({ queryKey: ["map-asset-detail", assetUid] }),
+                )
+                .then(() => {
+                  onSaved?.();
+                  showToast({ tone: "info", message: `Reverted tie notes for ${assetUid}.` });
+                })
+                .catch((err) => showToast({ tone: "danger", message: translateApiError(err) }));
+            },
+          },
+        });
+      }
+    },
+    onError: (err) => setSaveError(translateApiError(err)),
+  });
+
+  return (
+    <section className="rounded border border-slate-800 bg-slate-950/60 p-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={editing ? inputId : undefined} className="section-label">
+          Tie Notes
+        </label>
+        {canEdit && !editing && (
+          <button
+            type="button"
+            onClick={() => {
+              setDraft(tieNotes ?? "");
+              setSaveError(null);
+              setEditing(true);
+            }}
+            className="font-mono text-[10px] uppercase tracking-wider text-signal hover:text-cyan-100"
+          >
+            Edit
+          </button>
+        )}
+      </div>
+
+      {editing ? (
+        <div className="mt-1.5 space-y-2">
+          <textarea
+            id={inputId}
+            rows={2}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="e.g. 3.4m N of hydro pole #42, 1.5m W of curb"
+            className="input mt-0 font-mono text-xs"
+          />
+          {saveError && <Alert>{saveError}</Alert>}
+          <div className="flex items-center justify-end gap-1.5">
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={saveMutation.isPending}
+              onClick={() => {
+                setEditing(false);
+                setSaveError(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={saveMutation.isPending}
+              onClick={() => {
+                const trimmed = draft.trim();
+                saveMutation.mutate(trimmed ? trimmed : null);
+              }}
+            >
+              {saveMutation.isPending ? "Saving…" : "Save tie notes"}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <p className="mt-1 whitespace-pre-wrap rounded border border-slate-800/80 bg-slate-900/70 px-2 py-1.5 font-mono text-xs text-slate-200">
+          {tieNotes ? tieNotes : <span className="text-slate-400">No tie notes recorded.</span>}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -365,17 +666,13 @@ function PanelShell({
 }) {
   return (
     <aside
-      // Bottom sheet on mobile, side panel on desktop. Mobile gets
-      // edge-to-edge (minus 8px) anchored bottom, max-height 60vh with
-      // overflow-y so a long body still scrolls within the sheet
-      // instead of pushing the map off-screen.
-      className="absolute inset-x-2 bottom-2 z-20 max-h-[65vh] overflow-y-auto rounded-md border border-slate-700 bg-slate-900/95 p-4 backdrop-blur md:inset-x-auto md:bottom-auto md:right-4 md:top-16 md:max-h-[calc(100%-5rem)] md:w-80 md:overflow-y-auto"
+      className="absolute inset-x-2 bottom-2 z-20 max-h-[65vh] overflow-y-auto rounded-md border border-slate-700 bg-slate-900/95 p-4 backdrop-blur md:inset-x-auto md:bottom-auto md:right-4 md:top-16 md:max-h-[calc(100%-5rem)] md:w-96 md:overflow-y-auto"
       role="region"
       aria-label="Selected feature"
     >
       <header className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+          <p className="font-mono text-[10px] font-medium uppercase tracking-wider text-slate-400">
             {eyebrow}
           </p>
           <h3 className="font-mono text-base text-slate-100">{title}</h3>

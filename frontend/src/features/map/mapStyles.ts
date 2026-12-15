@@ -1,5 +1,10 @@
 import type maplibregl from "maplibre-gl";
-import type { IsolationAssetSummary, IsolationTraceResponse } from "../assets/api";
+import type {
+  OroAssetSummary,
+  OroIsolationTraceResponse,
+  SewerTraceResponse,
+} from "../../lib/oroApi";
+import type { IsolationTraceResponse } from "../assets/api";
 import type { TileLayerDescriptor } from "./api";
 
 export type MapPresetId = "operations" | "water" | "sewer" | "storm" | "all";
@@ -217,16 +222,33 @@ export function buildTimminsServiceLayerSpecs(): maplibregl.AddLayerObject[] {
       "source-layer": "addresses",
       minzoom: 15,
       paint: {
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 15, 2.4, 17, 4.2, 19, 5.8],
+        "circle-radius": [
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          7.5,
+          ["interpolate", ["linear"], ["zoom"], 15, 2.4, 17, 4.2, 19, 5.8],
+        ],
         "circle-color": [
           "case",
+          ["boolean", ["feature-state", "selected"], false],
+          "#67e8f9",
           ["!=", ["coalesce", ["get", "critical_facility_tag"], ""], ""],
           "#f59e0b",
           "#cbd5e1",
         ],
-        "circle-stroke-width": 1.25,
+        "circle-stroke-width": [
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          2.5,
+          1.25,
+        ],
         "circle-stroke-color": "#020617",
-        "circle-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0.4, 16.5, 0.9],
+        "circle-opacity": [
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          1,
+          ["interpolate", ["linear"], ["zoom"], 15, 0.4, 16.5, 0.9],
+        ],
       },
     },
   ];
@@ -329,7 +351,21 @@ export function buildAssetLayerSpecs(layer: TileLayerDescriptor): maplibregl.Add
   ];
 }
 
-export type IsolationOverlayRole = "target" | "valve" | "hydrant" | "main" | "other";
+export type IsolationOverlayRole =
+  | "target"
+  | "valve"
+  | "skipped_valve"
+  | "hydrant"
+  | "main"
+  | "other";
+
+export type SewerOverlayRole =
+  | "target"
+  | "setup_manhole"
+  | "check_manhole"
+  | "downstream_manhole"
+  | "upstream_manhole"
+  | "upstream_main";
 
 function _collectLonLatPairs(coords: unknown, out: [number, number][]): void {
   if (!Array.isArray(coords) || coords.length === 0) return;
@@ -342,16 +378,49 @@ function _collectLonLatPairs(coords: unknown, out: [number, number][]): void {
   }
 }
 
-/** Convert an IsolationTraceResponse into a GeoJSON FeatureCollection for
- * MapLibre highlighting of target asset, shutoff valves, affected hydrants,
- * and affected water mains. */
+function _boundsFromAssets(
+  items: Array<OroAssetSummary | null | undefined>,
+): [[number, number], [number, number]] | null {
+  const pts: [number, number][] = [];
+  for (const item of items) {
+    if (item?.geometry?.coordinates) {
+      _collectLonLatPairs(item.geometry.coordinates, pts);
+    }
+  }
+  if (pts.length === 0) return null;
+  let west = Infinity;
+  let south = Infinity;
+  let east = -Infinity;
+  let north = -Infinity;
+  for (const [lon, lat] of pts) {
+    if (lon < west) west = lon;
+    if (lon > east) east = lon;
+    if (lat < south) south = lat;
+    if (lat > north) north = lat;
+  }
+  if (!Number.isFinite(west)) return null;
+  if (west === east && south === north) {
+    return [
+      [west - 0.001, south - 0.001],
+      [east + 0.001, north + 0.001],
+    ];
+  }
+  return [
+    [west, south],
+    [east, north],
+  ];
+}
+
+/** Convert an IsolationTraceResponse / OroIsolationTraceResponse into a GeoJSON
+ * FeatureCollection for MapLibre highlighting of target asset, operable shutoff
+ * valves, skipped seized valves, affected hydrants, and affected water mains. */
 export function isolationToFeatureCollection(
-  trace: IsolationTraceResponse | null,
+  trace: IsolationTraceResponse | OroIsolationTraceResponse | null,
 ): GeoJSON.FeatureCollection {
   if (!trace) return { type: "FeatureCollection", features: [] };
 
   const features: GeoJSON.Feature[] = [];
-  const push = (item: IsolationAssetSummary, role: IsolationOverlayRole) => {
+  const push = (item: OroAssetSummary, role: IsolationOverlayRole) => {
     const geom = item.geometry;
     if (!geom || !geom.type || !geom.coordinates) return;
     const domain = item.class_code.startsWith("SAN_")
@@ -371,14 +440,18 @@ export function isolationToFeatureCollection(
         diameter_mm: item.diameter_mm ?? null,
         distance_m: item.distance_m ?? null,
         address_cached: item.address_cached ?? null,
+        tie_notes: item.tie_notes ?? null,
+        inoperable_reason: item.inoperable_reason ?? null,
       },
     });
   };
 
+  const skipped = "skipped_valves" in trace && trace.skipped_valves ? trace.skipped_valves : [];
   for (const m of trace.affected_mains) push(m, "main");
   for (const o of trace.other_affected) push(o, "other");
   for (const h of trace.affected_hydrants) push(h, "hydrant");
   push(trace.target, "target");
+  for (const sv of skipped) push(sv, "skipped_valve");
   for (const v of trace.isolation_valves) push(v, "valve");
 
   return { type: "FeatureCollection", features };
@@ -386,43 +459,78 @@ export function isolationToFeatureCollection(
 
 /** Compute [[west, south], [east, north]] bounds framing an isolation trace. */
 export function isolationBounds(
-  trace: IsolationTraceResponse | null,
+  trace: IsolationTraceResponse | OroIsolationTraceResponse | null,
 ): [[number, number], [number, number]] | null {
   if (!trace) return null;
-  const pts: [number, number][] = [];
-  const items = [
+  const skipped = "skipped_valves" in trace && trace.skipped_valves ? trace.skipped_valves : [];
+  return _boundsFromAssets([
     trace.target,
     ...trace.isolation_valves,
+    ...skipped,
     ...trace.affected_hydrants,
     ...trace.affected_mains,
     ...trace.other_affected,
-  ];
-  for (const item of items) {
-    if (item.geometry?.coordinates) {
-      _collectLonLatPairs(item.geometry.coordinates, pts);
-    }
+  ]);
+}
+
+/** Convert a SewerTraceResponse into a GeoJSON FeatureCollection for MapLibre
+ * highlighting of SETUP MH (downstream vac/jetter), CHECK MH (upstream), target
+ * sewer main, and upstream surcharge-risk mains. */
+export function sewerTraceToFeatureCollection(
+  trace: SewerTraceResponse | null,
+): GeoJSON.FeatureCollection {
+  if (!trace) return { type: "FeatureCollection", features: [] };
+
+  const features: GeoJSON.Feature[] = [];
+  const push = (item: OroAssetSummary | null | undefined, role: SewerOverlayRole) => {
+    if (!item) return;
+    const geom = item.geometry;
+    if (!geom || !geom.type || !geom.coordinates) return;
+    features.push({
+      type: "Feature",
+      geometry: geom as unknown as GeoJSON.Geometry,
+      properties: {
+        role,
+        asset_uid: item.asset_uid,
+        class_code: item.class_code,
+        domain: "sewer",
+        status: item.status,
+        diameter_mm: item.diameter_mm ?? null,
+        distance_m: item.distance_m ?? null,
+        address_cached: item.address_cached ?? null,
+        tie_notes: item.tie_notes ?? null,
+      },
+    });
+  };
+
+  const setupId = trace.setup_manhole?.id ?? null;
+  const checkId = trace.check_manhole?.id ?? null;
+
+  for (const m of trace.upstream_mains) push(m, "upstream_main");
+  for (const mh of trace.upstream_manholes) {
+    if (mh.id !== checkId && mh.id !== setupId) push(mh, "upstream_manhole");
   }
-  if (pts.length === 0) return null;
-  let west = Infinity;
-  let south = Infinity;
-  let east = -Infinity;
-  let north = -Infinity;
-  for (const [lon, lat] of pts) {
-    if (lon < west) west = lon;
-    if (lon > east) east = lon;
-    if (lat < south) south = lat;
-    if (lat > north) north = lat;
+  for (const mh of trace.downstream_manholes) {
+    if (mh.id !== setupId && mh.id !== checkId) push(mh, "downstream_manhole");
   }
-  if (!Number.isFinite(west)) return null;
-  // Pad single-point traces slightly so fitBounds doesn't zoom past maxZoom awkwardly
-  if (west === east && south === north) {
-    return [
-      [west - 0.001, south - 0.001],
-      [east + 0.001, north + 0.001],
-    ];
-  }
-  return [
-    [west, south],
-    [east, north],
-  ];
+  push(trace.target, "target");
+  push(trace.check_manhole, "check_manhole");
+  push(trace.setup_manhole, "setup_manhole");
+
+  return { type: "FeatureCollection", features };
+}
+
+/** Compute [[west, south], [east, north]] bounds framing a sewer clearing trace. */
+export function sewerTraceBounds(
+  trace: SewerTraceResponse | null,
+): [[number, number], [number, number]] | null {
+  if (!trace) return null;
+  return _boundsFromAssets([
+    trace.target,
+    trace.setup_manhole,
+    trace.check_manhole,
+    ...trace.downstream_manholes,
+    ...trace.upstream_manholes,
+    ...trace.upstream_mains,
+  ]);
 }

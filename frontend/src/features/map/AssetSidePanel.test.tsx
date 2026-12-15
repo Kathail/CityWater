@@ -1,11 +1,12 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
-import type { IsolationTraceResponse } from "../assets/api";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { OroIsolationTraceResponse, SewerTraceResponse } from "../../lib/oroApi";
 import { AssetSidePanel } from "./AssetSidePanel";
 
-const SAMPLE_TRACE: IsolationTraceResponse = {
+const SAMPLE_TRACE: OroIsolationTraceResponse = {
   mode: "spatial_fallback",
   radius_m: 150,
   truncated: false,
@@ -68,6 +69,13 @@ const SAMPLE_TRACE: IsolationTraceResponse = {
   ],
   affected_mains: [],
   other_affected: [],
+  impact: {
+    estimated_people_affected: 44,
+    buildings_affected: 12,
+    units_affected: 16,
+    out_of_service_hydrants: 1,
+    critical_facility_count: 0,
+  },
   summary: {
     valves_to_close: 2,
     affected_hydrants: 1,
@@ -76,17 +84,73 @@ const SAMPLE_TRACE: IsolationTraceResponse = {
   },
 };
 
+const SAMPLE_SEWER_TRACE: SewerTraceResponse = {
+  mode: "topology",
+  radius_m: null,
+  target: {
+    id: 50,
+    asset_uid: "SAN-MH-12",
+    class_code: "SAN_MH",
+    status: "active",
+    address_cached: "Pine St S",
+    condition: 3,
+    criticality: 3,
+    diameter_mm: 1200,
+  },
+  setup_manhole: {
+    id: 51,
+    asset_uid: "SAN-MH-13",
+    class_code: "SAN_MH",
+    status: "active",
+    address_cached: "Pine St S & 2nd Ave",
+    condition: 3,
+    criticality: 3,
+    diameter_mm: 1200,
+    tie_notes: "3.0m E of west curb",
+  },
+  check_manhole: null,
+  downstream_manholes: [],
+  upstream_manholes: [],
+  upstream_mains: [],
+  upstream_surcharge_risk_homes: [],
+  pacp_defects: [],
+  summary: {
+    has_setup_manhole: true,
+    has_check_manhole: false,
+    upstream_mains_count: 0,
+    surcharge_risk_buildings: 0,
+    surcharge_risk_units: 0,
+    surcharge_risk_occupants: 0,
+    critical_facility_count: 0,
+    pacp_defect_count: 0,
+  },
+};
+
 function renderPanel(ui: React.ReactElement) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <MemoryRouter initialEntries={["/acme/map"]}>
-      <Routes>
-        <Route path="/:slug/map" element={ui} />
-      </Routes>
-    </MemoryRouter>,
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={["/acme/map"]}>
+        <Routes>
+          <Route path="/:slug/map" element={ui} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 
-describe("AssetSidePanel valve isolation", () => {
+describe("AssetSidePanel smart action strip & ORO/Sewer panels", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("not found", { status: 404 })),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("shows 'Find valves to isolate' for water assets and triggers trace", async () => {
     const user = userEvent.setup();
     const onRunIsolation = vi.fn();
@@ -110,11 +174,11 @@ describe("AssetSidePanel valve isolation", () => {
     expect(onRunIsolation).toHaveBeenCalledWith("WAT-MAIN-01", 150);
   });
 
-  it("renders traced valves, lets operator focus a valve, adjust radius, and create emergency WO", async () => {
+  it("renders ORO impact card, lets operator focus a valve, adjust radius, and dispatch isolation WO", async () => {
     const user = userEvent.setup();
     const onRunIsolation = vi.fn();
     const onFocusIsolationAsset = vi.fn();
-    const onCreateIsolationWo = vi.fn();
+    const onDispatchIsolation = vi.fn();
     const onClearIsolation = vi.fn();
 
     renderPanel(
@@ -134,10 +198,11 @@ describe("AssetSidePanel valve isolation", () => {
         onRunIsolation={onRunIsolation}
         onClearIsolation={onClearIsolation}
         onFocusIsolationAsset={onFocusIsolationAsset}
-        onCreateIsolationWo={onCreateIsolationWo}
+        onDispatchIsolation={onDispatchIsolation}
       />,
     );
 
+    expect(screen.getByTestId("oro-hero-people")).toHaveTextContent("44");
     expect(screen.getByText(/valves to close \(2\)/i)).toBeInTheDocument();
     expect(screen.getByText("VLV-001")).toBeInTheDocument();
     expect(screen.getByText("HYD-009")).toBeInTheDocument();
@@ -150,16 +215,18 @@ describe("AssetSidePanel valve isolation", () => {
     await user.click(screen.getByRole("button", { name: "300m" }));
     expect(onRunIsolation).toHaveBeenCalledWith("WAT-MAIN-01", 300);
 
-    // One-click emergency shutoff WO
-    await user.click(screen.getByRole("button", { name: /create emergency shutoff wo/i }));
-    expect(onCreateIsolationWo).toHaveBeenCalledWith(SAMPLE_TRACE);
+    // One-click Dispatch Isolation WO
+    await user.click(screen.getByRole("button", { name: /dispatch isolation wo/i }));
+    expect(onDispatchIsolation).toHaveBeenCalledWith(SAMPLE_TRACE);
 
     // Clear isolation
     await user.click(screen.getByRole("button", { name: /^clear$/i }));
     expect(onClearIsolation).toHaveBeenCalledTimes(1);
   });
 
-  it("does not show water valve isolation controls on sewer assets", () => {
+  it("shows Sewer Trace and Tie Notes on sewer manholes instead of water isolation", async () => {
+    const user = userEvent.setup();
+    const onRunSewerTrace = vi.fn();
     renderPanel(
       <AssetSidePanel
         feature={{
@@ -169,12 +236,21 @@ describe("AssetSidePanel valve isolation", () => {
           domain: "sewer",
           status: "active",
           condition: 3,
+          tie_notes: "2.4m W of east curb",
         }}
+        sewerTrace={SAMPLE_SEWER_TRACE}
+        canCreateWo
         onClose={vi.fn()}
         onRunIsolation={vi.fn()}
+        onRunSewerTrace={onRunSewerTrace}
       />,
     );
 
     expect(screen.queryByRole("button", { name: /find valves to isolate/i })).toBeNull();
+    expect(screen.getByText("2.4m W of east curb")).toBeInTheDocument();
+    expect(screen.getByText("SETUP MH")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /sewer trace/i }));
+    expect(onRunSewerTrace).toHaveBeenCalledWith("SAN-MH-12");
   });
 });

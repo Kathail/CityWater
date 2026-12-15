@@ -3,13 +3,15 @@ import { dismissToast, useToasts, type Toast } from "../lib/toast";
 const TONE_CLASSES: Record<NonNullable<Toast["tone"]>, string> = {
   info: "border-slate-700 bg-slate-900 text-slate-100",
   success: "border-emerald-500/40 bg-emerald-950/80 text-emerald-100",
+  warning: "border-amber-500/40 bg-amber-950/85 text-amber-100",
   danger: "border-rose-500/40 bg-rose-950/80 text-rose-100",
 };
 
-const UNDO_BORDER_CLASSES: Record<NonNullable<Toast["tone"]>, string> = {
-  info: "border-slate-500",
-  success: "border-emerald-400/60",
-  danger: "border-rose-400/60",
+const ACTION_CLASSES: Record<NonNullable<Toast["tone"]>, string> = {
+  info: "border-signal/50 text-signal hover:bg-signal/15",
+  success: "border-emerald-400/60 text-emerald-100 hover:bg-emerald-500/20",
+  warning: "border-amber-400/60 text-amber-100 hover:bg-amber-500/20",
+  danger: "border-rose-400/60 text-rose-100 hover:bg-rose-500/20",
 };
 
 export function ToastHost() {
@@ -22,22 +24,23 @@ export function ToastHost() {
     >
       {items.map((t) => {
         const tone = t.tone ?? "info";
+        const action = t.action ?? (t.undo ? { label: "Undo", onClick: t.undo } : undefined);
         return (
           <div
             key={t.id}
             className={`pointer-events-auto flex items-center gap-3 rounded-md border px-3 py-2 text-sm ${TONE_CLASSES[tone]}`}
           >
             <span className="flex-1">{t.message}</span>
-            {t.undo && (
+            {action && (
               <button
                 type="button"
                 onClick={() => {
-                  t.undo?.();
+                  action.onClick();
                   dismissToast(t.id);
                 }}
-                className={`rounded border ${UNDO_BORDER_CLASSES[tone]} px-2 py-0.5 text-xs font-medium hover:bg-white/5`}
+                className={`shrink-0 rounded border px-2 py-1 font-mono text-xs font-medium uppercase tracking-wider transition-colors ${ACTION_CLASSES[tone]}`}
               >
-                Undo
+                {action.label}
               </button>
             )}
             <button

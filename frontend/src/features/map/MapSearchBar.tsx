@@ -25,6 +25,7 @@ export interface MapSearchHit {
   domain: string | null;
   status: string | null;
   priority: string | null;
+  address_id?: number | null;
   street_id?: number | null;
   community?: string | null;
   postal_code?: string | null;
@@ -92,6 +93,7 @@ export function MapSearchBar({
               domain: null,
               status: null,
               priority: null,
+              address_id: g.kind === "address" ? g.id : null,
               street_id: g.kind === "street" ? g.id : null,
               community: g.community,
               postal_code: g.postal_code,

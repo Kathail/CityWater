@@ -1,26 +1,36 @@
-import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState } from "react";
 import maplibregl, { type Map as MapLibreMap, type MapMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
 import { gisReverse, prefersReducedMotion, TIMMINS_CENTER, TIMMINS_ZOOM } from "../../lib/gisApi";
+import {
+  bagHydrant,
+  dispatchIsolationWorkOrder,
+  dispatchSewerClearingWorkOrder,
+  doorHangerPdfUrl,
+  getOroIsolationTrace,
+  getSewerClearingTrace,
+  type OroAssetSummary,
+  type OroIsolationTraceResponse,
+  type SewerTraceResponse,
+  unbagHydrant,
+} from "../../lib/oroApi";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
 import { useAuth } from "../auth/useAuth";
-import {
-  getAsset,
-  getIsolationTrace,
-  type IsolationAssetSummary,
-  type IsolationTraceResponse,
-} from "../assets/api";
+import { getAsset } from "../assets/api";
 import { useMapOverlays, useTileLayers } from "./hooks";
 import { LayerPanel } from "./LayerPanel";
 import type { BasemapId } from "./basemap";
 import { AssetSidePanel, type ClickedFeature } from "./AssetSidePanel";
-import { MapContextMenu } from "./MapContextMenu";
+import { HouseServicePanel } from "./HouseServicePanel";
+import { type ContextMenuAssetTarget, MapContextMenu } from "./MapContextMenu";
 import { AddAssetDialog } from "./AddAssetDialog";
 import { MapSearchBar, type MapSearchHit } from "./MapSearchBar";
+import { QuickResidualModal } from "./QuickResidualModal";
 import { CreateWorkOrderDialog } from "../work-orders/CreateWorkOrderDialog";
 import { IntakeDialog } from "../service-requests/IntakeDialog";
 import { scopedStorageKey, setSerde, usePersistedState } from "../../lib/persistedState";
@@ -36,6 +46,8 @@ import {
   MAP_PRESETS,
   type MapPresetId,
   polygonOutlineLayerId,
+  sewerTraceBounds,
+  sewerTraceToFeatureCollection,
   TIMMINS_SERVICES_LAYER_IDS,
 } from "./mapStyles";
 
@@ -197,6 +209,8 @@ function readCenterZoom(search: URLSearchParams): { center: [number, number]; zo
 
 export function MapPage() {
   const { slug } = useParams<{ slug: string }>();
+  const encSlug = encodeURIComponent(slug ?? "");
+  const queryClient = useQueryClient();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const tileLayersQuery = useTileLayers();
@@ -215,7 +229,9 @@ export function MapPage() {
   // operator the manual pan-and-zoom on first visit, which has been
   // the "I don't see any assets" complaint forever.
   const hadInitialLL = useRef(search.has("ll"));
-  const initialFocus = useRef(search.get("focus"));
+  const initialFocus = useRef(
+    search.get("focus") || search.get("isolate") || search.get("sewer_trace"),
+  );
   // `?area=<code>` deep-links from the dashboard's "By area" panel.
   // Resolved against the loaded service_areas overlay; the map fits to
   // the area's bounds and turns the matching area-kind layer on.
@@ -277,14 +293,32 @@ export function MapPage() {
   const canCreateWo = !!user?.roles.some((r) =>
     ["admin", "supervisor", "dispatcher", "tech"].includes(r.code),
   );
+  const canEditAssets = !!user?.roles.some((r) => ["admin", "supervisor", "tech"].includes(r.code));
   const [routeSelectMode, setRouteSelectMode] = useState(false);
   const [routeSelectedUids, setRouteSelectedUids] = useState<string[]>([]);
   const [routeWoOpen, setRouteWoOpen] = useState(false);
-  const [isolationTrace, setIsolationTrace] = useState<IsolationTraceResponse | null>(null);
+  const [isolationTrace, setIsolationTrace] = useState<OroIsolationTraceResponse | null>(null);
   const [isolationLoading, setIsolationLoading] = useState(false);
   const [isolationError, setIsolationError] = useState<string | null>(null);
   const [isolationRadiusM, setIsolationRadiusM] = useState(150);
-  const [isolationWoTrace, setIsolationWoTrace] = useState<IsolationTraceResponse | null>(null);
+  const [isolationDispatching, setIsolationDispatching] = useState(false);
+  const [dispatchedIsolationWo, setDispatchedIsolationWo] = useState<string | null>(null);
+  const [sewerTrace, setSewerTrace] = useState<SewerTraceResponse | null>(null);
+  const [sewerLoading, setSewerLoading] = useState(false);
+  const [sewerError, setSewerError] = useState<string | null>(null);
+  const [sewerDispatching, setSewerDispatching] = useState(false);
+  const [dispatchedSewerWo, setDispatchedSewerWo] = useState<string | null>(null);
+  const [selectedHouse, setSelectedHouse] = useState<{
+    addressId: number;
+    fullAddress?: string | null;
+  } | null>(() => {
+    const rawAddrId = search.get("address_id");
+    if (!rawAddrId) return null;
+    const id = Number(rawAddrId);
+    if (!Number.isFinite(id) || id <= 0) return null;
+    return { addressId: id, fullAddress: search.get("addr") };
+  });
+  const [residualAssetUid, setResidualAssetUid] = useState<string | null>(null);
   const [locationPin, setLocationPin] = useState<{
     label: string;
     subtitle?: string | null;
@@ -302,6 +336,7 @@ export function MapPage() {
     return { label: addr, lng: parts[0], lat: parts[1], streetId };
   });
   const highlightedStreetIdRef = useRef<number | null>(null);
+  const highlightedAddressIdRef = useRef<number | null>(null);
   const routeSelectModeRef = useRef(routeSelectMode);
   useEffect(() => {
     routeSelectModeRef.current = routeSelectMode;
@@ -342,9 +377,11 @@ export function MapPage() {
   const [contextMenu, setContextMenu] = useState<{
     pixel: [number, number];
     coords: [number, number];
+    targetAsset: ContextMenuAssetTarget | null;
   } | null>(null);
   const [addCoords, setAddCoords] = useState<[number, number] | null>(null);
   const [newWoCoords, setNewWoCoords] = useState<[number, number] | null>(null);
+  const [newWoTitle, setNewWoTitle] = useState<string | null>(null);
   const [newSrCoords, setNewSrCoords] = useState<[number, number] | null>(null);
   const [mapInitError, setMapInitError] = useState<string | null>(null);
   const [currentZoom, setCurrentZoom] = useState<number>(initialView.current.zoom);
@@ -487,44 +524,171 @@ export function MapPage() {
     };
   }, [setSearch]);
 
-  // ?focus=ASSET-UID — fly + open the side panel for a specific asset
-  // on first paint. Only runs once; subsequent ?focus changes from URL
-  // navigation are handled by the search bar / context menu paths.
-  const focusRan = useRef(false);
-  useEffect(() => {
-    if (focusRan.current) return;
-    const uid = initialFocus.current;
-    if (!uid) return;
-    focusRan.current = true;
-    let cancelled = false;
-    (async () => {
-      try {
-        const asset = await getAsset(uid);
-        if (cancelled) return;
-        const map = mapRef.current;
-        const point = representativePoint(asset.geometry);
-        if (!map || !point) return;
-        // Suppress the moveend → URL write so flyTo doesn't overwrite
-        // the ?focus= we just landed on.
+  const focusAssetByUid = useCallback(async (uid: string) => {
+    try {
+      const asset = await getAsset(uid);
+      const map = mapRef.current;
+      const point = representativePoint(asset.geometry);
+      if (map && point) {
         suppressUrlWrite.current = true;
-        map.flyTo({ center: point, zoom: Math.max(map.getZoom(), 16) });
-        setSelected({
-          kind: "asset",
-          asset_uid: asset.asset_uid,
-          class_code: asset.class_code,
-          domain: asset.domain,
-          status: asset.status ?? "",
-          condition: asset.condition ?? null,
-        });
-      } catch {
-        // Asset not found / unauthorized — silently leave the map at
-        // its default view rather than throw a confusing error overlay.
+        if (prefersReducedMotion()) {
+          map.jumpTo({ center: point, zoom: Math.max(map.getZoom(), 16) });
+        } else {
+          map.flyTo({ center: point, zoom: Math.max(map.getZoom(), 16) });
+        }
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
+      setSelectedHouse(null);
+      setLocationPin(null);
+      setSelected({
+        kind: "asset",
+        asset_uid: asset.asset_uid,
+        class_code: asset.class_code,
+        domain: asset.domain,
+        status: asset.status ?? "",
+        condition: asset.condition ?? null,
+        tie_notes: asset.tie_notes ?? null,
+      });
+    } catch {
+      // Asset not found / unauthorized — leave map at current view.
+    }
   }, []);
+
+  const runIsolationForAsset = useCallback(
+    async (assetUid: string, radiusM = isolationRadiusM) => {
+      setIsolationRadiusM(radiusM);
+      setIsolationLoading(true);
+      setIsolationError(null);
+      setDispatchedIsolationWo(null);
+      setSewerTrace(null);
+      setSewerError(null);
+      try {
+        const trace = await getOroIsolationTrace(assetUid, {
+          spatial_fallback: true,
+          radius_m: radiusM,
+        });
+        setIsolationTrace(trace);
+        const map = mapRef.current;
+        const bounds = isolationBounds(trace);
+        if (map && bounds) {
+          map.fitBounds(bounds, {
+            padding: 90,
+            maxZoom: 17,
+            duration: prefersReducedMotion() ? 0 : 500,
+          });
+        }
+        if (trace.summary.valves_to_close === 0) {
+          showToast({
+            tone: "info",
+            message: `No operable valves found within ${radiusM}m of ${assetUid}.`,
+          });
+        }
+      } catch (err) {
+        setIsolationError(translateApiError(err));
+      } finally {
+        setIsolationLoading(false);
+      }
+    },
+    [isolationRadiusM],
+  );
+
+  const runSewerTraceForAsset = useCallback(async (assetUid: string, radiusM = 150) => {
+    setSewerLoading(true);
+    setSewerError(null);
+    setDispatchedSewerWo(null);
+    setIsolationTrace(null);
+    setIsolationError(null);
+    try {
+      const trace = await getSewerClearingTrace(assetUid, {
+        spatial_fallback: true,
+        radius_m: radiusM,
+      });
+      setSewerTrace(trace);
+      const map = mapRef.current;
+      const bounds = sewerTraceBounds(trace);
+      if (map && bounds) {
+        map.fitBounds(bounds, {
+          padding: 90,
+          maxZoom: 17,
+          duration: prefersReducedMotion() ? 0 : 500,
+        });
+      }
+    } catch (err) {
+      setSewerError(translateApiError(err));
+    } finally {
+      setSewerLoading(false);
+    }
+  }, []);
+
+  // React to URL query params (`?focus=`, `?isolate=`, `?sewer_trace=`, `?address_id=`)
+  // so both initial deep links AND in-app CommandPalette / Reports click-to-replay work seamlessly.
+  const searchFocusParam = search.get("focus");
+  const searchIsolateParam = search.get("isolate");
+  const searchSewerTraceParam = search.get("sewer_trace");
+  const searchAddressIdParam = search.get("address_id");
+  const lastHandledFocusRef = useRef<string | null>(null);
+  const lastHandledIsolateRef = useRef<string | null>(null);
+  const lastHandledSewerRef = useRef<string | null>(null);
+  const lastHandledAddressRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (searchIsolateParam && lastHandledIsolateRef.current !== searchIsolateParam) {
+      lastHandledIsolateRef.current = searchIsolateParam;
+      lastHandledFocusRef.current = searchIsolateParam;
+      void focusAssetByUid(searchIsolateParam).then(() =>
+        runIsolationForAsset(searchIsolateParam, 150),
+      );
+      setSearch(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete("isolate");
+          next.set("focus", searchIsolateParam);
+          return next;
+        },
+        { replace: true },
+      );
+      return;
+    }
+    if (searchSewerTraceParam && lastHandledSewerRef.current !== searchSewerTraceParam) {
+      lastHandledSewerRef.current = searchSewerTraceParam;
+      lastHandledFocusRef.current = searchSewerTraceParam;
+      void focusAssetByUid(searchSewerTraceParam).then(() =>
+        runSewerTraceForAsset(searchSewerTraceParam, 150),
+      );
+      setSearch(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete("sewer_trace");
+          next.set("focus", searchSewerTraceParam);
+          return next;
+        },
+        { replace: true },
+      );
+      return;
+    }
+    if (searchAddressIdParam && lastHandledAddressRef.current !== searchAddressIdParam) {
+      lastHandledAddressRef.current = searchAddressIdParam;
+      const addrId = Number(searchAddressIdParam);
+      if (Number.isFinite(addrId) && addrId > 0) {
+        setSelected(null);
+        setSelectedHouse({ addressId: addrId, fullAddress: search.get("addr") });
+      }
+      return;
+    }
+    if (searchFocusParam && lastHandledFocusRef.current !== searchFocusParam) {
+      lastHandledFocusRef.current = searchFocusParam;
+      void focusAssetByUid(searchFocusParam);
+    }
+  }, [
+    searchFocusParam,
+    searchIsolateParam,
+    searchSewerTraceParam,
+    searchAddressIdParam,
+    search,
+    setSearch,
+    focusAssetByUid,
+    runIsolationForAsset,
+    runSewerTraceForAsset,
+  ]);
 
   // No `?ll=` in the URL on first load → fit the map to the union of
   // the tenant's service-area bounds. Keeps the operator from landing
@@ -678,6 +842,10 @@ export function MapPage() {
         data: { type: "FeatureCollection", features: [] },
       });
       map.addSource("isolation-overlay", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      });
+      map.addSource("sewer-trace-overlay", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
       });
@@ -1033,6 +1201,18 @@ export function MapPage() {
         },
       });
       map.addLayer({
+        id: "isolation-skipped-valves",
+        type: "circle",
+        source: "isolation-overlay",
+        filter: ["==", ["get", "role"], "skipped_valve"],
+        paint: {
+          "circle-radius": 9.5,
+          "circle-color": "#020617",
+          "circle-stroke-width": 3,
+          "circle-stroke-color": "#f59e0b",
+        },
+      });
+      map.addLayer({
         id: "isolation-valves-halo",
         type: "circle",
         source: "isolation-overlay",
@@ -1052,6 +1232,90 @@ export function MapPage() {
           "circle-color": "#020617",
           "circle-stroke-width": 3.5,
           "circle-stroke-color": "#fb7185",
+        },
+      });
+
+      // Sewer clearing map overlay — highlights upstream surcharge-risk mains,
+      // target blocked sewer main, CHECK MH (upstream), and SETUP MH (downstream vac/jetter).
+      map.addLayer({
+        id: "sewer-trace-upstream-mains",
+        type: "line",
+        source: "sewer-trace-overlay",
+        filter: ["all", ["==", ["geometry-type"], "LineString"], ["!=", ["get", "role"], "target"]],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": "#f59e0b",
+          "line-width": 4,
+          "line-opacity": 0.9,
+          "line-dasharray": [2, 1.5],
+        },
+      });
+      map.addLayer({
+        id: "sewer-trace-target-line",
+        type: "line",
+        source: "sewer-trace-overlay",
+        filter: ["all", ["==", ["geometry-type"], "LineString"], ["==", ["get", "role"], "target"]],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": "#fb7185",
+          "line-width": 5.5,
+          "line-opacity": 0.95,
+        },
+      });
+      map.addLayer({
+        id: "sewer-trace-upstream-mhs",
+        type: "circle",
+        source: "sewer-trace-overlay",
+        filter: ["in", ["get", "role"], ["literal", ["upstream_manhole", "downstream_manhole"]]],
+        paint: {
+          "circle-radius": 6.5,
+          "circle-color": "#020617",
+          "circle-stroke-width": 2,
+          "circle-stroke-color": "#f59e0b",
+        },
+      });
+      map.addLayer({
+        id: "sewer-trace-check-mh-halo",
+        type: "circle",
+        source: "sewer-trace-overlay",
+        filter: ["==", ["get", "role"], "check_manhole"],
+        paint: {
+          "circle-radius": 18,
+          "circle-color": "rgba(103, 232, 249, 0.25)",
+        },
+      });
+      map.addLayer({
+        id: "sewer-trace-check-mh",
+        type: "circle",
+        source: "sewer-trace-overlay",
+        filter: ["==", ["get", "role"], "check_manhole"],
+        paint: {
+          "circle-radius": 8.5,
+          "circle-color": "#020617",
+          "circle-stroke-width": 3.5,
+          "circle-stroke-color": TONE_HEX.signal,
+        },
+      });
+      map.addLayer({
+        id: "sewer-trace-setup-mh-halo",
+        type: "circle",
+        source: "sewer-trace-overlay",
+        filter: ["==", ["get", "role"], "setup_manhole"],
+        paint: {
+          "circle-radius": 20,
+          "circle-color": "rgba(52, 211, 153, 0.28)",
+        },
+      });
+      map.addLayer({
+        id: "sewer-trace-setup-mh",
+        type: "circle",
+        source: "sewer-trace-overlay",
+        filter: ["==", ["get", "role"], "setup_manhole"],
+        paint: {
+          "circle-radius": 9.5,
+          "circle-color": "#020617",
+          "circle-stroke-width": 3.5,
+          "circle-stroke-color": "#34d399",
         },
       });
       map.addLayer({
@@ -1271,6 +1535,71 @@ export function MapPage() {
     };
   }, [isolationTrace, basemap, layersAddedTick]);
 
+  // Sync live sewer clearing overlay GeoJSON whenever the trace updates (or basemap reloads).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const fc = sewerTraceToFeatureCollection(sewerTrace);
+    const apply = () => {
+      (map.getSource("sewer-trace-overlay") as maplibregl.GeoJSONSource | undefined)?.setData(fc);
+    };
+    if (map.isStyleLoaded() && map.getSource("sewer-trace-overlay")) {
+      apply();
+      return;
+    }
+    map.once("idle", apply);
+    return () => {
+      map.off("idle", apply);
+    };
+  }, [sewerTrace, basemap, layersAddedTick]);
+
+  // Sync selected Timmins house feature-state highlight on `timmins-services` addresses.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const apply = () => {
+      if (!map.getSource("timmins-services")) return;
+      if (highlightedAddressIdRef.current !== null) {
+        try {
+          map.setFeatureState(
+            {
+              source: "timmins-services",
+              sourceLayer: "addresses",
+              id: highlightedAddressIdRef.current,
+            },
+            { selected: false },
+          );
+        } catch {
+          // Tile may not be loaded.
+        }
+        highlightedAddressIdRef.current = null;
+      }
+      if (selectedHouse?.addressId) {
+        try {
+          map.setFeatureState(
+            {
+              source: "timmins-services",
+              sourceLayer: "addresses",
+              id: selectedHouse.addressId,
+            },
+            { selected: true },
+          );
+          highlightedAddressIdRef.current = selectedHouse.addressId;
+        } catch {
+          // Tile may not be loaded yet.
+        }
+      }
+    };
+    if (map.isStyleLoaded() && map.getSource("timmins-services")) {
+      apply();
+      return;
+    }
+    map.once("idle", apply);
+    return () => {
+      map.off("idle", apply);
+    };
+  }, [selectedHouse, basemap, layersAddedTick]);
+
   // Sync location pin GeoJSON + selected street feature-state highlight.
   useEffect(() => {
     const map = mapRef.current;
@@ -1411,6 +1740,7 @@ export function MapPage() {
         const f = opFeatures[0];
         const props = (f.properties ?? {}) as Record<string, unknown>;
         const kind = String(props.kind ?? "");
+        setSelectedHouse(null);
         if (kind === "work_order") {
           setSelected({
             kind: "work_order",
@@ -1435,13 +1765,14 @@ export function MapPage() {
         setContextMenu(null);
         return;
       }
-      // Otherwise, fall back to asset click.
+      // Next look for utility assets (mains, valves, hydrants, manholes, etc.).
       const features = map.queryRenderedFeatures(e.point, {
         filter: ["has", "asset_uid"],
       });
       if (features.length > 0) {
         const f = features[0];
         const props = f.properties ?? {};
+        setSelectedHouse(null);
         setSelected({
           kind: "asset",
           asset_uid: String(props.asset_uid),
@@ -1450,40 +1781,80 @@ export function MapPage() {
           status: String(props.status ?? ""),
           condition: props.condition !== undefined ? Number(props.condition) : null,
         });
-      } else {
-        setSelected(null);
-        // Reverse-geocode empty-canvas click against Timmins GIS so operators can
-        // drop a pin anywhere and read the snapped civic address / street.
-        const clickLng = e.lngLat.lng;
-        const clickLat = e.lngLat.lat;
-        void gisReverse(clickLat, clickLng)
-          .then((hit) => {
-            if (!hit) {
-              setLocationPin(null);
-              return;
-            }
-            const meta = [hit.community, hit.postal_code, `${Math.round(hit.dist_m)}m`]
-              .filter(Boolean)
-              .join(" · ");
-            setLocationPin({
-              label: hit.full_address,
-              subtitle: meta,
-              lng: clickLng,
-              lat: clickLat,
-              streetId: hit.kind === "street" ? hit.id : null,
-            });
-          })
-          .catch(() => {
-            // Non-blocking — ignore transient reverse-geocode misses.
-          });
+        setContextMenu(null);
+        return;
       }
+      // Next check selectable Timmins houses, curb stops/cleanouts, and service laterals.
+      const svcLayers = TIMMINS_SERVICES_LAYER_IDS.filter((id) => map.getLayer(id));
+      const svcFeatures = svcLayers.length
+        ? map.queryRenderedFeatures(e.point, { layers: svcLayers })
+        : [];
+      if (svcFeatures.length > 0) {
+        const f = svcFeatures[0];
+        const props = (f.properties ?? {}) as Record<string, unknown>;
+        const isAddrLayer = f.layer.id === "timmins-addresses-points";
+        const rawAddrId = isAddrLayer ? (f.id ?? props.id) : props.address_id;
+        const addrId = Number(rawAddrId);
+        if (Number.isFinite(addrId) && addrId > 0) {
+          setSelected(null);
+          setLocationPin(null);
+          setSelectedHouse({
+            addressId: addrId,
+            fullAddress: props.full_address ? String(props.full_address) : null,
+          });
+          setContextMenu(null);
+          return;
+        }
+      }
+      // Empty canvas click: reverse-geocode against Timmins GIS.
+      setSelected(null);
+      setSelectedHouse(null);
+      const clickLng = e.lngLat.lng;
+      const clickLat = e.lngLat.lat;
+      void gisReverse(clickLat, clickLng)
+        .then((hit) => {
+          if (!hit) {
+            setLocationPin(null);
+            return;
+          }
+          const meta = [hit.community, hit.postal_code, `${Math.round(hit.dist_m)}m`]
+            .filter(Boolean)
+            .join(" · ");
+          setLocationPin({
+            label: hit.full_address,
+            subtitle: meta,
+            lng: clickLng,
+            lat: clickLat,
+            streetId: hit.kind === "street" ? hit.id : null,
+          });
+        })
+        .catch(() => {
+          // Non-blocking — ignore transient reverse-geocode misses.
+        });
       setContextMenu(null);
     };
     const onContext = (e: MapMouseEvent) => {
       e.preventDefault();
+      const assetHits = map.queryRenderedFeatures(e.point, {
+        filter: ["has", "asset_uid"],
+      });
+      let targetAsset: ContextMenuAssetTarget | null = null;
+      if (assetHits.length > 0) {
+        const props = assetHits[0].properties ?? {};
+        const uid = String(props.asset_uid ?? "");
+        if (uid) {
+          targetAsset = {
+            asset_uid: uid,
+            class_code: String(props.class_code ?? ""),
+            domain: String(props.domain ?? ""),
+            status: props.status ? String(props.status) : undefined,
+          };
+        }
+      }
       setContextMenu({
         pixel: [e.point.x, e.point.y],
         coords: [e.lngLat.lng, e.lngLat.lat],
+        targetAsset,
       });
     };
     map.on("click", onClick);
@@ -1537,16 +1908,56 @@ export function MapPage() {
         .setText(`CLOSE VALVE · ${uid}${diam}${dist}`)
         .addTo(map);
     };
+    const onSkippedValveEnter = (
+      e: MapMouseEvent & { features?: maplibregl.MapGeoJSONFeature[] },
+    ) => {
+      map.getCanvas().style.cursor = "pointer";
+      const f = e.features?.[0];
+      if (!f || f.geometry.type !== "Point") return;
+      const uid = String(f.properties?.asset_uid ?? "");
+      const reason = f.properties?.inoperable_reason
+        ? ` · ${String(f.properties.inoperable_reason)}`
+        : "";
+      clusterPopup
+        .setLngLat(f.geometry.coordinates as [number, number])
+        .setText(`SEIZED / BYPASSED VALVE · ${uid}${reason}`)
+        .addTo(map);
+    };
+    const onSewerMhEnter =
+      (prefix: string) => (e: MapMouseEvent & { features?: maplibregl.MapGeoJSONFeature[] }) => {
+        map.getCanvas().style.cursor = "pointer";
+        const f = e.features?.[0];
+        if (!f || f.geometry.type !== "Point") return;
+        const uid = String(f.properties?.asset_uid ?? "");
+        const tie = f.properties?.tie_notes ? ` · ${String(f.properties.tie_notes)}` : "";
+        clusterPopup
+          .setLngLat(f.geometry.coordinates as [number, number])
+          .setText(`${prefix} · ${uid}${tie}`)
+          .addTo(map);
+      };
+    const onSetupMhEnter = onSewerMhEnter("SETUP MH (VAC/JETTER)");
+    const onCheckMhEnter = onSewerMhEnter("CHECK MH (UPSTREAM)");
+
     map.on("mouseenter", "op-wos-layer", onOpEnter);
     map.on("mouseleave", "op-wos-layer", onOpLeave);
     map.on("mouseenter", "op-srs-layer", onOpEnter);
     map.on("mouseleave", "op-srs-layer", onOpLeave);
+    for (const id of TIMMINS_SERVICES_LAYER_IDS) {
+      map.on("mouseenter", id, onOpEnter);
+      map.on("mouseleave", id, onOpLeave);
+    }
     map.on("mouseenter", "op-wos-clusters", onWoClusterEnter);
     map.on("mouseleave", "op-wos-clusters", onClusterLeave);
     map.on("mouseenter", "op-srs-clusters", onSrClusterEnter);
     map.on("mouseleave", "op-srs-clusters", onClusterLeave);
     map.on("mouseenter", "isolation-valves", onIsolationValveEnter);
     map.on("mouseleave", "isolation-valves", onClusterLeave);
+    map.on("mouseenter", "isolation-skipped-valves", onSkippedValveEnter);
+    map.on("mouseleave", "isolation-skipped-valves", onClusterLeave);
+    map.on("mouseenter", "sewer-trace-setup-mh", onSetupMhEnter);
+    map.on("mouseleave", "sewer-trace-setup-mh", onClusterLeave);
+    map.on("mouseenter", "sewer-trace-check-mh", onCheckMhEnter);
+    map.on("mouseleave", "sewer-trace-check-mh", onClusterLeave);
     return () => {
       clusterPopup.remove();
       map.off("click", onClick);
@@ -1555,12 +1966,22 @@ export function MapPage() {
       map.off("mouseleave", "op-wos-layer", onOpLeave);
       map.off("mouseenter", "op-srs-layer", onOpEnter);
       map.off("mouseleave", "op-srs-layer", onOpLeave);
+      for (const id of TIMMINS_SERVICES_LAYER_IDS) {
+        map.off("mouseenter", id, onOpEnter);
+        map.off("mouseleave", id, onOpLeave);
+      }
       map.off("mouseenter", "op-wos-clusters", onWoClusterEnter);
       map.off("mouseleave", "op-wos-clusters", onClusterLeave);
       map.off("mouseenter", "op-srs-clusters", onSrClusterEnter);
       map.off("mouseleave", "op-srs-clusters", onClusterLeave);
       map.off("mouseenter", "isolation-valves", onIsolationValveEnter);
       map.off("mouseleave", "isolation-valves", onClusterLeave);
+      map.off("mouseenter", "isolation-skipped-valves", onSkippedValveEnter);
+      map.off("mouseleave", "isolation-skipped-valves", onClusterLeave);
+      map.off("mouseenter", "sewer-trace-setup-mh", onSetupMhEnter);
+      map.off("mouseleave", "sewer-trace-setup-mh", onClusterLeave);
+      map.off("mouseenter", "sewer-trace-check-mh", onCheckMhEnter);
+      map.off("mouseleave", "sewer-trace-check-mh", onClusterLeave);
     };
   }, []);
 
@@ -1580,15 +2001,22 @@ export function MapPage() {
     }
     if (hit.kind === "address" || hit.kind === "street") {
       setSelected(null);
-      setLocationPin({
-        label: hit.uid,
-        subtitle: hit.label,
-        lng: hit.lon,
-        lat: hit.lat,
-        streetId: hit.street_id ?? null,
-      });
+      if (hit.kind === "address" && hit.address_id) {
+        setLocationPin(null);
+        setSelectedHouse({ addressId: hit.address_id, fullAddress: hit.uid });
+      } else {
+        setSelectedHouse(null);
+        setLocationPin({
+          label: hit.uid,
+          subtitle: hit.label,
+          lng: hit.lon,
+          lat: hit.lat,
+          streetId: hit.street_id ?? null,
+        });
+      }
       return;
     }
+    setSelectedHouse(null);
     setLocationPin(null);
     if (hit.kind === "asset") {
       setSelected({
@@ -1647,41 +2075,149 @@ export function MapPage() {
     showSrs,
   );
 
-  async function runIsolationForAsset(assetUid: string, radiusM = isolationRadiusM) {
-    setIsolationRadiusM(radiusM);
-    setIsolationLoading(true);
-    setIsolationError(null);
-    try {
-      const trace = await getIsolationTrace(assetUid, { radius_m: radiusM });
-      setIsolationTrace(trace);
-      const map = mapRef.current;
-      const bounds = isolationBounds(trace);
-      if (map && bounds) {
-        map.fitBounds(bounds, { padding: 90, maxZoom: 17, duration: 500 });
-      }
-      if (trace.summary.valves_to_close === 0) {
-        showToast({
-          tone: "info",
-          message: `No operable valves found within ${radiusM}m of ${assetUid}.`,
-        });
-      }
-    } catch (err) {
-      setIsolationError(translateApiError(err));
-    } finally {
-      setIsolationLoading(false);
-    }
-  }
-
   function clearIsolation() {
     setIsolationTrace(null);
     setIsolationError(null);
+    setDispatchedIsolationWo(null);
   }
 
-  function focusIsolationAsset(asset: IsolationAssetSummary) {
+  function clearSewerTrace() {
+    setSewerTrace(null);
+    setSewerError(null);
+    setDispatchedSewerWo(null);
+  }
+
+  function focusOroAsset(asset: OroAssetSummary) {
     const map = mapRef.current;
     const pt = representativePoint(asset.geometry);
     if (map && pt) {
-      map.flyTo({ center: pt, zoom: Math.max(map.getZoom(), 17), duration: 400 });
+      if (prefersReducedMotion()) {
+        map.jumpTo({ center: pt, zoom: Math.max(map.getZoom(), 17) });
+      } else {
+        map.flyTo({ center: pt, zoom: Math.max(map.getZoom(), 17), duration: 400 });
+      }
+    }
+  }
+
+  async function handleDispatchIsolation(trace: OroIsolationTraceResponse) {
+    setIsolationDispatching(true);
+    try {
+      const res = await dispatchIsolationWorkOrder(trace.target.asset_uid, {
+        spatial_fallback: trace.mode === "spatial_fallback",
+        radius_m: trace.radius_m ?? isolationRadiusM,
+        priority: "emergency",
+      });
+      setDispatchedIsolationWo(res.work_order.wo_number);
+      await queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
+      showToast({
+        tone: "success",
+        message: `Dispatched ${res.work_order.wo_number} for ${trace.target.asset_uid}.`,
+      });
+    } catch (err) {
+      showToast({ tone: "danger", message: translateApiError(err) });
+    } finally {
+      setIsolationDispatching(false);
+    }
+  }
+
+  async function handleDispatchSewerVac(trace: SewerTraceResponse) {
+    setSewerDispatching(true);
+    try {
+      const res = await dispatchSewerClearingWorkOrder(trace.target.asset_uid, {
+        spatial_fallback: trace.mode === "spatial_fallback",
+        radius_m: trace.radius_m ?? 150,
+        priority: "high",
+      });
+      setDispatchedSewerWo(res.work_order.wo_number);
+      await queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
+      showToast({
+        tone: "success",
+        message: `Dispatched Vac Truck ${res.work_order.wo_number} for ${trace.target.asset_uid}.`,
+      });
+    } catch (err) {
+      showToast({ tone: "danger", message: translateApiError(err) });
+    } finally {
+      setSewerDispatching(false);
+    }
+  }
+
+  function refreshAssetTiles() {
+    const map = mapRef.current;
+    if (!map) return;
+    const source = map.getSource("assets");
+    // @ts-expect-error setTiles exists at runtime on vector sources
+    source?.setTiles?.([
+      `${window.location.origin}/api/v1/tiles/assets/{z}/{x}/{y}.pbf?ts=${Date.now()}`,
+    ]);
+  }
+
+  function refreshServicesTiles() {
+    const map = mapRef.current;
+    if (!map) return;
+    const source = map.getSource("timmins-services");
+    // @ts-expect-error setTiles exists at runtime on vector sources
+    source?.setTiles?.([
+      `${window.location.origin}/api/v1/tiles/services/{z}/{x}/{y}.pbf?ts=${Date.now()}`,
+    ]);
+  }
+
+  async function handleContextBagHydrant(assetUid: string, isCurrentlyOos: boolean) {
+    try {
+      if (isCurrentlyOos) {
+        await unbagHydrant(assetUid, {
+          fire_dept_notified: true,
+          fire_dept_return_notified_at: new Date().toISOString(),
+        });
+        refreshAssetTiles();
+        await queryClient.invalidateQueries({ queryKey: ["map-asset-detail", assetUid] });
+        showToast({
+          tone: "success",
+          message: `${assetUid} returned to service.`,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              void bagHydrant(assetUid, {
+                reason: "Undo return to service",
+                fire_dept_notified: true,
+                fire_dept_notified_at: new Date().toISOString(),
+              })
+                .then(() => {
+                  refreshAssetTiles();
+                  void queryClient.invalidateQueries({ queryKey: ["map-asset-detail", assetUid] });
+                })
+                .catch((err) => showToast({ tone: "danger", message: translateApiError(err) }));
+            },
+          },
+        });
+      } else {
+        await bagHydrant(assetUid, {
+          reason: "Out of service",
+          fire_dept_notified: true,
+          fire_dept_notified_at: new Date().toISOString(),
+        });
+        refreshAssetTiles();
+        await queryClient.invalidateQueries({ queryKey: ["map-asset-detail", assetUid] });
+        showToast({
+          tone: "warning",
+          message: `${assetUid} bagged out of service (Fire Dept notified).`,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              void unbagHydrant(assetUid, {
+                fire_dept_notified: true,
+                fire_dept_return_notified_at: new Date().toISOString(),
+              })
+                .then(() => {
+                  refreshAssetTiles();
+                  void queryClient.invalidateQueries({ queryKey: ["map-asset-detail", assetUid] });
+                })
+                .catch((err) => showToast({ tone: "danger", message: translateApiError(err) }));
+            },
+          },
+        });
+      }
+    } catch (err) {
+      showToast({ tone: "danger", message: translateApiError(err) });
     }
   }
 
@@ -1916,7 +2452,7 @@ export function MapPage() {
             </div>
           </div>
         )}
-        {locationPin && !isolationTrace && !routeSelectMode && (
+        {locationPin && !isolationTrace && !sewerTrace && !routeSelectMode && (
           <div
             role="status"
             aria-label="Selected address readout"
@@ -1945,8 +2481,11 @@ export function MapPage() {
                 Isolation zone · {isolationTrace.target.asset_uid}
               </p>
               <p className="text-[11px] text-slate-300">
+                {isolationTrace.impact?.estimated_people_affected !== undefined
+                  ? `~${isolationTrace.impact.estimated_people_affected} people (${isolationTrace.impact.buildings_affected} bldgs) · `
+                  : ""}
                 {isolationTrace.summary.valves_to_close} valve
-                {isolationTrace.summary.valves_to_close === 1 ? "" : "s"} to close ·{" "}
+                {isolationTrace.summary.valves_to_close === 1 ? "" : "s"} ·{" "}
                 {isolationTrace.summary.affected_hydrants} hydrant
                 {isolationTrace.summary.affected_hydrants === 1 ? "" : "s"} ·{" "}
                 {isolationTrace.summary.affected_mains} main
@@ -1954,38 +2493,84 @@ export function MapPage() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              {canCreateWo && isolationTrace.isolation_valves.length > 0 && (
-                <Button
-                  size="sm"
-                  variant="danger"
-                  onClick={() => setIsolationWoTrace(isolationTrace)}
+              {dispatchedIsolationWo ? (
+                <Link
+                  to={`/${encSlug}/work-orders/${encodeURIComponent(dispatchedIsolationWo)}`}
+                  className="btn-primary btn-sm font-mono"
                 >
-                  Create shutoff WO
-                </Button>
+                  Open {dispatchedIsolationWo}
+                </Link>
+              ) : (
+                canCreateWo &&
+                isolationTrace.isolation_valves.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={isolationDispatching}
+                    onClick={() => void handleDispatchIsolation(isolationTrace)}
+                  >
+                    {isolationDispatching ? "Dispatching…" : "Dispatch Isolation WO"}
+                  </Button>
+                )
               )}
+              <a
+                href={doorHangerPdfUrl(isolationTrace.target.asset_uid, {
+                  spatial_fallback: isolationTrace.mode === "spatial_fallback",
+                  radius_m: isolationTrace.radius_m ?? isolationRadiusM,
+                })}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-secondary btn-sm"
+              >
+                Door-Hanger PDF
+              </a>
               <Button size="sm" variant="ghost" onClick={clearIsolation}>
                 Clear
               </Button>
             </div>
           </div>
         )}
-        {isolationWoTrace && (
-          <CreateWorkOrderDialog
-            defaults={{
-              title: `Emergency valve isolation — ${isolationWoTrace.target.asset_uid}`,
-              category: "main_break",
-              priority: "emergency",
-              asset_uid: isolationWoTrace.target.asset_uid,
-              description: `Close isolation valves: ${isolationWoTrace.isolation_valves
-                .map((v) => v.asset_uid)
-                .join(", ")}`,
-            }}
-            routeAssetUids={[
-              isolationWoTrace.target.asset_uid,
-              ...isolationWoTrace.isolation_valves.map((v) => v.asset_uid),
-            ]}
-            onClose={() => setIsolationWoTrace(null)}
-          />
+        {sewerTrace && !isolationTrace && !routeSelectMode && (
+          <div
+            role="region"
+            aria-label="Active sewer clearing banner"
+            className="absolute bottom-4 left-1/2 z-20 flex w-[calc(100%-1.5rem)] max-w-2xl -translate-x-1/2 flex-wrap items-center gap-2 rounded-md border border-emerald-500/50 bg-slate-950/95 px-3 py-2 text-xs text-slate-100 backdrop-blur"
+          >
+            <div className="min-w-0 flex-1">
+              <p className="font-mono font-medium text-emerald-300">
+                Sewer clearing · {sewerTrace.target.asset_uid}
+              </p>
+              <p className="font-mono text-[11px] text-slate-300">
+                SETUP: {sewerTrace.setup_manhole?.asset_uid ?? "—"} · CHECK:{" "}
+                {sewerTrace.check_manhole?.asset_uid ?? "—"} ·{" "}
+                {sewerTrace.summary.surcharge_risk_buildings} risk homes
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {dispatchedSewerWo ? (
+                <Link
+                  to={`/${encSlug}/work-orders/${encodeURIComponent(dispatchedSewerWo)}`}
+                  className="btn-primary btn-sm font-mono"
+                >
+                  Open {dispatchedSewerWo}
+                </Link>
+              ) : (
+                canCreateWo && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={sewerDispatching}
+                    onClick={() => void handleDispatchSewerVac(sewerTrace)}
+                  >
+                    {sewerDispatching ? "Dispatching…" : "Dispatch Vac Truck"}
+                  </Button>
+                )
+              )}
+              <Button size="sm" variant="ghost" onClick={clearSewerTrace}>
+                Clear
+              </Button>
+            </div>
+          </div>
         )}
         {routeWoOpen && routeSelectedUids.length > 0 && (
           <CreateWorkOrderDialog
@@ -1993,7 +2578,7 @@ export function MapPage() {
             onClose={() => setRouteWoOpen(false)}
           />
         )}
-        {selected && (
+        {selected && !selectedHouse && (
           <AssetSidePanel
             feature={selected}
             onClose={() => setSelected(null)}
@@ -2001,11 +2586,45 @@ export function MapPage() {
             isolationLoading={isolationLoading}
             isolationError={isolationError}
             isolationRadiusM={isolationRadiusM}
+            isolationDispatching={isolationDispatching}
+            dispatchedIsolationWo={dispatchedIsolationWo}
+            sewerTrace={sewerTrace}
+            sewerLoading={sewerLoading}
+            sewerError={sewerError}
+            sewerDispatching={sewerDispatching}
+            dispatchedSewerWo={dispatchedSewerWo}
             canCreateWo={canCreateWo}
+            canEditAssets={canEditAssets}
             onRunIsolation={(uid, r) => void runIsolationForAsset(uid, r)}
             onClearIsolation={clearIsolation}
-            onFocusIsolationAsset={focusIsolationAsset}
-            onCreateIsolationWo={(trace) => setIsolationWoTrace(trace)}
+            onFocusIsolationAsset={focusOroAsset}
+            onDispatchIsolation={(trace) => void handleDispatchIsolation(trace)}
+            onRunSewerTrace={(uid) => void runSewerTraceForAsset(uid)}
+            onClearSewerTrace={clearSewerTrace}
+            onFocusSewerAsset={focusOroAsset}
+            onDispatchSewerVac={(trace) => void handleDispatchSewerVac(trace)}
+            onAssetMutated={refreshAssetTiles}
+          />
+        )}
+        {selectedHouse && (
+          <HouseServicePanel
+            addressId={selectedHouse.addressId}
+            fallbackAddress={selectedHouse.fullAddress}
+            canEditTieNotes={canEditAssets}
+            canCreateWo={canCreateWo}
+            onClose={() => setSelectedHouse(null)}
+            onSelectAssetUid={(uid) => void focusAssetByUid(uid)}
+            onRunIsolation={(uid) => {
+              void focusAssetByUid(uid).then(() => runIsolationForAsset(uid, isolationRadiusM));
+            }}
+            onRunSewerTrace={(uid) => {
+              void focusAssetByUid(uid).then(() => runSewerTraceForAsset(uid));
+            }}
+            onCreateWorkOrder={(coords, addrLabel) => {
+              setNewWoTitle(`Service call — ${addrLabel}`);
+              setNewWoCoords(coords);
+            }}
+            onLateralUpdated={refreshServicesTiles}
           />
         )}
         {contextMenu && (
@@ -2013,16 +2632,47 @@ export function MapPage() {
             pixelX={contextMenu.pixel[0]}
             pixelY={contextMenu.pixel[1]}
             coords={contextMenu.coords}
+            targetAsset={contextMenu.targetAsset}
+            canEditAssets={canEditAssets}
+            onIsolateAsset={(uid) => {
+              void focusAssetByUid(uid).then(() => runIsolationForAsset(uid, isolationRadiusM));
+            }}
+            onSewerTraceAsset={(uid) => {
+              void focusAssetByUid(uid).then(() => runSewerTraceForAsset(uid));
+            }}
+            onBagHydrant={(uid, isOos) => void handleContextBagHydrant(uid, isOos)}
+            onLogResidual={(uid) => setResidualAssetUid(uid)}
             onAddAsset={(c) => setAddCoords(c)}
-            onCreateWorkOrder={(c) => setNewWoCoords(c)}
+            onCreateWorkOrder={(c) => {
+              setNewWoTitle(null);
+              setNewWoCoords(c);
+            }}
             onCreateServiceRequest={(c) => setNewSrCoords(c)}
+            onCopyCoords={(c) => {
+              const formatted = `${c[1].toFixed(6)}, ${c[0].toFixed(6)}`;
+              if (navigator.clipboard?.writeText) {
+                void navigator.clipboard.writeText(formatted);
+              }
+              showToast({ tone: "info", message: `Copied coordinates (${formatted}).` });
+            }}
             onClose={() => setContextMenu(null)}
+          />
+        )}
+        {residualAssetUid && (
+          <QuickResidualModal
+            open
+            assetUid={residualAssetUid}
+            onClose={() => setResidualAssetUid(null)}
           />
         )}
         {newWoCoords && (
           <CreateWorkOrderDialog
             initialLocation={newWoCoords}
-            onClose={() => setNewWoCoords(null)}
+            defaults={newWoTitle ? { title: newWoTitle } : undefined}
+            onClose={() => {
+              setNewWoCoords(null);
+              setNewWoTitle(null);
+            }}
           />
         )}
         {newSrCoords && (
@@ -2034,15 +2684,7 @@ export function MapPage() {
             onClose={() => setAddCoords(null)}
             onCreated={() => {
               setAddCoords(null);
-              // Trigger MapLibre to refetch tiles
-              const map = mapRef.current;
-              if (map) {
-                const source = map.getSource("assets");
-                // @ts-expect-error setTiles exists at runtime on vector sources
-                source?.setTiles?.([
-                  `${window.location.origin}/api/v1/tiles/assets/{z}/{x}/{y}.pbf?ts=${Date.now()}`,
-                ]);
-              }
+              refreshAssetTiles();
             }}
           />
         )}
