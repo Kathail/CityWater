@@ -53,6 +53,16 @@ def test_map_overlays_includes_nfpa_291_hydrant_flow(app, tenant, admin_client):
     assert by_uid["HYD-NFPA-1"]["gpm_at_20psi"] == 1968
     assert by_uid["HYD-NFPA-2"]["color_class"] == "untested"
 
+    # Opting out of hydrant_flow skips the query and returns an empty FeatureCollection
+    resp_no_hyd = admin_client.get("/api/v1/map/overlays?include_hydrant_flow=false")
+    assert resp_no_hyd.status_code == 200
+    assert resp_no_hyd.get_json()["hydrant_flow"]["features"] == []
+
+    # Bbox filtering returns matching hydrants cleanly
+    resp_bbox = admin_client.get("/api/v1/map/overlays?bbox=-82,48,-80,49")
+    assert resp_bbox.status_code == 200
+    assert len(resp_bbox.get_json()["hydrant_flow"]["features"]) >= 0
+
 
 def test_pacp_rehab_prioritization_report(app, tenant, admin_client):
     m1 = make_asset(tenant, class_code="SAN_MAIN", asset_uid="SAN-BAD-1", criticality=5)

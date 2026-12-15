@@ -19,6 +19,7 @@ from app.services.asset_export import stream_csv, stream_geojson
 from app.services.asset_import import import_csv, import_geojson, import_geopackage, import_shapefile
 from app.services.asset_uid import next_asset_uid
 from app.services.geometry import geojson_to_wkb, wkb_to_geojson
+from app.services.gis import purge_tenant_assets_tile_cache
 from app.services.permissions import require_roles
 
 assets_bp = Blueprint("assets", __name__, url_prefix="/api/v1/assets")
@@ -177,6 +178,7 @@ def create_asset():
         try:
             db.session.commit()
             db.session.refresh(asset)
+            purge_tenant_assets_tile_cache(current_user.tenant_id)
             return jsonify(_payload(asset)), 201
         except IntegrityError as e:
             db.session.rollback()
@@ -242,6 +244,7 @@ def update_asset(asset_uid: str):
 
     db.session.commit()
     db.session.refresh(asset)
+    purge_tenant_assets_tile_cache(current_user.tenant_id)
     return jsonify(_payload(asset))
 
 
@@ -306,6 +309,7 @@ def soft_delete_asset(asset_uid: str):
     db.session.execute(Schedule.__table__.update().where(Schedule.asset_id == asset.id).values(asset_id=None))
 
     db.session.commit()
+    purge_tenant_assets_tile_cache(current_user.tenant_id)
     return "", 204
 
 
@@ -448,6 +452,8 @@ def import_assets():
             "file must be .csv, .geojson, .json, .zip (Shapefile), or .gpkg (GeoPackage)",
             code="unsupported_format",
         )
+    if not dry_run:
+        purge_tenant_assets_tile_cache(current_user.tenant_id)
     return jsonify(result)
 
 

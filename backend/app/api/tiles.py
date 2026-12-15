@@ -1,20 +1,60 @@
 from __future__ import annotations
 
-from flask import Blueprint, Response, jsonify
+import hashlib
+
+from flask import Blueprint, Response, jsonify, request
 from flask_login import current_user, login_required
-from sqlalchemy import bindparam, func, select
+from sqlalchemy import select
 
 from app.errors import ValidationError
 from app.extensions import db
 from app.models import AssetClass, Tenant
 from app.services.asset_classes import get_tenant_overrides, merge_asset_class
-from app.services.gis import get_services_tile_pbf, get_streets_tile_pbf
+from app.services.gis import (
+    SERVICES_MVT_MIN_ZOOM,
+    STREETS_MVT_MIN_ZOOM,
+    get_assets_tile_pbf,
+    get_services_tile_pbf,
+    get_streets_tile_pbf,
+)
 
 tiles_bp = Blueprint("tiles", __name__, url_prefix="/api/v1")
+
+# private = browser-only cache; tenant data should never hit a shared CDN
+_MVT_CACHE_CONTROL = "private, max-age=30, stale-while-revalidate=60"
 
 
 def _layer_id(class_code: str) -> str:
     return f"assets-{class_code.lower().replace('_', '-')}"
+
+
+def _validate_tile_coords(z: int, x: int, y: int) -> None:
+    if z < 0 or z > 24 or x < 0 or y < 0 or x >= (1 << z) or y >= (1 << z):
+        # Tile servers return 400 for invalid coords (XYZ contract); keep
+        # parity rather than the typed-error default 422.
+        raise ValidationError("tile coords out of range", code="bad_tile", status_code=400)
+
+
+def _mvt_response(body: bytes) -> Response:
+    etag_token = hashlib.sha256(body).hexdigest()[:24]
+    etag_header = f'"{etag_token}"'
+    if request.if_none_match.contains(etag_token) or request.if_none_match.contains_weak(etag_token):
+        return Response(
+            status=304,
+            headers={
+                "Cache-Control": _MVT_CACHE_CONTROL,
+                "ETag": etag_header,
+            },
+        )
+    return Response(
+        body,
+        mimetype="application/vnd.mapbox-vector-tile",
+        headers={
+            "Cache-Control": _MVT_CACHE_CONTROL,
+            "ETag": etag_header,
+            "Content-Length": str(len(body)),
+        },
+    )
 
 
 @tiles_bp.get("/tile-layers")
@@ -51,63 +91,26 @@ def list_tile_layers():
 @tiles_bp.get("/tiles/assets/<int:z>/<int:x>/<int:y>.pbf")
 @login_required
 def get_assets_tile(z: int, x: int, y: int):
-    if z < 0 or z > 24 or x < 0 or y < 0 or x >= (1 << z) or y >= (1 << z):
-        # Tile servers return 400 for invalid coords (XYZ contract); keep
-        # parity rather than the typed-error default 422.
-        raise ValidationError("tile coords out of range", code="bad_tile", status_code=400)
-
-    stmt = select(
-        func.assets_mvt(
-            bindparam("tenant_id", current_user.tenant_id),
-            bindparam("z", z),
-            bindparam("x", x),
-            bindparam("y", y),
-        )
-    )
-    row = db.session.execute(stmt).scalar_one()
-    body = bytes(row) if row is not None else b""
-    return Response(
-        body,
-        mimetype="application/vnd.mapbox-vector-tile",
-        headers={
-            # private = browser-only cache; tenant data should never hit a shared CDN
-            "Cache-Control": "private, max-age=60",
-            "Content-Length": str(len(body)),
-        },
-    )
+    _validate_tile_coords(z, x, y)
+    body = get_assets_tile_pbf(tenant_id=current_user.tenant_id, z=z, x=x, y=y)
+    return _mvt_response(body)
 
 
 @tiles_bp.get("/tiles/streets/<int:z>/<int:x>/<int:y>.pbf")
 @login_required
 def get_streets_tile(z: int, x: int, y: int):
-    if z < 0 or z > 24 or x < 0 or y < 0 or x >= (1 << z) or y >= (1 << z):
-        raise ValidationError("tile coords out of range", code="bad_tile", status_code=400)
-
+    _validate_tile_coords(z, x, y)
+    if z < STREETS_MVT_MIN_ZOOM:
+        return _mvt_response(b"")
     body = get_streets_tile_pbf(tenant_id=current_user.tenant_id, z=z, x=x, y=y)
-    return Response(
-        body,
-        mimetype="application/vnd.mapbox-vector-tile",
-        headers={
-            # private = browser-only cache; tenant data should never hit a shared CDN
-            "Cache-Control": "private, max-age=300",
-            "Content-Length": str(len(body)),
-        },
-    )
+    return _mvt_response(body)
 
 
 @tiles_bp.get("/tiles/services/<int:z>/<int:x>/<int:y>.pbf")
 @login_required
 def get_services_tile(z: int, x: int, y: int):
-    if z < 0 or z > 24 or x < 0 or y < 0 or x >= (1 << z) or y >= (1 << z):
-        raise ValidationError("tile coords out of range", code="bad_tile", status_code=400)
-
+    _validate_tile_coords(z, x, y)
+    if z < SERVICES_MVT_MIN_ZOOM:
+        return _mvt_response(b"")
     body = get_services_tile_pbf(tenant_id=current_user.tenant_id, z=z, x=x, y=y)
-    return Response(
-        body,
-        mimetype="application/vnd.mapbox-vector-tile",
-        headers={
-            # private = browser-only cache; tenant data should never hit a shared CDN
-            "Cache-Control": "private, max-age=300",
-            "Content-Length": str(len(body)),
-        },
-    )
+    return _mvt_response(body)

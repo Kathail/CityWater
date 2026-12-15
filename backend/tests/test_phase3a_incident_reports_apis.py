@@ -427,10 +427,22 @@ def test_watermain_break_lifecycle_immutability_csv_and_pdf(app, tenant, admin_u
     )
     assert admin_client.post(f"/api/v1/reports/watermain-breaks/{report_number}/finalize").status_code == 409
 
-    # 5. List exports: JSON, CSV (formula neutralized), PDF
-    json_list = admin_client.get("/api/v1/reports/watermain-breaks?format=json")
+    # 5. List exports: JSON (paginated + trimmed), CSV (formula neutralized), PDF
+    json_list = admin_client.get("/api/v1/reports/watermain-breaks?format=json&page=1&page_size=10")
     assert json_list.status_code == 200
-    assert json_list.get_json()["total"] == 1
+    list_body = json_list.get_json()
+    assert list_body["total"] == 1
+    assert list_body["page"] == 1
+    assert list_body["page_size"] == 10
+    assert "rows" not in list_body
+    assert len(list_body["items"]) == 1
+    assert "report_snapshot" not in list_body["items"][0]
+    assert list_body["items"][0]["mecp_category"] == "cat_2"
+
+    # Detail GET still includes full report_snapshot
+    detail_json = admin_client.get(f"/api/v1/reports/watermain-breaks/{report_number}")
+    assert detail_json.status_code == 200
+    assert detail_json.get_json()["report_snapshot"]["mecp_awwa"]["mecp_category"] == "cat_2"
 
     csv_resp = admin_client.get("/api/v1/reports/watermain-breaks?format=csv")
     assert csv_resp.status_code == 200

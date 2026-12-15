@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.api import validate_request as _validate
@@ -317,46 +317,70 @@ def backlog_sync_defects():
 @planner_bp.get("/backlog")
 @login_required
 def list_backlog():
-    stmt = select(PlannerBacklogItem).where(
+    page = max(1, request.args.get("page", 1, type=int))
+    raw_page_size = request.args.get("page_size", type=int)
+    if raw_page_size is None:
+        raw_page_size = request.args.get("limit", 200, type=int)
+    page_size = min(500, max(1, raw_page_size))
+
+    filters = [
         PlannerBacklogItem.tenant_id == current_user.tenant_id,
         PlannerBacklogItem.deleted_at.is_(None),
-    )
+    ]
 
     status_filter = request.args.get("status")
     if status_filter:
         if status_filter not in BACKLOG_STATUSES:
             raise ValidationError(f"status must be one of {BACKLOG_STATUSES}", code="bad_status")
-        stmt = stmt.where(PlannerBacklogItem.status == status_filter)
+        filters.append(PlannerBacklogItem.status == status_filter)
 
     source_type = request.args.get("source_type")
     if source_type:
         if source_type not in BACKLOG_SOURCE_TYPES:
             raise ValidationError(f"source_type must be one of {BACKLOG_SOURCE_TYPES}", code="bad_source_type")
-        stmt = stmt.where(PlannerBacklogItem.source_type == source_type)
+        filters.append(PlannerBacklogItem.source_type == source_type)
 
     severity = request.args.get("severity")
     if severity:
         if severity not in BACKLOG_SEVERITIES:
             raise ValidationError(f"severity must be one of {BACKLOG_SEVERITIES}", code="bad_severity")
-        stmt = stmt.where(PlannerBacklogItem.severity == severity)
+        filters.append(PlannerBacklogItem.severity == severity)
 
-    stmt = stmt.order_by(PlannerBacklogItem.detected_at.asc(), PlannerBacklogItem.id.asc())
+    total = int(db.session.scalar(select(func.count(PlannerBacklogItem.id)).where(*filters)) or 0)
+    stmt = (
+        select(PlannerBacklogItem)
+        .where(*filters)
+        .order_by(PlannerBacklogItem.detected_at.asc(), PlannerBacklogItem.id.asc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
     items = list(db.session.scalars(stmt).all())
     now = datetime.now(UTC)
 
+    aging_rows = db.session.execute(
+        select(
+            PlannerBacklogItem.status,
+            PlannerBacklogItem.detected_at,
+            PlannerBacklogItem.created_at,
+            PlannerBacklogItem.estimated_hours,
+            PlannerBacklogItem.deferred_until,
+        ).where(*filters)
+    ).all()
     aging_inputs = [
         BacklogAgingInput(
-            status=i.status,
-            detected_date=(i.detected_at or i.created_at or now).date(),
-            estimated_hours=float(i.estimated_hours),
-            deferred_until=i.deferred_until,
+            status=r.status,
+            detected_date=(r.detected_at or r.created_at or now).date(),
+            estimated_hours=float(r.estimated_hours),
+            deferred_until=r.deferred_until,
         )
-        for i in items
+        for r in aging_rows
     ]
     return jsonify(
         {
             "items": serialize_backlog_items(current_user.tenant_id, items, as_of=now),
-            "total": len(items),
+            "total": total,
+            "page": page,
+            "page_size": page_size,
             "aging_summary": compute_deferred_aging_buckets(aging_inputs, now.date()),
         }
     )

@@ -13,7 +13,7 @@ from typing import Any
 
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
-from sqlalchemy import case, cast, func, select
+from sqlalchemy import and_, case, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.errors import ValidationError
@@ -27,6 +27,11 @@ map_overlays_bp = Blueprint("map_overlays", __name__, url_prefix="/api/v1/map")
 WO_ACTIVE_STATUSES = ("open", "assigned", "in_progress", "on_hold")
 SR_ACTIVE_STATUSES = ("new", "triaged", "dispatched")
 _MAX_OVERLAY_FEATURES = 2000
+_VALID_OVERLAY_LAYERS = frozenset({"open_wos", "active_srs", "service_areas", "hydrant_flow"})
+
+
+def _empty_fc() -> dict[str, Any]:
+    return {"type": "FeatureCollection", "features": []}
 
 
 def _parse_bbox(raw: str | None) -> Any | None:
@@ -53,12 +58,28 @@ def _parse_bbox(raw: str | None) -> Any | None:
 @login_required
 def get_overlays():
     envelope = _parse_bbox(request.args.get("bbox"))
+    raw_layers = (request.args.get("layers") or "").strip()
+    if raw_layers:
+        requested = {part.strip() for part in raw_layers.split(",") if part.strip()}
+        unknown = sorted(requested - _VALID_OVERLAY_LAYERS)
+        if unknown:
+            raise ValidationError(
+                f"unknown overlay layer(s): {', '.join(unknown)}",
+                code="bad_layers",
+            )
+    else:
+        requested = set(_VALID_OVERLAY_LAYERS)
+
+    raw_hyd = (request.args.get("include_hydrant_flow") or "").strip().lower()
+    if raw_hyd in {"false", "0", "no"}:
+        requested.discard("hydrant_flow")
+
     return jsonify(
         {
-            "open_wos": _wo_features(envelope=envelope),
-            "active_srs": _sr_features(envelope=envelope),
-            "service_areas": _service_area_features(envelope=envelope),
-            "hydrant_flow": _hydrant_flow_features(envelope=envelope),
+            "open_wos": _wo_features(envelope=envelope) if "open_wos" in requested else _empty_fc(),
+            "active_srs": _sr_features(envelope=envelope) if "active_srs" in requested else _empty_fc(),
+            "service_areas": _service_area_features(envelope=envelope) if "service_areas" in requested else _empty_fc(),
+            "hydrant_flow": _hydrant_flow_features(envelope=envelope) if "hydrant_flow" in requested else _empty_fc(),
         }
     )
 
@@ -126,7 +147,12 @@ def _wo_features(*, envelope: Any | None = None) -> dict[str, Any]:
         )
     )
     if envelope is not None:
-        stmt = stmt.where(func.ST_Intersects(func.coalesce(WorkOrder.location, Asset.geom), envelope))
+        stmt = stmt.where(
+            or_(
+                and_(WorkOrder.location.is_not(None), func.ST_Intersects(WorkOrder.location, envelope)),
+                and_(WorkOrder.location.is_(None), func.ST_Intersects(Asset.geom, envelope)),
+            )
+        )
     if not (user_roles(current_user) & {"admin", "supervisor", "readonly"}):
         stmt = stmt.where(WorkOrder.assigned_to == current_user.id)
     rows = db.session.execute(stmt.order_by(WorkOrder.created_at.desc()).limit(_MAX_OVERLAY_FEATURES)).all()
@@ -175,7 +201,12 @@ def _sr_features(*, envelope: Any | None = None) -> dict[str, Any]:
         .where(case((ServiceRequest.location.is_not(None), True), else_=Asset.id.is_not(None)))
     )
     if envelope is not None:
-        stmt = stmt.where(func.ST_Intersects(func.coalesce(ServiceRequest.location, Asset.geom), envelope))
+        stmt = stmt.where(
+            or_(
+                and_(ServiceRequest.location.is_not(None), func.ST_Intersects(ServiceRequest.location, envelope)),
+                and_(ServiceRequest.location.is_(None), func.ST_Intersects(Asset.geom, envelope)),
+            )
+        )
     rows = db.session.execute(stmt.order_by(ServiceRequest.reported_at.desc()).limit(_MAX_OVERLAY_FEATURES)).all()
 
     features: list[dict[str, Any]] = []
@@ -209,18 +240,26 @@ def _hydrant_flow_features(*, envelope: Any | None = None) -> dict[str, Any]:
     inspection (via Postgres DISTINCT ON) so dispatchers and fire-flow
     planners can toggle an instant NFPA 291 rating layer on the map.
     """
+    latest_flow_stmt = select(
+        Inspection.asset_id.label("asset_id"),
+        Inspection.inspection_number.label("inspection_number"),
+        Inspection.performed_at.label("performed_at"),
+        Inspection.data["color_class"].astext.label("color_class"),
+        Inspection.data["calc_gpm_at_20psi"].label("calc_gpm_at_20psi"),
+        Inspection.data["static_psi"].label("static_psi"),
+        Inspection.data["residual_psi"].label("residual_psi"),
+    ).where(
+        Inspection.kind == "hydrant_flow",
+        Inspection.asset_id.is_not(None),
+    )
+    if envelope is not None:
+        latest_flow_stmt = latest_flow_stmt.join(Asset, Asset.id == Inspection.asset_id).where(
+            Asset.class_code == "WAT_HYD",
+            Asset.status == "active",
+            func.ST_Intersects(Asset.geom, envelope),
+        )
     latest_flow = (
-        select(
-            Inspection.asset_id.label("asset_id"),
-            Inspection.inspection_number.label("inspection_number"),
-            Inspection.performed_at.label("performed_at"),
-            Inspection.data.label("data"),
-        )
-        .where(
-            Inspection.kind == "hydrant_flow",
-            Inspection.asset_id.is_not(None),
-        )
-        .distinct(Inspection.asset_id)
+        latest_flow_stmt.distinct(Inspection.asset_id)
         .order_by(Inspection.asset_id, Inspection.performed_at.desc(), Inspection.id.desc())
         .subquery()
     )
@@ -233,7 +272,10 @@ def _hydrant_flow_features(*, envelope: Any | None = None) -> dict[str, Any]:
             cast(func.ST_AsGeoJSON(func.ST_PointOnSurface(Asset.geom)), JSONB).label("geom_json"),
             latest_flow.c.inspection_number,
             latest_flow.c.performed_at,
-            latest_flow.c.data,
+            latest_flow.c.color_class,
+            latest_flow.c.calc_gpm_at_20psi,
+            latest_flow.c.static_psi,
+            latest_flow.c.residual_psi,
         )
         .outerjoin(latest_flow, latest_flow.c.asset_id == Asset.id)
         .where(
@@ -249,8 +291,7 @@ def _hydrant_flow_features(*, envelope: Any | None = None) -> dict[str, Any]:
     for r in rows:
         if not r.geom_json:
             continue
-        data = r.data if isinstance(r.data, dict) else {}
-        nfpa_class = data.get("color_class")
+        nfpa_class = r.color_class
         if nfpa_class not in {"blue", "green", "orange", "red"}:
             nfpa_class = "untested"
         features.append(
@@ -265,9 +306,9 @@ def _hydrant_flow_features(*, envelope: Any | None = None) -> dict[str, Any]:
                     "status": r.status,
                     "address_cached": r.address_cached,
                     "color_class": nfpa_class,
-                    "gpm_at_20psi": data.get("calc_gpm_at_20psi"),
-                    "static_psi": data.get("static_psi"),
-                    "residual_psi": data.get("residual_psi"),
+                    "gpm_at_20psi": r.calc_gpm_at_20psi,
+                    "static_psi": r.static_psi,
+                    "residual_psi": r.residual_psi,
                     "inspection_number": r.inspection_number,
                     "performed_at": r.performed_at.isoformat() if r.performed_at else None,
                 },

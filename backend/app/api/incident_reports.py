@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime, time
 from typing import Any
 
 from flask import Blueprint, Response, jsonify, request, stream_with_context
 from flask_login import current_user, login_required
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -64,6 +65,7 @@ _VALID_EXPORT_FORMATS = frozenset({"json", "csv", "pdf"})
 _VALID_LOCATE_FORMATS = frozenset({"json", "pdf", "text"})
 _VALID_DOOR_HANGER_FORMATS = frozenset({"json", "pdf"})
 _TERMINAL_WO_STATUSES = frozenset({"completed", "cancelled"})
+_MAX_EXPORT_ROWS = 5_000
 
 
 def _current_tenant() -> Tenant:
@@ -168,7 +170,20 @@ def _resolve_wo_and_asset(
     return wo, asset
 
 
-def _list_reports(report_type: str) -> tuple[list[IncidentReport], str]:
+def _list_reports_response(
+    *,
+    report_type: str,
+    title: str,
+    slug: str,
+    table_builder: Callable[[list[IncidentReport]], tuple[list[str], list[list[Any]]]],
+) -> Response:
+    fmt = (request.args.get("format") or "json").lower()
+    if fmt not in _VALID_EXPORT_FORMATS:
+        raise ValidationError(
+            f"format must be one of {sorted(_VALID_EXPORT_FORMATS)}",
+            code="bad_format",
+        )
+
     stmt = select(IncidentReport).where(
         IncidentReport.report_type == report_type,
         IncidentReport.tenant_id == current_user.tenant_id,
@@ -202,17 +217,19 @@ def _list_reports(report_type: str) -> tuple[list[IncidentReport], str]:
     if date_to is not None:
         stmt = stmt.where(IncidentReport.occurred_at <= date_to)
 
+    empty_subtitle: str | None = None
     asset_uid = request.args.get("asset_uid")
     if asset_uid:
-        asset = db.session.scalar(
+        asset_id = db.session.scalar(
             select(Asset.id).where(Asset.asset_uid == asset_uid, Asset.tenant_id == current_user.tenant_id)
         )
-        if asset is None:
-            return [], "No matching asset"
-        stmt = stmt.where(IncidentReport.asset_id == asset)
+        if asset_id is None:
+            empty_subtitle = "No matching asset"
+        else:
+            stmt = stmt.where(IncidentReport.asset_id == asset_id)
 
     wo_number = request.args.get("wo_number")
-    if wo_number:
+    if wo_number and empty_subtitle is None:
         wo_id = db.session.scalar(
             select(WorkOrder.id).where(
                 WorkOrder.wo_number == wo_number,
@@ -220,57 +237,58 @@ def _list_reports(report_type: str) -> tuple[list[IncidentReport], str]:
             )
         )
         if wo_id is None:
-            return [], "No matching work order"
-        stmt = stmt.where(IncidentReport.work_order_id == wo_id)
+            empty_subtitle = "No matching work order"
+        else:
+            stmt = stmt.where(IncidentReport.work_order_id == wo_id)
 
-    stmt = stmt.order_by(IncidentReport.occurred_at.desc().nullslast(), IncidentReport.id.desc())
-    reports = list(db.session.scalars(stmt).all())
-
-    parts: list[str] = []
-    if date_from and date_to:
-        parts.append(f"From {date_from.date()} to {date_to.date()}")
-    elif date_from:
-        parts.append(f"From {date_from.date()}")
-    elif date_to:
-        parts.append(f"Through {date_to.date()}")
+    if empty_subtitle is not None:
+        subtitle = empty_subtitle
     else:
-        parts.append("All time")
-    if status_filter:
-        parts.append(f"status={status_filter}")
-    return reports, " · ".join(parts)
+        parts: list[str] = []
+        if date_from and date_to:
+            parts.append(f"From {date_from.date()} to {date_to.date()}")
+        elif date_from:
+            parts.append(f"From {date_from.date()}")
+        elif date_to:
+            parts.append(f"Through {date_to.date()}")
+        else:
+            parts.append("All time")
+        if status_filter:
+            parts.append(f"status={status_filter}")
+        subtitle = " · ".join(parts)
 
-
-def _export_list_response(
-    *,
-    reports: list[IncidentReport],
-    title: str,
-    subtitle: str,
-    slug: str,
-    headers: list[str],
-    rows: list[list[Any]],
-) -> Response:
-    fmt = (request.args.get("format") or "json").lower()
-    if fmt not in _VALID_EXPORT_FORMATS:
-        raise ValidationError(
-            f"format must be one of {sorted(_VALID_EXPORT_FORMATS)}",
-            code="bad_format",
-        )
     generated_at = datetime.now(UTC)
     tenant = _current_tenant()
+    ordered = stmt.order_by(IncidentReport.occurred_at.desc().nullslast(), IncidentReport.id.desc())
 
     if fmt == "json":
-        return jsonify(
-            {
-                "title": title,
-                "subtitle": subtitle,
-                "items": [serialize_incident_report(r) for r in reports],
-                "total": len(reports),
-                "headers": headers,
-                "rows": rows,
-                "generated_at": generated_at.isoformat(),
-                "tenant": tenant.name,
-            }
-        )
+        page = max(1, request.args.get("page", 1, type=int))
+        page_size = min(200, max(1, request.args.get("page_size", 50, type=int)))
+        if empty_subtitle is not None:
+            total = 0
+            reports: list[IncidentReport] = []
+        else:
+            total = int(db.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
+            reports = list(db.session.scalars(ordered.offset((page - 1) * page_size).limit(page_size)).all())
+
+        payload: dict[str, Any] = {
+            "title": title,
+            "subtitle": subtitle,
+            "items": [serialize_incident_report(r, include_snapshot=False) for r in reports],
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "generated_at": generated_at.isoformat(),
+            "tenant": tenant.name,
+        }
+        if (request.args.get("include_rows") or "").lower() in ("true", "1", "yes"):
+            headers, rows = table_builder(reports)
+            payload["headers"] = headers
+            payload["rows"] = rows
+        return jsonify(payload)
+
+    reports = [] if empty_subtitle is not None else list(db.session.scalars(ordered.limit(_MAX_EXPORT_ROWS)).all())
+    headers, rows = table_builder(reports)
 
     if fmt == "csv":
         filename = safe_content_disposition_filename(f"{slug}-{generated_at.date().isoformat()}", "csv")
@@ -322,15 +340,11 @@ def _pdf_response(pdf_bytes: bytes, *, stem: str, extra_headers: dict[str, str] 
 @incident_reports_bp.get("/reports/watermain-breaks")
 @login_required
 def list_watermain_breaks():
-    reports, subtitle = _list_reports("watermain_break")
-    headers, rows = watermain_breaks_table(reports)
-    return _export_list_response(
-        reports=reports,
+    return _list_reports_response(
+        report_type="watermain_break",
         title="Watermain break reports",
-        subtitle=subtitle,
         slug="watermain-breaks",
-        headers=headers,
-        rows=rows,
+        table_builder=watermain_breaks_table,
     )
 
 
@@ -424,15 +438,11 @@ def finalize_watermain_break(report_number: str):
 @incident_reports_bp.get("/reports/sewer-backups")
 @login_required
 def list_sewer_backups():
-    reports, subtitle = _list_reports("sewer_backup")
-    headers, rows = sewer_backups_table(reports)
-    return _export_list_response(
-        reports=reports,
+    return _list_reports_response(
+        report_type="sewer_backup",
         title="Sewer backup & main clearing reports",
-        subtitle=subtitle,
         slug="sewer-backups",
-        headers=headers,
-        rows=rows,
+        table_builder=sewer_backups_table,
     )
 
 

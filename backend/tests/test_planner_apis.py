@@ -350,7 +350,16 @@ def test_defect_sync_idempotency_and_backlog_workflow(app, tenant, admin_client,
     assert s2["created"] == 0
     assert s2["existing"] == 4
 
-    # List & filter backlog
+    # List & filter backlog (with bounded pagination metadata)
+    r_all_paged = admin_client.get("/api/v1/planner/backlog?page=1&page_size=2")
+    assert r_all_paged.status_code == 200
+    paged_body = r_all_paged.get_json()
+    assert paged_body["total"] == 4
+    assert paged_body["page"] == 1
+    assert paged_body["page_size"] == 2
+    assert len(paged_body["items"]) == 2
+    assert "aging_summary" in paged_body
+
     r_list = admin_client.get("/api/v1/planner/backlog?source_type=pacp_defect")
     assert r_list.status_code == 200
     pacp_items = r_list.get_json()["items"]

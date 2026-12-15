@@ -1279,7 +1279,7 @@ def spawn_cctv_followup_wo(
 # ---------------------------------------------------------------------------
 
 
-def serialize_incident_report(report: IncidentReport) -> dict[str, Any]:
+def serialize_incident_report(report: IncidentReport, *, include_snapshot: bool = True) -> dict[str, Any]:
     snap = report.report_snapshot or {}
     wo_info = snap.get("work_order") if isinstance(snap.get("work_order"), dict) else {}
     asset_info = snap.get("asset") if isinstance(snap.get("asset"), dict) else {}
@@ -1305,10 +1305,11 @@ def serialize_incident_report(report: IncidentReport) -> dict[str, Any]:
         "finalized_at": report.finalized_at.isoformat() if report.finalized_at else None,
         "finalized_by": report.finalized_by,
         "created_by": report.created_by,
-        "report_snapshot": snap,
         "created_at": report.created_at.isoformat() if report.created_at else None,
         "updated_at": report.updated_at.isoformat() if report.updated_at else None,
     }
+    if include_snapshot:
+        out["report_snapshot"] = snap
     if report.report_type == "watermain_break":
         out.update(
             {
@@ -1316,7 +1317,9 @@ def serialize_incident_report(report: IncidentReport) -> dict[str, Any]:
                 "break_type": ma.get("break_type"),
                 "pipe_material": ma.get("pipe_material"),
                 "pipe_diameter_mm": ma.get("pipe_diameter_mm"),
+                "excavation_depth_m": ma.get("excavation_depth_m"),
                 "repair_method": ma.get("repair_method"),
+                "disinfection_method": ma.get("disinfection_method"),
                 "depressurization_occurred": ma.get("depressurization_occurred"),
                 "boil_water_advisory": ma.get("boil_water_advisory"),
                 "chlorine_residual_mg_l": ma.get("chlorine_residual_mg_l"),
@@ -1334,7 +1337,10 @@ def serialize_incident_report(report: IncidentReport) -> dict[str, Any]:
                 "blockage_cause": sb.get("blockage_cause"),
                 "jetting_passes": sb.get("jetting_passes"),
                 "vac_truck_loads": sb.get("vac_truck_loads"),
+                "vac_loads": sb.get("vac_truck_loads"),
                 "basement_flooding": sb.get("basement_flooding"),
+                "basement_flooding_reported": sb.get("basement_flooding"),
+                "cleanout_accessible": sb.get("cleanout_accessible"),
                 "cctv_followup_required": sb.get("cctv_followup_required"),
                 "setup_manhole_uid": setup_mh.get("asset_uid"),
                 "check_manhole_uid": check_mh.get("asset_uid"),

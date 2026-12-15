@@ -20,6 +20,7 @@ from app.schemas.water_quality import (
     OroReviewRequest,
     WaterQualityReadingCreate,
 )
+from app.services.gis import purge_tenant_assets_tile_cache
 from app.services.permissions import require_roles
 from app.services.water_quality import (
     bag_hydrant,
@@ -77,6 +78,7 @@ def bag_hydrant_route(asset_uid: str):
     )
     db.session.commit()
     db.session.refresh(asset)
+    purge_tenant_assets_tile_cache(current_user.tenant_id)
     return jsonify(_hydrant_bag_response(asset)), 200
 
 
@@ -94,6 +96,7 @@ def unbag_hydrant_route(asset_uid: str):
     )
     db.session.commit()
     db.session.refresh(asset)
+    purge_tenant_assets_tile_cache(current_user.tenant_id)
     return jsonify(_hydrant_bag_response(asset)), 200
 
 

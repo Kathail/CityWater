@@ -145,12 +145,16 @@ def _resolve_wo_id(wo_number: str | None) -> int | None:
     return wo.id
 
 
-def _payload(ins: Inspection, *, task_def_codes: dict[int, str] | None = None) -> dict[str, Any]:
-    # Eager-loaded relationships (asset_obj, work_order_obj — both
-    # lazy="joined") give us asset_uid and wo_number without an extra
-    # round-trip. Earlier code did `db.session.get(Asset, ...)` per
-    # inspection in the list endpoint — N+1 plus listener-bypass.
-    # INS-P0-2.
+def _payload(
+    ins: Inspection,
+    *,
+    task_def_codes: dict[int, str] | None = None,
+    summary_only: bool = False,
+) -> dict[str, Any]:
+    # Eager-loaded relationships (asset_obj, work_order_obj) give us
+    # asset_uid and wo_number without an extra round-trip. Earlier code
+    # did `db.session.get(Asset, ...)` per inspection in the list
+    # endpoint — N+1 plus listener-bypass. INS-P0-2.
     asset_uid = ins.asset_obj.asset_uid if ins.asset_obj else None
     wo_number = ins.work_order_obj.wo_number if ins.work_order_obj else None
     task_definition_code: str | None = None
@@ -160,6 +164,11 @@ def _payload(ins: Inspection, *, task_def_codes: dict[int, str] | None = None) -
         else:
             td = db.session.scalar(select(TaskDefinition).where(TaskDefinition.id == ins.task_definition_id))
             task_definition_code = td.code if td else None
+    data_payload = ins.data
+    if summary_only and isinstance(ins.data, dict) and "observations" in ins.data:
+        obs = ins.data.get("observations")
+        data_payload = {k: v for k, v in ins.data.items() if k != "observations"}
+        data_payload["observation_count"] = len(obs) if isinstance(obs, list) else 0
     return {
         "id": ins.id,
         "inspection_number": ins.inspection_number,
@@ -172,10 +181,10 @@ def _payload(ins: Inspection, *, task_def_codes: dict[int, str] | None = None) -
         "overall_condition": ins.overall_condition,
         "pass": ins.pass_,
         "notes": ins.notes,
-        "data": ins.data,
-        "attrs": ins.attrs,
+        "data": data_payload,
+        "attrs": {} if summary_only else ins.attrs,
         "task_definition_code": task_definition_code,
-        "task_data": ins.task_data or {},
+        "task_data": {} if summary_only else (ins.task_data or {}),
         "created_at": ins.created_at.isoformat(),
         "updated_at": ins.updated_at.isoformat(),
     }
@@ -243,8 +252,15 @@ def list_inspections():
         )
 
     total = db.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    # Load only scalar UIDs on joined Asset/WorkOrder and disable nested
+    # lazy="joined" cascades (avoids fetching Asset.geom WKB & AssetClass.attr_schema).
     items = db.session.scalars(
-        stmt.options(joinedload(Inspection.work_order_obj))
+        stmt.options(
+            joinedload(Inspection.asset_obj).load_only(Asset.id, Asset.asset_uid).noload(Asset.asset_class),
+            joinedload(Inspection.work_order_obj)
+            .load_only(WorkOrder.id, WorkOrder.wo_number)
+            .noload(WorkOrder.asset_obj),
+        )
         .order_by(Inspection.performed_at.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
@@ -258,9 +274,13 @@ def list_inspections():
         ).all():
             task_def_codes[td_id] = td_code
 
+    summary_only = (request.args.get("summary") or "").lower() in ("true", "1", "yes")
     return jsonify(
         InspectionListResponse(
-            items=[InspectionRead.model_validate(_payload(i, task_def_codes=task_def_codes)) for i in items],
+            items=[
+                InspectionRead.model_validate(_payload(i, task_def_codes=task_def_codes, summary_only=summary_only))
+                for i in items
+            ],
             page=page,
             page_size=page_size,
             total=total,

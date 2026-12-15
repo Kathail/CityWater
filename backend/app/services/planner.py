@@ -26,7 +26,7 @@ from typing import Any, Protocol
 
 from geoalchemy2.shape import from_shape
 from shapely.geometry import MultiPoint, Point
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, or_, select
 
 from app.errors import ConflictError, ValidationError
 from app.extensions import db
@@ -692,40 +692,49 @@ def _load_asset_compliance_rows(
         ).all()
     )
 
+    active_asset_filters = [
+        Asset.tenant_id == tenant_id,
+        Asset.status == "active",
+        Asset.deleted_at.is_(None),
+    ]
+    if class_code:
+        active_asset_filters.append(Asset.class_code == class_code)
+
     asset_stmt = (
         select(
-            Asset,
+            Asset.id,
+            Asset.asset_uid,
+            Asset.class_code,
+            Asset.attrs,
+            Asset.install_date,
+            Asset.address_cached,
+            AssetClass.name.label("class_name"),
             func.ST_X(func.ST_Centroid(Asset.geom)).label("lon"),
             func.ST_Y(func.ST_Centroid(Asset.geom)).label("lat"),
         )
-        .where(
-            Asset.tenant_id == tenant_id,
-            Asset.status == "active",
-            Asset.deleted_at.is_(None),
-        )
+        .outerjoin(AssetClass, Asset.class_code == AssetClass.code)
+        .where(*active_asset_filters)
         .order_by(Asset.asset_uid.asc())
     )
-    if class_code:
-        asset_stmt = asset_stmt.where(Asset.class_code == class_code)
 
     asset_rows = db.session.execute(asset_stmt).all()
     if not asset_rows:
         return []
 
-    asset_ids = [row[0].id for row in asset_rows]
+    active_assets_sq = select(Asset.id.label("asset_id")).where(*active_asset_filters).subquery()
 
-    # Latest completed WorkOrder date via primary asset_id
+    # Latest completed WorkOrder date via primary asset_id (GROUP BY subquery, no giant IN list)
     latest_service: dict[int, datetime] = {}
     wo_direct = db.session.execute(
         select(
             WorkOrder.asset_id,
             func.max(func.coalesce(WorkOrder.completed_at, WorkOrder.updated_at)),
         )
+        .join(active_assets_sq, WorkOrder.asset_id == active_assets_sq.c.asset_id)
         .where(
             WorkOrder.tenant_id == tenant_id,
             WorkOrder.status == "completed",
             WorkOrder.deleted_at.is_(None),
-            WorkOrder.asset_id.in_(asset_ids),
         )
         .group_by(WorkOrder.asset_id)
     ).all()
@@ -739,12 +748,12 @@ def _load_asset_compliance_rows(
             WorkOrderAsset.asset_id,
             func.max(func.coalesce(WorkOrderAsset.completed_at, WorkOrder.completed_at, WorkOrder.updated_at)),
         )
+        .join(active_assets_sq, WorkOrderAsset.asset_id == active_assets_sq.c.asset_id)
         .join(WorkOrder, WorkOrderAsset.work_order_id == WorkOrder.id)
         .where(
             WorkOrderAsset.tenant_id == tenant_id,
             WorkOrder.tenant_id == tenant_id,
             WorkOrder.deleted_at.is_(None),
-            WorkOrderAsset.asset_id.in_(asset_ids),
             (WorkOrder.status == "completed") | WorkOrderAsset.completed_at.is_not(None),
         )
         .group_by(WorkOrderAsset.asset_id)
@@ -758,10 +767,10 @@ def _load_asset_compliance_rows(
     # Latest Inspection date per asset
     insp_rows = db.session.execute(
         select(Inspection.asset_id, func.max(Inspection.performed_at))
+        .join(active_assets_sq, Inspection.asset_id == active_assets_sq.c.asset_id)
         .where(
             Inspection.tenant_id == tenant_id,
             Inspection.deleted_at.is_(None),
-            Inspection.asset_id.in_(asset_ids),
         )
         .group_by(Inspection.asset_id)
     ).all()
@@ -772,30 +781,30 @@ def _load_asset_compliance_rows(
                 latest_service[aid] = dt
 
     evaluated: list[dict[str, Any]] = []
-    for asset, lon, lat in asset_rows:
-        rule, source = resolve_effective_pm_rule(asset.class_code, asset.attrs, rules)
+    for row in asset_rows:
+        rule, source = resolve_effective_pm_rule(row.class_code, row.attrs, rules)
         if rule is None:
             continue
         fw = rule.regulatory_framework or "internal"
         if regulatory_framework and fw != regulatory_framework:
             continue
 
-        last_dt = latest_service.get(asset.id)
+        last_dt = latest_service.get(row.id)
         status, next_due_at, days_until_due = classify_compliance(
             last_service_at=last_dt,
-            install_date=asset.install_date,
+            install_date=row.install_date,
             interval_days=int(rule.interval_days),
             as_of=now,
         )
         evaluated.append(
             {
-                "asset_id": asset.id,
-                "asset_uid": asset.asset_uid,
-                "class_code": asset.class_code,
-                "class_name": asset.asset_class.name if asset.asset_class else asset.class_code,
-                "address": asset.address_cached,
-                "lon": float(lon) if lon is not None else None,
-                "lat": float(lat) if lat is not None else None,
+                "asset_id": row.id,
+                "asset_uid": row.asset_uid,
+                "class_code": row.class_code,
+                "class_name": row.class_name or row.class_code,
+                "address": row.address_cached,
+                "lon": float(row.lon) if row.lon is not None else None,
+                "lat": float(row.lat) if row.lat is not None else None,
                 "rule_id": rule.id,
                 "rule_name": rule.name,
                 "rule_source": source,
@@ -1152,18 +1161,18 @@ def commit_route_clusters(
 # ---------------------------------------------------------------------------
 
 
-def _extract_pacp_max_grade(ins: Inspection) -> int:
+def _extract_pacp_max_grade_values(overall_condition: int | None, data: dict[str, Any] | None) -> int:
     grades: list[int] = []
-    if ins.overall_condition is not None:
-        grades.append(int(ins.overall_condition))
-    data = ins.data or {}
-    ratings = data.get("ratings")
+    if overall_condition is not None:
+        grades.append(int(overall_condition))
+    payload = data or {}
+    ratings = payload.get("ratings")
     if isinstance(ratings, dict):
         for key in ("structural_qr", "om_qr"):
             val = ratings.get(key)
             if isinstance(val, int) and not isinstance(val, bool):
                 grades.append(val)
-    observations = data.get("observations")
+    observations = payload.get("observations")
     if isinstance(observations, list):
         for obs in observations:
             if isinstance(obs, dict):
@@ -1171,52 +1180,6 @@ def _extract_pacp_max_grade(ins: Inspection) -> int:
                 if isinstance(sev, int) and not isinstance(sev, bool):
                     grades.append(sev)
     return max(grades) if grades else 0
-
-
-def _upsert_backlog_candidate(
-    tenant_id: int,
-    *,
-    dedup_key: str,
-    source_type: str,
-    title: str,
-    description: str | None,
-    severity: str,
-    estimated_hours: Decimal,
-    asset_id: int | None,
-    inspection_id: int | None,
-    detected_at: datetime,
-) -> tuple[PlannerBacklogItem, bool]:
-    existing = db.session.scalar(
-        select(PlannerBacklogItem).where(
-            PlannerBacklogItem.tenant_id == tenant_id,
-            PlannerBacklogItem.dedup_key == dedup_key,
-            PlannerBacklogItem.deleted_at.is_(None),
-        )
-    )
-    if existing is not None:
-        if existing.status in {"open", "deferred"}:
-            existing.title = title
-            existing.description = description
-            existing.severity = severity
-        return existing, False
-
-    with db.session.begin_nested():
-        item = PlannerBacklogItem(
-            tenant_id=tenant_id,
-            source_type=source_type,
-            asset_id=asset_id,
-            inspection_id=inspection_id,
-            title=title[:200],
-            description=description,
-            severity=severity,
-            status="open",
-            estimated_hours=estimated_hours,
-            dedup_key=dedup_key,
-            detected_at=detected_at,
-        )
-        db.session.add(item)
-        db.session.flush()
-    return item, True
 
 
 def sync_field_defects(
@@ -1227,205 +1190,268 @@ def sync_field_defects(
 ) -> dict[str, Any]:
     """Scan seized valves, frozen/damaged services, and Grade 4/5 PACP CCTV defects into backlog."""
     now = as_of or datetime.now(UTC)
-    created_items: list[PlannerBacklogItem] = []
-    existing_count = 0
+    candidates: list[dict[str, Any]] = []
     seen_keys: set[str] = set()
 
-    # 1. Seized / inoperable water valves (Asset status or attrs)
-    valves = list(
-        db.session.scalars(
-            select(Asset).where(
-                Asset.tenant_id == tenant_id,
-                Asset.class_code == "WAT_VLV",
-                Asset.deleted_at.is_(None),
-            )
-        ).all()
-    )
-    for valve in valves:
-        attrs = valve.attrs or {}
-        is_seized = (
-            valve.status == "out_of_service"
-            or attrs.get("seized") is True
-            or attrs.get("inoperable") is True
-            or attrs.get("operable") is False
+    # 1. Seized / inoperable water valves (filtered in SQL; scalar projection avoids WKB geom)
+    valve_rows = db.session.execute(
+        select(
+            Asset.id,
+            Asset.asset_uid,
+            Asset.criticality,
+            Asset.address_cached,
+            Asset.notes,
+            Asset.updated_at,
+        ).where(
+            Asset.tenant_id == tenant_id,
+            Asset.class_code == "WAT_VLV",
+            Asset.deleted_at.is_(None),
+            or_(
+                Asset.status == "out_of_service",
+                Asset.attrs.contains({"seized": True}),
+                Asset.attrs.contains({"inoperable": True}),
+                Asset.attrs.contains({"operable": False}),
+            ),
         )
-        if not is_seized:
-            continue
+    ).all()
+    for valve in valve_rows:
         dedup_key = f"seized_valve:asset:{valve.id}"
+        if dedup_key in seen_keys:
+            continue
         seen_keys.add(dedup_key)
         sev = "critical" if (valve.criticality or 0) >= 4 else "high"
         loc_part = f" ({valve.address_cached})" if valve.address_cached else ""
-        item, is_new = _upsert_backlog_candidate(
-            tenant_id,
-            dedup_key=dedup_key,
-            source_type="seized_valve",
-            title=f"Seized/inoperable valve {valve.asset_uid}{loc_part}",
-            description=valve.notes or "Valve flagged out-of-service or seized in asset registry.",
-            severity=sev,
-            estimated_hours=Decimal("4.00"),
-            asset_id=valve.id,
-            inspection_id=None,
-            detected_at=valve.updated_at or now,
+        candidates.append(
+            {
+                "dedup_key": dedup_key,
+                "source_type": "seized_valve",
+                "title": f"Seized/inoperable valve {valve.asset_uid}{loc_part}",
+                "description": valve.notes or "Valve flagged out-of-service or seized in asset registry.",
+                "severity": sev,
+                "estimated_hours": Decimal("4.00"),
+                "asset_id": valve.id,
+                "inspection_id": None,
+                "detected_at": valve.updated_at or now,
+            }
         )
-        if is_new:
-            created_items.append(item)
-        else:
-            existing_count += 1
 
-    # Also catch failed valve_exercise inspections (operates == False)
-    valve_insps = list(
-        db.session.scalars(
-            select(Inspection).where(
-                Inspection.tenant_id == tenant_id,
-                Inspection.kind == "valve_exercise",
-                Inspection.deleted_at.is_(None),
-            )
-        ).all()
-    )
-    for ins in valve_insps:
-        if (ins.data or {}).get("operates") is not False:
-            continue
+    # Also catch failed valve_exercise inspections (operates == False) in SQL
+    valve_insp_rows = db.session.execute(
+        select(
+            Inspection.id,
+            Inspection.inspection_number,
+            Inspection.asset_id,
+            Asset.asset_uid,
+            Inspection.notes,
+            Inspection.performed_at,
+        )
+        .outerjoin(Asset, (Inspection.asset_id == Asset.id) & (Asset.tenant_id == tenant_id))
+        .where(
+            Inspection.tenant_id == tenant_id,
+            Inspection.kind == "valve_exercise",
+            Inspection.deleted_at.is_(None),
+            Inspection.data.contains({"operates": False}),
+        )
+    ).all()
+    for ins in valve_insp_rows:
         dedup_key = f"seized_valve:asset:{ins.asset_id}" if ins.asset_id else f"seized_valve:inspection:{ins.id}"
         if dedup_key in seen_keys:
             continue
         seen_keys.add(dedup_key)
-        uid_label = ins.asset_obj.asset_uid if ins.asset_obj else ins.inspection_number
-        item, is_new = _upsert_backlog_candidate(
-            tenant_id,
-            dedup_key=dedup_key,
-            source_type="seized_valve",
-            title=f"Inoperable valve reported during exercise — {uid_label}",
-            description=ins.notes or f"Valve exercise {ins.inspection_number} recorded operates=false.",
-            severity="high",
-            estimated_hours=Decimal("4.00"),
-            asset_id=ins.asset_id,
-            inspection_id=ins.id,
-            detected_at=ins.performed_at or now,
+        uid_label = ins.asset_uid or ins.inspection_number
+        candidates.append(
+            {
+                "dedup_key": dedup_key,
+                "source_type": "seized_valve",
+                "title": f"Inoperable valve reported during exercise — {uid_label}",
+                "description": ins.notes or f"Valve exercise {ins.inspection_number} recorded operates=false.",
+                "severity": "high",
+                "estimated_hours": Decimal("4.00"),
+                "asset_id": ins.asset_id,
+                "inspection_id": ins.id,
+                "detected_at": ins.performed_at or now,
+            }
         )
-        if is_new:
-            created_items.append(item)
-        else:
-            existing_count += 1
 
-    # 2. Frozen / damaged services (gis_service_laterals + service assets)
-    laterals = list(
-        db.session.scalars(
-            select(GisServiceLateral).where(
-                GisServiceLateral.tenant_id == tenant_id,
-            )
-        ).all()
-    )
-    flagged_laterals = [
-        lat
-        for lat in laterals
-        if (lat.status or "").lower() in {"frozen", "damaged", "out_of_service"}
-        or any(kw in (lat.tie_notes or "").lower() for kw in ("frozen", "freeze", "damaged", "thaw"))
-    ]
-    if flagged_laterals:
-        addr_ids = {lat.address_id for lat in flagged_laterals}
-        addr_rows = db.session.execute(
-            select(GisAddress.id, GisAddress.full_address).where(
-                GisAddress.tenant_id == tenant_id,
-                GisAddress.id.in_(addr_ids),
-            )
-        ).all()
-        addr_map = {aid: addr for aid, addr in addr_rows}
-        for lat in flagged_laterals:
-            dedup_key = f"frozen_service:lateral:{lat.id}"
-            seen_keys.add(dedup_key)
-            addr_label = addr_map.get(lat.address_id) or f"lateral #{lat.id}"
-            item, is_new = _upsert_backlog_candidate(
-                tenant_id,
-                dedup_key=dedup_key,
-                source_type="frozen_service",
-                title=f"Frozen/damaged {lat.service_type} service — {addr_label}",
-                description=lat.tie_notes or f"Service lateral status: {lat.status}",
-                severity="high",
-                estimated_hours=Decimal("3.00"),
-                asset_id=lat.main_asset_id,
-                inspection_id=None,
-                detected_at=lat.updated_at or now,
-            )
-            if is_new:
-                created_items.append(item)
-            else:
-                existing_count += 1
-
-    service_assets = list(
-        db.session.scalars(
-            select(Asset).where(
-                Asset.tenant_id == tenant_id,
-                Asset.class_code.in_(("WAT_SVC", "SAN_LAT")),
-                Asset.deleted_at.is_(None),
-            )
-        ).all()
-    )
-    for svc in service_assets:
-        attrs = svc.attrs or {}
-        notes_lower = (svc.notes or "").lower()
-        is_flagged = (
-            attrs.get("frozen") is True
-            or attrs.get("damaged") is True
-            or svc.status == "out_of_service"
-            or "frozen" in notes_lower
-            or "freeze" in notes_lower
+    # 2. Frozen / damaged services (gis_service_laterals filtered in SQL + outer-joined address)
+    flagged_laterals = db.session.execute(
+        select(
+            GisServiceLateral.id,
+            GisServiceLateral.service_type,
+            GisServiceLateral.main_asset_id,
+            GisServiceLateral.status,
+            GisServiceLateral.tie_notes,
+            GisServiceLateral.updated_at,
+            GisAddress.full_address,
         )
-        if not is_flagged:
+        .outerjoin(
+            GisAddress,
+            (GisAddress.id == GisServiceLateral.address_id) & (GisAddress.tenant_id == tenant_id),
+        )
+        .where(
+            GisServiceLateral.tenant_id == tenant_id,
+            or_(
+                func.lower(GisServiceLateral.status).in_(("frozen", "damaged", "out_of_service")),
+                GisServiceLateral.tie_notes.ilike("%frozen%"),
+                GisServiceLateral.tie_notes.ilike("%freeze%"),
+                GisServiceLateral.tie_notes.ilike("%damaged%"),
+                GisServiceLateral.tie_notes.ilike("%thaw%"),
+            ),
+        )
+    ).all()
+    for lat in flagged_laterals:
+        dedup_key = f"frozen_service:lateral:{lat.id}"
+        if dedup_key in seen_keys:
             continue
+        seen_keys.add(dedup_key)
+        addr_label = lat.full_address or f"lateral #{lat.id}"
+        candidates.append(
+            {
+                "dedup_key": dedup_key,
+                "source_type": "frozen_service",
+                "title": f"Frozen/damaged {lat.service_type} service — {addr_label}",
+                "description": lat.tie_notes or f"Service lateral status: {lat.status}",
+                "severity": "high",
+                "estimated_hours": Decimal("3.00"),
+                "asset_id": lat.main_asset_id,
+                "inspection_id": None,
+                "detected_at": lat.updated_at or now,
+            }
+        )
+
+    service_asset_rows = db.session.execute(
+        select(
+            Asset.id,
+            Asset.asset_uid,
+            Asset.address_cached,
+            Asset.notes,
+            Asset.updated_at,
+        ).where(
+            Asset.tenant_id == tenant_id,
+            Asset.class_code.in_(("WAT_SVC", "SAN_LAT")),
+            Asset.deleted_at.is_(None),
+            or_(
+                Asset.status == "out_of_service",
+                Asset.attrs.contains({"frozen": True}),
+                Asset.attrs.contains({"damaged": True}),
+                Asset.notes.ilike("%frozen%"),
+                Asset.notes.ilike("%freeze%"),
+            ),
+        )
+    ).all()
+    for svc in service_asset_rows:
         dedup_key = f"frozen_service:asset:{svc.id}"
+        if dedup_key in seen_keys:
+            continue
         seen_keys.add(dedup_key)
         loc_part = f" ({svc.address_cached})" if svc.address_cached else ""
-        item, is_new = _upsert_backlog_candidate(
-            tenant_id,
-            dedup_key=dedup_key,
-            source_type="frozen_service",
-            title=f"Frozen/damaged service {svc.asset_uid}{loc_part}",
-            description=svc.notes or "Service line flagged frozen or damaged.",
-            severity="high",
-            estimated_hours=Decimal("3.00"),
-            asset_id=svc.id,
-            inspection_id=None,
-            detected_at=svc.updated_at or now,
+        candidates.append(
+            {
+                "dedup_key": dedup_key,
+                "source_type": "frozen_service",
+                "title": f"Frozen/damaged service {svc.asset_uid}{loc_part}",
+                "description": svc.notes or "Service line flagged frozen or damaged.",
+                "severity": "high",
+                "estimated_hours": Decimal("3.00"),
+                "asset_id": svc.id,
+                "inspection_id": None,
+                "detected_at": svc.updated_at or now,
+            }
         )
-        if is_new:
-            created_items.append(item)
-        else:
-            existing_count += 1
 
-    # 3. Grade 4/5 PACP CCTV defects
-    cctv_insps = list(
-        db.session.scalars(
-            select(Inspection).where(
-                Inspection.tenant_id == tenant_id,
-                Inspection.kind == "cctv",
-                Inspection.deleted_at.is_(None),
-            )
-        ).all()
-    )
-    for ins in cctv_insps:
-        max_grade = _extract_pacp_max_grade(ins)
+    # 3. Grade 4/5 PACP CCTV defects (filtered in SQL before extracting exact max grade)
+    cctv_rows = db.session.execute(
+        select(
+            Inspection.id,
+            Inspection.inspection_number,
+            Inspection.asset_id,
+            Asset.asset_uid,
+            Inspection.overall_condition,
+            Inspection.data,
+            Inspection.notes,
+            Inspection.performed_at,
+        )
+        .outerjoin(Asset, (Inspection.asset_id == Asset.id) & (Asset.tenant_id == tenant_id))
+        .where(
+            Inspection.tenant_id == tenant_id,
+            Inspection.kind == "cctv",
+            Inspection.deleted_at.is_(None),
+            or_(
+                Inspection.overall_condition >= 4,
+                Inspection.data["ratings"]["structural_qr"].astext.in_(("4", "5")),
+                Inspection.data["ratings"]["om_qr"].astext.in_(("4", "5")),
+                Inspection.data.contains({"observations": [{"severity": 4}]}),
+                Inspection.data.contains({"observations": [{"severity": 5}]}),
+            ),
+        )
+    ).all()
+    for ins in cctv_rows:
+        max_grade = _extract_pacp_max_grade_values(ins.overall_condition, ins.data)
         if max_grade < 4:
             continue
         dedup_key = f"pacp_defect:inspection:{ins.id}"
+        if dedup_key in seen_keys:
+            continue
         seen_keys.add(dedup_key)
-        uid_label = ins.asset_obj.asset_uid if ins.asset_obj else ins.inspection_number
+        uid_label = ins.asset_uid or ins.inspection_number
         sev = "critical" if max_grade >= 5 else "high"
-        item, is_new = _upsert_backlog_candidate(
-            tenant_id,
-            dedup_key=dedup_key,
-            source_type="pacp_defect",
-            title=f"PACP Grade {max_grade} CCTV defect — {uid_label}",
-            description=ins.notes or f"Inspection {ins.inspection_number} recorded PACP severity Grade {max_grade}.",
-            severity=sev,
-            estimated_hours=Decimal("6.00"),
-            asset_id=ins.asset_id,
-            inspection_id=ins.id,
-            detected_at=ins.performed_at or now,
+        candidates.append(
+            {
+                "dedup_key": dedup_key,
+                "source_type": "pacp_defect",
+                "title": f"PACP Grade {max_grade} CCTV defect — {uid_label}",
+                "description": ins.notes
+                or f"Inspection {ins.inspection_number} recorded PACP severity Grade {max_grade}.",
+                "severity": sev,
+                "estimated_hours": Decimal("6.00"),
+                "asset_id": ins.asset_id,
+                "inspection_id": ins.id,
+                "detected_at": ins.performed_at or now,
+            }
         )
-        if is_new:
-            created_items.append(item)
-        else:
+
+    # Batch-load all existing backlog items for candidate dedup_keys in a single query
+    existing_by_key: dict[str, PlannerBacklogItem] = {}
+    if candidates:
+        existing_rows = db.session.scalars(
+            select(PlannerBacklogItem).where(
+                PlannerBacklogItem.tenant_id == tenant_id,
+                PlannerBacklogItem.dedup_key.in_([c["dedup_key"] for c in candidates]),
+                PlannerBacklogItem.deleted_at.is_(None),
+            )
+        ).all()
+        existing_by_key = {row.dedup_key: row for row in existing_rows if row.dedup_key}
+
+    created_items: list[PlannerBacklogItem] = []
+    existing_count = 0
+    for cand in candidates:
+        existing = existing_by_key.get(cand["dedup_key"])
+        if existing is not None:
+            if existing.status in {"open", "deferred"}:
+                existing.title = cand["title"][:200]
+                existing.description = cand["description"]
+                existing.severity = cand["severity"]
             existing_count += 1
+            continue
+
+        with db.session.begin_nested():
+            item = PlannerBacklogItem(
+                tenant_id=tenant_id,
+                source_type=cand["source_type"],
+                asset_id=cand["asset_id"],
+                inspection_id=cand["inspection_id"],
+                title=cand["title"][:200],
+                description=cand["description"],
+                severity=cand["severity"],
+                status="open",
+                estimated_hours=cand["estimated_hours"],
+                dedup_key=cand["dedup_key"],
+                detected_at=cand["detected_at"],
+            )
+            db.session.add(item)
+            db.session.flush()
+        existing_by_key[cand["dedup_key"]] = item
+        created_items.append(item)
 
     emit_event(
         action="planner.defects_synced",
@@ -1651,16 +1677,14 @@ def build_workload_forecast(tenant_id: int, *, as_of: datetime | None = None) ->
     now = as_of or datetime.now(UTC)
     today = now.date()
 
-    # 1. Open/scheduled work orders
-    open_wos = list(
-        db.session.scalars(
-            select(WorkOrder).where(
-                WorkOrder.tenant_id == tenant_id,
-                WorkOrder.deleted_at.is_(None),
-                WorkOrder.status.notin_(("completed", "cancelled")),
-            )
-        ).all()
-    )
+    # 1. Open/scheduled work orders (scalar projection avoids lazy="joined" Asset/AssetClass)
+    open_wos = db.session.execute(
+        select(WorkOrder.scheduled_for, WorkOrder.due_by, WorkOrder.attrs).where(
+            WorkOrder.tenant_id == tenant_id,
+            WorkOrder.deleted_at.is_(None),
+            WorkOrder.status.notin_(("completed", "cancelled")),
+        )
+    ).all()
     scheduled_wos: list[tuple[date, float]] = []
     for wo in open_wos:
         dt = wo.scheduled_for or wo.due_by
@@ -1679,16 +1703,20 @@ def build_workload_forecast(tenant_id: int, *, as_of: datetime | None = None) ->
         (r["next_due_date"], float(r["estimated_hours"]), int(r["interval_days"])) for r in comp_rows
     ]
 
-    # 3. Unresolved backlog items
-    backlog_rows = list(
-        db.session.scalars(
-            select(PlannerBacklogItem).where(
-                PlannerBacklogItem.tenant_id == tenant_id,
-                PlannerBacklogItem.deleted_at.is_(None),
-                PlannerBacklogItem.status.in_(("open", "deferred")),
-            )
-        ).all()
-    )
+    # 3. Unresolved backlog items (scalar projection)
+    backlog_rows = db.session.execute(
+        select(
+            PlannerBacklogItem.status,
+            PlannerBacklogItem.detected_at,
+            PlannerBacklogItem.created_at,
+            PlannerBacklogItem.estimated_hours,
+            PlannerBacklogItem.deferred_until,
+        ).where(
+            PlannerBacklogItem.tenant_id == tenant_id,
+            PlannerBacklogItem.deleted_at.is_(None),
+            PlannerBacklogItem.status.in_(("open", "deferred")),
+        )
+    ).all()
     backlog_inputs = [
         BacklogAgingInput(
             status=b.status,
@@ -1752,40 +1780,46 @@ def enrich_inspection_programs(
         class_codes = list(prog.target_class_codes or [])
         area_ids = list(prog.service_area_ids or [])
 
-        target_asset_ids: list[int] = []
+        total_target = 0
+        inspected_count = 0
         if class_codes:
-            stmt = select(Asset.id).where(
+            target_stmt = select(Asset.id.label("asset_id")).where(
                 Asset.tenant_id == tenant_id,
                 Asset.status == "active",
                 Asset.deleted_at.is_(None),
                 Asset.class_code.in_(class_codes),
             )
             if area_ids:
-                stmt = stmt.join(
-                    ServiceArea,
-                    (ServiceArea.tenant_id == tenant_id)
-                    & ServiceArea.deleted_at.is_(None)
-                    & ServiceArea.id.in_(area_ids)
-                    & func.ST_Intersects(Asset.geom, ServiceArea.geom),
-                ).distinct()
-            target_asset_ids = list(db.session.scalars(stmt).all())
+                target_stmt = target_stmt.where(
+                    exists(
+                        select(1).where(
+                            ServiceArea.tenant_id == tenant_id,
+                            ServiceArea.deleted_at.is_(None),
+                            ServiceArea.id.in_(area_ids),
+                            func.ST_Intersects(Asset.geom, ServiceArea.geom),
+                        )
+                    )
+                )
+            target_sq = target_stmt.subquery()
+            total_target = int(db.session.scalar(select(func.count()).select_from(target_sq)) or 0)
 
-        total_target = len(target_asset_ids)
-        inspected_count = 0
-        if total_target > 0:
-            cycle_start = datetime(prog.start_year, 1, 1, 0, 0, 0, tzinfo=UTC)
-            cycle_end = datetime(prog.end_year, 12, 31, 23, 59, 59, tzinfo=UTC)
-            insp_stmt = select(func.count(func.distinct(Inspection.asset_id))).where(
-                Inspection.tenant_id == tenant_id,
-                Inspection.deleted_at.is_(None),
-                Inspection.asset_id.in_(target_asset_ids),
-                Inspection.performed_at >= cycle_start,
-                Inspection.performed_at <= cycle_end,
-            )
-            kind_filter = PROGRAM_INSPECTION_KIND.get(prog.program_type)
-            if kind_filter is not None:
-                insp_stmt = insp_stmt.where(Inspection.kind == kind_filter)
-            inspected_count = int(db.session.scalar(insp_stmt) or 0)
+            if total_target > 0:
+                cycle_start = datetime(prog.start_year, 1, 1, 0, 0, 0, tzinfo=UTC)
+                cycle_end = datetime(prog.end_year, 12, 31, 23, 59, 59, tzinfo=UTC)
+                insp_stmt = (
+                    select(func.count(func.distinct(Inspection.asset_id)))
+                    .join(target_sq, Inspection.asset_id == target_sq.c.asset_id)
+                    .where(
+                        Inspection.tenant_id == tenant_id,
+                        Inspection.deleted_at.is_(None),
+                        Inspection.performed_at >= cycle_start,
+                        Inspection.performed_at <= cycle_end,
+                    )
+                )
+                kind_filter = PROGRAM_INSPECTION_KIND.get(prog.program_type)
+                if kind_filter is not None:
+                    insp_stmt = insp_stmt.where(Inspection.kind == kind_filter)
+                inspected_count = int(db.session.scalar(insp_stmt) or 0)
 
         progress_pct = round((inspected_count / total_target) * 100.0, 1) if total_target > 0 else 0.0
         out.append(
