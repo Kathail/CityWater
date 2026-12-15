@@ -12,6 +12,12 @@ import {
 import { logout } from "../features/auth/api";
 import { useAuth } from "../features/auth/useAuth";
 import { type DashboardResponse, getDashboard } from "../features/dashboard/api";
+import {
+  FieldModeProvider,
+  GpsDistrictBanner,
+  ShiftHeaderBar,
+  useFieldMode,
+} from "../features/field";
 import { clearSessionCaches } from "../lib/offline/sessionCleanup";
 import { AppFooter } from "./AppFooter";
 import { CommandPalette } from "./CommandPalette";
@@ -41,6 +47,16 @@ const FOCUSABLE_SELECTOR = [
  */
 export function TenantShell() {
   const { user, tenant } = useAuth();
+  return (
+    <FieldModeProvider tenantSlug={tenant?.slug} userId={user?.id}>
+      <TenantShellContent />
+    </FieldModeProvider>
+  );
+}
+
+function TenantShellContent() {
+  const { user, tenant } = useAuth();
+  const { fieldMode } = useFieldMode();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
@@ -48,6 +64,8 @@ export function TenantShell() {
   const [conflictsOpen, setConflictsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [gpsCheckNonce, setGpsCheckNonce] = useState(0);
+  const [gpsLoading, setGpsLoading] = useState(false);
   const mobileNavId = useId();
   const hamburgerRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
@@ -174,6 +192,11 @@ export function TenantShell() {
   // backend reports.py). Hide from tech/intake roles.
   const canViewReports =
     isAdmin || user.roles.some((r) => r.code === "supervisor" || r.code === "readonly");
+  const canMutateField =
+    isAdmin || user.roles.some((r) => r.code === "supervisor" || r.code === "tech");
+  const canExportTimesheet =
+    isAdmin ||
+    user.roles.some((r) => r.code === "supervisor" || r.code === "tech" || r.code === "readonly");
 
   const woOpen = dash.data?.wo_kpis.open ?? null;
   const srNew = dash.data?.sr_kpis.new ?? null;
@@ -301,8 +324,12 @@ export function TenantShell() {
       </a>
       {isDemo && <DemoBanner />}
 
-      {/* Mobile top bar — only visible below md breakpoint. */}
-      <header className="flex items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-3 py-2 md:hidden">
+      {/* Mobile / Field Mode top bar — always shown in Field Mode or below md breakpoint. */}
+      <header
+        className={`items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-3 py-2 ${
+          fieldMode ? "flex" : "flex md:hidden"
+        }`}
+      >
         <button
           ref={hamburgerRef}
           type="button"
@@ -352,16 +379,22 @@ export function TenantShell() {
       </header>
 
       <div className="flex flex-1 min-h-0">
-        {/* Desktop sidebar */}
-        <aside className="hidden w-56 shrink-0 flex-col border-r border-slate-800 bg-slate-900 p-4 md:flex">
+        {/* Desktop / Laptop sidebar — collapsed in iPad Field Mode in favour of the thumb-zone dock + drawer. */}
+        <aside
+          className={
+            fieldMode
+              ? "hidden"
+              : "hidden w-52 shrink-0 flex-col border-r border-slate-800 bg-slate-900 p-4 md:flex xl:w-56"
+          }
+        >
           {sidebarBody}
         </aside>
 
-        {/* Mobile drawer */}
+        {/* Mobile / Field Mode drawer */}
         {navOpen && (
           <div
             id={mobileNavId}
-            className="fixed inset-0 z-40 md:hidden"
+            className={fieldMode ? "fixed inset-0 z-40" : "fixed inset-0 z-40 md:hidden"}
             role="dialog"
             aria-modal="true"
             aria-label="Navigation menu"
@@ -404,14 +437,95 @@ export function TenantShell() {
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex flex-1 min-h-0 flex-col overflow-auto bg-slate-950 outline-none"
+          className={`flex flex-1 min-h-0 flex-col overflow-auto bg-slate-950 outline-none ${
+            fieldMode ? "field-main-pad" : ""
+          }`}
         >
+          <ShiftHeaderBar
+            canMutateProfile={canMutateField}
+            canExportTimesheet={canExportTimesheet}
+            onRequestGpsCheck={() => setGpsCheckNonce((n) => n + 1)}
+            gpsLoading={gpsLoading}
+          />
+          <GpsDistrictBanner checkNonce={gpsCheckNonce} onLoadingChange={setGpsLoading} />
           <OfflineBanner onOpenConflicts={() => setConflictsOpen(true)} />
           <div className="relative flex flex-1 min-h-0 flex-col">
             <Outlet />
           </div>
         </main>
       </div>
+
+      {fieldMode && (
+        <nav
+          aria-label="Field thumb-zone dock"
+          className="field-thumb-dock fixed inset-x-0 bottom-0 z-30 border-t border-slate-800 bg-slate-900/95 backdrop-blur-sm"
+        >
+          <div className="grid grid-cols-5 gap-1 px-2 py-1.5">
+            <NavLink
+              to={`/${encodedSlug}/map`}
+              className={({ isActive }) =>
+                `field-target-lg flex min-h-[52px] flex-col items-center justify-center rounded border px-1 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-colors ${
+                  isActive
+                    ? "border-signal/60 bg-signal/15 text-signal"
+                    : "border-transparent text-slate-300 hover:bg-slate-800 hover:text-slate-100"
+                }`
+              }
+            >
+              <span>Map</span>
+            </NavLink>
+            <NavLink
+              to={`/${encodedSlug}/work-orders`}
+              className={({ isActive }) =>
+                `field-target-lg flex min-h-[52px] flex-col items-center justify-center rounded border px-1 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-colors ${
+                  isActive
+                    ? "border-signal/60 bg-signal/15 text-signal"
+                    : "border-transparent text-slate-300 hover:bg-slate-800 hover:text-slate-100"
+                }`
+              }
+            >
+              <span>WOs</span>
+              {woOpen !== null && woOpen > 0 && (
+                <span className="text-[10px] tabular-nums text-signal">{woOpen}</span>
+              )}
+            </NavLink>
+            <NavLink
+              to={`/${encodedSlug}/service-requests`}
+              className={({ isActive }) =>
+                `field-target-lg flex min-h-[52px] flex-col items-center justify-center rounded border px-1 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-colors ${
+                  isActive
+                    ? "border-signal/60 bg-signal/15 text-signal"
+                    : "border-transparent text-slate-300 hover:bg-slate-800 hover:text-slate-100"
+                }`
+              }
+            >
+              <span>SRs</span>
+              {srNew !== null && srNew > 0 && (
+                <span className="text-[10px] tabular-nums text-amber-300">{srNew}</span>
+              )}
+            </NavLink>
+            <NavLink
+              to={`/${encodedSlug}/inspections`}
+              className={({ isActive }) =>
+                `field-target-lg flex min-h-[52px] flex-col items-center justify-center rounded border px-1 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-colors ${
+                  isActive
+                    ? "border-signal/60 bg-signal/15 text-signal"
+                    : "border-transparent text-slate-300 hover:bg-slate-800 hover:text-slate-100"
+                }`
+              }
+            >
+              <span>Inspect</span>
+            </NavLink>
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Open quick search from field dock"
+              className="field-target-lg flex min-h-[52px] flex-col items-center justify-center rounded border border-transparent px-1 py-1.5 font-mono text-[11px] uppercase tracking-wider text-slate-300 transition-colors hover:bg-slate-800 hover:text-slate-100"
+            >
+              <span>Search</span>
+            </button>
+          </div>
+        </nav>
+      )}
 
       <AppFooter user={user} tenant={tenant} />
 

@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { TenantShell } from "./TenantShell";
@@ -109,5 +110,42 @@ describe("TenantShell", () => {
       expect(screen.getByText("Terry Tech")).toBeInTheDocument();
     });
     expect(screen.queryByText(/^Reports$/)).not.toBeInTheDocument();
+  });
+
+  it("renders ShiftHeaderBar and opens the bottom thumb-zone dock when Field Mode is toggled", async () => {
+    const store = new Map<string, string>();
+    Object.defineProperty(window, "localStorage", {
+      value: {
+        get length() {
+          return store.size;
+        },
+        clear: () => store.clear(),
+        getItem: (k: string) => store.get(k) ?? null,
+        key: (i: number) => Array.from(store.keys())[i] ?? null,
+        removeItem: (k: string) => store.delete(k),
+        setItem: (k: string, v: string) => store.set(k, String(v)),
+      },
+      configurable: true,
+      writable: true,
+    });
+    document.documentElement.removeAttribute("data-field-mode");
+    const user = userEvent.setup();
+
+    renderShell();
+    await waitFor(() => {
+      expect(screen.getByRole("region", { name: "Shift operations bar" })).toBeInTheDocument();
+    });
+
+    expect(
+      screen.queryByRole("navigation", { name: "Field thumb-zone dock" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Enable iPad Field Mode/i }));
+
+    expect(document.documentElement.getAttribute("data-field-mode")).toBe("true");
+    expect(screen.getByRole("navigation", { name: "Field thumb-zone dock" })).toBeInTheDocument();
+
+    store.clear();
+    document.documentElement.removeAttribute("data-field-mode");
   });
 });

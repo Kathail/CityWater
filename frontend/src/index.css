@@ -457,9 +457,110 @@
   .btn-secondary,
   .btn-danger,
   .btn-ghost,
-  .input {
+  .input,
+  .field-target {
     min-height: 44px;
   }
+
+  .field-hover-reveal {
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+  }
+}
+
+/* -------------------------------------------------------------------
+ * Three-Device Ergonomics (Phase 5B):
+ *  - Desktop (>=1280px): dense multi-column console for planners/dispatchers
+ *  - Laptop (1024px–1279px): 2-pane investigator workspace
+ *  - iPad / Field Mode ([data-field-mode="true"]): 48px–56px gloved-hand
+ *    targets, bottom thumb-zone dock, zero hover-only controls
+ * ----------------------------------------------------------------- */
+:root {
+  --cw-target-min: 36px;
+  --cw-pane-cols: 3;
+}
+
+@media (min-width: 1024px) and (max-width: 1279px) {
+  :root:not([data-field-mode="true"]) {
+    --cw-target-min: 40px;
+    --cw-pane-cols: 2;
+  }
+}
+
+@media (min-width: 1280px) {
+  :root:not([data-field-mode="true"]) {
+    --cw-target-min: 36px;
+    --cw-pane-cols: 3;
+  }
+}
+
+.ergonomic-pane-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 1024px) and (max-width: 1279px) {
+  :root:not([data-field-mode="true"]) .ergonomic-pane-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) {
+  :root:not([data-field-mode="true"]) .ergonomic-pane-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+[data-field-mode="true"] {
+  --cw-target-min: 48px;
+  --cw-pane-cols: 1;
+}
+
+[data-field-mode="true"] .btn-primary,
+[data-field-mode="true"] .btn-secondary,
+[data-field-mode="true"] .btn-danger,
+[data-field-mode="true"] .btn-ghost,
+[data-field-mode="true"] .btn-sm,
+[data-field-mode="true"] .input,
+[data-field-mode="true"] .field-target {
+  min-height: 48px;
+  padding-left: 0.875rem;
+  padding-right: 0.875rem;
+}
+
+[data-field-mode="true"] .field-target-lg {
+  min-height: 56px;
+}
+
+[data-field-mode="true"] input[type="checkbox"],
+[data-field-mode="true"] input[type="radio"] {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+/* Zero hover-only controls in Field Mode or touch devices. */
+[data-field-mode="true"] .field-hover-reveal {
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+}
+
+@media (hover: none) {
+  .field-hover-reveal {
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+  }
+}
+
+.field-main-pad {
+  padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+}
+
+.field-thumb-dock {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -502,6 +603,7 @@
   aside,
   footer,
   nav,
+  .field-thumb-dock,
   .dot-grid-bg,
   [role="status"],
   .btn-primary,
