@@ -62,8 +62,21 @@ class Settings(BaseSettings):
     # operators on single-tenant deploys can opt in.
     allow_asset_class_edits: bool = Field(default=False)
     rate_limit_login: str = Field(default="10 per minute")
+    rate_limit_demo_login: str = Field(default="60 per minute")
     rate_limit_register: str = Field(default="5 per minute")
     rate_limit_invite_accept: str = Field(default="20 per minute")
+
+    # Public demo sandbox identity and self-serve registration gate.
+    demo_tenant_slug: str = Field(default="demo")
+    demo_admin_email: str = Field(default="admin@demo.citywater.io")
+    allow_public_registration: bool | None = Field(default=None)
+
+    @property
+    def effective_allow_public_registration(self) -> bool:
+        if self.allow_public_registration is not None:
+            return self.allow_public_registration
+        return self.environment in {"development", "test"}
+
     # Email driver: "stdout" (logs the URL) or "resend".
     email_provider: str = Field(default="stdout")
     resend_api_key: str = Field(default="")

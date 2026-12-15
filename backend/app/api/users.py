@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from flask_login import current_user, login_required
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api import validate_request as _validate
-from app.errors import ConflictError, NotFoundError, ValidationError
+from app.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.extensions import db
 from app.models import Role, ServiceArea, User, UserRole
 from app.schemas.field_ops import ShiftProfileUpdate
@@ -207,6 +207,17 @@ def get_user(user_uid: str):
     return jsonify(_user_payload(user))
 
 
+def _guard_demo_admin(user: User, *, action: str) -> None:
+    """Prevent demo sandbox visitors from locking out the shared demo admin account."""
+    settings = current_app.config["SETTINGS"]
+    demo_email = (settings.demo_admin_email or "").strip().lower()
+    if demo_email and user.email.lower() == demo_email:
+        raise ForbiddenError(
+            f"cannot {action} the protected demo admin account",
+            code="demo_account_protected",
+        )
+
+
 def _ensure_other_active_admin_exists(user: User, *, action: str) -> None:
     """Prevent tenant lockout by ensuring at least one other active admin remains."""
     if not any(r.code == "admin" for r in user.roles):
@@ -260,6 +271,7 @@ def update_user(user_uid: str):
         user.notify_on_assignment = data.notify_on_assignment
     if "is_active" in fields_set and data.is_active is not None:
         if data.is_active is False:
+            _guard_demo_admin(user, action="deactivate")
             _ensure_other_active_admin_exists(user, action="deactivate")
         user.is_active = data.is_active
 
@@ -284,6 +296,8 @@ def update_user(user_uid: str):
 def soft_delete_user(user_uid: str):
     user = _get_user_by_uid(user_uid)
 
+    _guard_demo_admin(user, action="delete")
+
     if user.id == current_user.id:
         raise ConflictError("cannot delete your own account", code="self_delete")
 
@@ -304,6 +318,7 @@ def update_user_roles(user_uid: str):
     user = _get_user_by_uid(user_uid)
 
     if "admin" not in (data.role_codes or []):
+        _guard_demo_admin(user, action="remove admin role from")
         _ensure_other_active_admin_exists(user, action="remove admin role from")
 
     roles = _resolve_roles(data.role_codes)

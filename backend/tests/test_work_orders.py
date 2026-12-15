@@ -393,3 +393,149 @@ def test_attachment_upload_minio_or_skip(app, admin_client):
         finally:
             app.config["SETTINGS"] = orig_settings
             _cached_client.cache_clear()
+
+
+def test_non_lead_crew_member_visibility_across_endpoints(app, client, tenant, admin_user):
+    from app.models import Comment, Crew, CrewMember, Inspection, WorkOrder
+    from app.services.geometry import geojson_to_wkb
+    from app.services.permissions import can_view_inspection, can_view_work_order, user_crew_ids
+
+    lead = make_user(tenant, email="lead@acme.io", role_codes=["tech"])
+    member = make_user(tenant, email="member@acme.io", role_codes=["tech"])
+    outsider = make_user(tenant, email="outsider@acme.io", role_codes=["tech"])
+    home_crew_tech = make_user(tenant, email="homecrew@acme.io", role_codes=["tech"])
+
+    other_tenant = make_tenant(slug="cross-crew", name="Cross Crew")
+    other_crew = Crew(tenant_id=other_tenant.id, name="Other Tenant Crew", is_active=True)
+
+    crew = Crew(tenant_id=tenant.id, name="Water Crew A", lead_user_id=lead.id, is_active=True)
+    db.session.add_all([other_crew, crew])
+    db.session.flush()
+
+    db.session.add(CrewMember(crew_id=crew.id, user_id=member.id))
+    home_crew_tech.shift_profile = {"home_crew_id": crew.id}
+    outsider.shift_profile = {"home_crew_id": other_crew.id}
+
+    asset = make_asset(tenant, class_code="WAT_HYD", asset_uid="HYD-CREW-1", coords=(-81.33, 48.47))
+    crew_wo = WorkOrder(
+        tenant_id=tenant.id,
+        wo_number="WO-2026-CREW-1",
+        type="reactive",
+        category="repair",
+        priority="high",
+        status="assigned",
+        title="Crew Valve Repair",
+        asset_id=asset.id,
+        location=geojson_to_wkb({"type": "Point", "coordinates": [-81.33, 48.47]}),
+        assigned_to=lead.id,
+        crew_id=crew.id,
+    )
+    private_wo = WorkOrder(
+        tenant_id=tenant.id,
+        wo_number="WO-2026-PRIV-1",
+        type="reactive",
+        category="repair",
+        priority="normal",
+        status="assigned",
+        title="Admin Only Valve Repair",
+        asset_id=asset.id,
+        location=geojson_to_wkb({"type": "Point", "coordinates": [-81.33, 48.47]}),
+        assigned_to=admin_user.id,
+        crew_id=None,
+    )
+    db.session.add_all([crew_wo, private_wo])
+    db.session.flush()
+
+    crew_ins = Inspection(
+        tenant_id=tenant.id,
+        inspection_number="INS-2026-CREW-1",
+        kind="hydrant_flow",
+        status="submitted",
+        asset_id=asset.id,
+        work_order_id=crew_wo.id,
+        performed_at=datetime.now(UTC),
+        performed_by=lead.id,
+        notes="Crew Valve Inspection",
+    )
+    private_ins = Inspection(
+        tenant_id=tenant.id,
+        inspection_number="INS-2026-PRIV-1",
+        kind="hydrant_flow",
+        status="submitted",
+        asset_id=asset.id,
+        work_order_id=private_wo.id,
+        performed_at=datetime.now(UTC),
+        performed_by=admin_user.id,
+        notes="Admin Valve Inspection",
+    )
+    db.session.add_all([crew_ins, private_ins])
+    db.session.add(
+        Comment(
+            tenant_id=tenant.id,
+            entity_type="work_order",
+            entity_id=crew_wo.id,
+            created_by=lead.id,
+            body="Crew comment visible to members",
+        )
+    )
+    db.session.add(
+        Comment(
+            tenant_id=tenant.id,
+            entity_type="work_order",
+            entity_id=private_wo.id,
+            created_by=admin_user.id,
+            body="Private admin comment",
+        )
+    )
+    db.session.commit()
+
+    # Cross-tenant home_crew_id must not leak into user_crew_ids
+    assert user_crew_ids(member) == {crew.id}
+    assert user_crew_ids(home_crew_tech) == {crew.id}
+    assert user_crew_ids(outsider) == set()
+    assert can_view_work_order(member, crew_wo) is True
+    assert can_view_work_order(outsider, crew_wo) is False
+    assert can_view_inspection(member, crew_ins) is True
+    assert can_view_inspection(outsider, crew_ins) is False
+
+    # Non-lead CrewMember sees crew WO across list, detail, dashboard, overlays, and search
+    login_client(client, "acme", "member@acme.io")
+    list_nums = {w["wo_number"] for w in client.get("/api/v1/work-orders").get_json()["items"]}
+    assert "WO-2026-CREW-1" in list_nums
+    assert "WO-2026-PRIV-1" not in list_nums
+
+    assert client.get("/api/v1/work-orders/WO-2026-CREW-1").status_code == 200
+    assert client.get("/api/v1/work-orders/WO-2026-PRIV-1").status_code == 404
+
+    dash = client.get("/api/v1/dashboard").get_json()
+    queue_nums = {w["wo_number"] for w in dash["today_queue"]}
+    assert "WO-2026-CREW-1" in queue_nums
+    assert "WO-2026-PRIV-1" not in queue_nums
+    act_codes = {a["entity_code"] for a in dash["recent_activity"]}
+    assert "WO-2026-CREW-1" in act_codes
+    assert "WO-2026-PRIV-1" not in act_codes
+
+    overlays = client.get("/api/v1/map/overlays?layers=open_wos").get_json()
+    overlay_nums = {f["properties"]["wo_number"] for f in overlays["open_wos"]["features"]}
+    assert "WO-2026-CREW-1" in overlay_nums
+    assert "WO-2026-PRIV-1" not in overlay_nums
+
+    search = client.get("/api/v1/search?q=Valve").get_json()
+    assert [w["wo_number"] for w in search["work_orders"]] == ["WO-2026-CREW-1"]
+    assert [i["inspection_number"] for i in search["inspections"]] == ["INS-2026-CREW-1"]
+
+    client.post("/api/v1/auth/logout")
+
+    # home_crew_id in same tenant also grants visibility
+    login_client(client, "acme", "homecrew@acme.io")
+    assert client.get("/api/v1/work-orders/WO-2026-CREW-1").status_code == 200
+    client.post("/api/v1/auth/logout")
+
+    # Outsider tech (even with a cross-tenant home_crew_id) cannot see crew WO
+    login_client(client, "acme", "outsider@acme.io")
+    assert client.get("/api/v1/work-orders/WO-2026-CREW-1").status_code == 404
+    out_list = {w["wo_number"] for w in client.get("/api/v1/work-orders").get_json()["items"]}
+    assert "WO-2026-CREW-1" not in out_list
+    out_search = client.get("/api/v1/search?q=Valve").get_json()
+    assert out_search["work_orders"] == []
+    assert out_search["inspections"] == []

@@ -133,3 +133,39 @@ def test_cross_tenant_list_isolated(app, client, admin_user):
     body = client.get("/api/v1/users").get_json()
     emails = {u["email"] for u in body["items"]}
     assert "ghost@globex.io" not in emails
+
+
+def test_demo_admin_protected_from_deactivate_delete_and_role_strip(app, client):
+    demo_tenant = make_tenant(slug="demo", name="City of Timmins (Demo)")
+    demo_admin = make_user(demo_tenant, email="admin@demo.citywater.io", role_codes=["admin"])
+    # Create a second active admin so last_admin guard would not interfere.
+    second_admin = make_user(demo_tenant, email="admin2@demo.citywater.io", role_codes=["admin"])
+    db.session.commit()
+
+    login_client(client, "demo", second_admin.email)
+
+    resp_deactivate = client.patch(
+        f"/api/v1/users/{demo_admin.user_uid}",
+        json={"is_active": False},
+    )
+    assert resp_deactivate.status_code == 403
+    assert resp_deactivate.get_json()["error"]["code"] == "demo_account_protected"
+
+    resp_delete = client.delete(f"/api/v1/users/{demo_admin.user_uid}")
+    assert resp_delete.status_code == 403
+    assert resp_delete.get_json()["error"]["code"] == "demo_account_protected"
+
+    resp_demote = client.post(
+        f"/api/v1/users/{demo_admin.user_uid}/roles",
+        json={"role_codes": ["supervisor"]},
+    )
+    assert resp_demote.status_code == 403
+    assert resp_demote.get_json()["error"]["code"] == "demo_account_protected"
+
+    # Keeping admin role attached remains allowed
+    resp_keep_admin = client.post(
+        f"/api/v1/users/{demo_admin.user_uid}/roles",
+        json={"role_codes": ["admin", "supervisor"]},
+    )
+    assert resp_keep_admin.status_code == 200
+    assert {"admin", "supervisor"} == {r["code"] for r in resp_keep_admin.get_json()["roles"]}

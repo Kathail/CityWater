@@ -13,6 +13,9 @@ _ALLOWED_LOGO_PREFIXES = (
 )
 
 
+_FORBIDDEN_SETTINGS_KEYS = frozenset({"scada_webhook_secret", "scada_auto_intake"})
+
+
 class TenantRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -22,6 +25,14 @@ class TenantRead(BaseModel):
     settings: dict[str, Any]
     created_at: datetime
     updated_at: datetime
+
+    @field_validator("settings", mode="after")
+    @classmethod
+    def _redact_secrets(cls, value: dict[str, Any]) -> dict[str, Any]:
+        redacted = dict(value or {})
+        raw_secret = redacted.pop("scada_webhook_secret", None)
+        redacted["scada_webhook_configured"] = bool(raw_secret)
+        return redacted
 
 
 class TenantUpdate(BaseModel):
@@ -33,6 +44,13 @@ class TenantUpdate(BaseModel):
     def _validate_settings(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
         if value is None:
             return None
+        forbidden = _FORBIDDEN_SETTINGS_KEYS.intersection(value.keys())
+        if forbidden:
+            keys = ", ".join(sorted(forbidden))
+            raise ValueError(
+                f"settings keys ({keys}) cannot be modified via general tenant settings; "
+                "use POST /api/v1/scada/webhook-secret"
+            )
         logo = value.get("logo_url")
         if logo is not None and logo != "":
             if not isinstance(logo, str):
@@ -46,4 +64,10 @@ class TenantUpdate(BaseModel):
         units = value.get("units")
         if units is not None and units not in {"metric", "imperial"}:
             raise ValueError("settings.units must be 'metric' or 'imperial'")
+        portal_enabled = value.get("citizen_portal_enabled")
+        if portal_enabled is not None and not isinstance(portal_enabled, bool):
+            raise ValueError("settings.citizen_portal_enabled must be a boolean")
+        locale = value.get("locale")
+        if locale is not None and not isinstance(locale, str):
+            raise ValueError("settings.locale must be a string")
         return value

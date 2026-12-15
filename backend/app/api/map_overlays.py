@@ -19,7 +19,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from app.errors import ValidationError
 from app.extensions import db
 from app.models import Asset, Inspection, ServiceArea, ServiceRequest, WorkOrder
-from app.services.permissions import user_roles
+from app.services.permissions import visible_work_order_clause
 
 map_overlays_bp = Blueprint("map_overlays", __name__, url_prefix="/api/v1/map")
 
@@ -153,8 +153,7 @@ def _wo_features(*, envelope: Any | None = None) -> dict[str, Any]:
                 and_(WorkOrder.location.is_(None), func.ST_Intersects(Asset.geom, envelope)),
             )
         )
-    if not (user_roles(current_user) & {"admin", "supervisor", "readonly"}):
-        stmt = stmt.where(WorkOrder.assigned_to == current_user.id)
+    stmt = stmt.where(visible_work_order_clause(current_user))
     rows = db.session.execute(stmt.order_by(WorkOrder.created_at.desc()).limit(_MAX_OVERLAY_FEATURES)).all()
 
     features: list[dict[str, Any]] = []

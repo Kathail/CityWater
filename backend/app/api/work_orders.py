@@ -66,6 +66,7 @@ from app.services.permissions import (
     is_supervisor_or_admin,
     require_roles,
     user_roles,
+    visible_work_order_clause,
 )
 from app.services.resolve import resolve_work_order
 from app.services.sse import publish_tenant_event
@@ -522,8 +523,7 @@ def list_work_orders():
         like = f"%{q}%"
         stmt = stmt.where((WorkOrder.wo_number.ilike(like)) | (WorkOrder.title.ilike(like)))
 
-    if not _is_supervisor_or_admin() and "readonly" not in _user_roles():
-        stmt = stmt.where(WorkOrder.assigned_to == current_user.id)
+    stmt = stmt.where(visible_work_order_clause(current_user))
 
     total = db.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     items = db.session.scalars(

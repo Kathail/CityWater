@@ -16,6 +16,15 @@ from app.services.permissions import require_roles
 
 tenant_bp = Blueprint("tenant", __name__, url_prefix="/api/v1/tenant")
 
+_GENERAL_SETTINGS_KEYS = frozenset(
+    {
+        "locale",
+        "logo_url",
+        "units",
+        "citizen_portal_enabled",
+    }
+)
+
 
 def _tenant_payload(t: Tenant) -> dict:
     return TenantRead.model_validate(t).model_dump(mode="json")
@@ -47,16 +56,15 @@ def update_tenant():
     if data.name is not None:
         tenant.name = data.name
     if data.settings is not None:
-        # Preserve managed per-tenant AssetClass overrides and CBA rules so
-        # general tenant settings updates never clobber or bypass schema validation on them.
-        existing_overrides = (tenant.settings or {}).get("asset_class_overrides")
-        existing_cba = (tenant.settings or {}).get("cba_rules")
-        merged_settings = {k: v for k, v in data.settings.items() if k not in {"asset_class_overrides", "cba_rules"}}
-        if existing_overrides is not None:
-            merged_settings["asset_class_overrides"] = existing_overrides
-        if existing_cba is not None:
-            merged_settings["cba_rules"] = existing_cba
+        # Merge only allowlisted general settings onto existing tenant.settings so
+        # managed keys (scada_webhook_secret, scada_auto_intake, asset_class_overrides,
+        # cba_rules) are never wiped or overwritten through general settings updates.
+        merged_settings = dict(tenant.settings or {})
+        for key in _GENERAL_SETTINGS_KEYS:
+            if key in data.settings:
+                merged_settings[key] = data.settings[key]
         tenant.settings = merged_settings
+        flag_modified(tenant, "settings")
 
     db.session.commit()
     return jsonify(_tenant_payload(tenant))

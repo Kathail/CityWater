@@ -44,6 +44,7 @@ def _mvt_response(body: bytes) -> Response:
             headers={
                 "Cache-Control": _MVT_CACHE_CONTROL,
                 "ETag": etag_header,
+                "Vary": "Cookie",
             },
         )
     return Response(
@@ -52,6 +53,7 @@ def _mvt_response(body: bytes) -> Response:
         headers={
             "Cache-Control": _MVT_CACHE_CONTROL,
             "ETag": etag_header,
+            "Vary": "Cookie",
             "Content-Length": str(len(body)),
         },
     )

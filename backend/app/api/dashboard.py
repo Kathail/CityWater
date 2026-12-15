@@ -26,7 +26,7 @@ from app.models import (
     WorkOrderAsset,
     WorkOrderTimeLog,
 )
-from app.services.permissions import user_roles
+from app.services.permissions import user_roles, visible_work_order_clause
 
 dashboard_bp = Blueprint("dashboard", __name__, url_prefix="/api/v1/dashboard")
 
@@ -186,13 +186,13 @@ def _sr_kpis(week_ago: datetime, month_ago: datetime) -> dict[str, Any]:
 
 
 def _today_queue(today_start: datetime, now: datetime) -> list[dict[str, Any]]:
-    """WOs assigned to *me* that are scheduled for today or already in
-    progress / on hold / overdue. Capped at 8 to keep the panel tight."""
+    """Visible WOs scheduled for today or already in progress / on hold / overdue.
+    Capped at 8 to keep the panel tight."""
     today_end = today_start + timedelta(days=1)
     rows = db.session.scalars(
         select(WorkOrder)
         .where(
-            WorkOrder.assigned_to == current_user.id,
+            visible_work_order_clause(current_user),
             WorkOrder.status.in_(("assigned", "in_progress", "on_hold")),
             or_(
                 WorkOrder.scheduled_for.is_(None),
@@ -272,14 +272,15 @@ def _recent_activity(since: datetime) -> list[dict[str, Any]]:
     )
 
     if restricted:
-        visible_wo_ids = select(WorkOrder.id).where(WorkOrder.assigned_to == current_user.id)
+        wo_visible = visible_work_order_clause(current_user)
+        visible_wo_ids = select(WorkOrder.id).where(wo_visible)
         visible_ins_ids = (
             select(Inspection.id)
             .outerjoin(WorkOrder, Inspection.work_order_id == WorkOrder.id)
             .where(
                 or_(
                     Inspection.performed_by == current_user.id,
-                    WorkOrder.assigned_to == current_user.id,
+                    wo_visible,
                 )
             )
         )
@@ -291,14 +292,14 @@ def _recent_activity(since: datetime) -> list[dict[str, Any]]:
             )
         )
 
-        visible_wo_id_strs = select(cast(WorkOrder.id, String)).where(WorkOrder.assigned_to == current_user.id)
+        visible_wo_id_strs = select(cast(WorkOrder.id, String)).where(wo_visible)
         visible_ins_id_strs = (
             select(cast(Inspection.id, String))
             .outerjoin(WorkOrder, Inspection.work_order_id == WorkOrder.id)
             .where(
                 or_(
                     Inspection.performed_by == current_user.id,
-                    WorkOrder.assigned_to == current_user.id,
+                    wo_visible,
                 )
             )
         )
@@ -414,10 +415,12 @@ def _activity_code_lookup(comment_rows, audit_rows, *, restricted: bool = False)
 
     out: dict[tuple[str, int], str] = {}
 
+    wo_visible = visible_work_order_clause(current_user) if restricted else None
+
     if "work_order" in by_type:
         wo_stmt = select(WorkOrder.id, WorkOrder.wo_number).where(WorkOrder.id.in_(by_type["work_order"]))
-        if restricted:
-            wo_stmt = wo_stmt.where(WorkOrder.assigned_to == current_user.id)
+        if restricted and wo_visible is not None:
+            wo_stmt = wo_stmt.where(wo_visible)
         rows = db.session.execute(wo_stmt).all()
         for wo_id, code in rows:
             out[("work_order", wo_id)] = code
@@ -429,11 +432,11 @@ def _activity_code_lookup(comment_rows, audit_rows, *, restricted: bool = False)
             out[("service_request", sr_id)] = code
     if "inspection" in by_type:
         ins_stmt = select(Inspection.id, Inspection.inspection_number).where(Inspection.id.in_(by_type["inspection"]))
-        if restricted:
+        if restricted and wo_visible is not None:
             ins_stmt = ins_stmt.outerjoin(WorkOrder, Inspection.work_order_id == WorkOrder.id).where(
                 or_(
                     Inspection.performed_by == current_user.id,
-                    WorkOrder.assigned_to == current_user.id,
+                    wo_visible,
                 )
             )
         rows = db.session.execute(ins_stmt).all()

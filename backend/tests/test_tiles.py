@@ -154,17 +154,20 @@ def test_tiles_etag_304_and_cache_control(admin_client, tenant):
         assert "private" in cc
         assert "max-age=30" in cc
         assert "stale-while-revalidate=60" in cc
+        assert r1.headers.get("Vary") == "Cookie"
         etag = r1.headers.get("ETag")
         assert etag and etag.startswith('"') and etag.endswith('"')
 
         r2 = admin_client.get(url, headers={"If-None-Match": etag})
         assert r2.status_code == 304
         assert r2.headers.get("ETag") == etag
+        assert r2.headers.get("Vary") == "Cookie"
         assert r2.data == b""
 
         # Weak ETag form also matches per RFC 9110
         r3 = admin_client.get(url, headers={"If-None-Match": f"W/{etag}"})
         assert r3.status_code == 304
+        assert r3.headers.get("Vary") == "Cookie"
 
 
 def test_services_and_streets_tiles_short_circuit_below_minzoom(admin_client, tenant, monkeypatch):

@@ -273,6 +273,7 @@ def get_compliance():
 
 @planner_bp.post("/cluster-preview")
 @login_required
+@require_roles("admin", "supervisor", "readonly")
 def cluster_preview():
     data = _validate(ClusterPreviewRequest, request.get_json(silent=True) or {})
     result = preview_route_clusters(

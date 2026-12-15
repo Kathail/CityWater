@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.api import validate_request as _validate
-from app.errors import AuthError, ConflictError
+from app.errors import AuthError, ConflictError, ForbiddenError, NotFoundError
 from app.extensions import csrf, db, limiter
 from app.models import Role, Tenant, User, UserRole
 from app.schemas.auth import (
@@ -64,10 +64,21 @@ def _login_limit() -> str:
     return current_app.config["SETTINGS"].rate_limit_login
 
 
+def _demo_login_limit() -> str:
+    return current_app.config["SETTINGS"].rate_limit_demo_login
+
+
 @auth_bp.post("/register-tenant")
 @csrf.exempt
 @limiter.limit(_register_limit)
 def register_tenant():
+    settings = current_app.config["SETTINGS"]
+    if not settings.effective_allow_public_registration:
+        raise ForbiddenError(
+            "self-serve registration is disabled during managed onboarding",
+            code="registration_closed",
+        )
+
     data = _validate(RegisterTenantRequest, request.get_json(silent=True) or {})
 
     # justified: unauthenticated tenant onboarding checks global Tenant.slug uniqueness before any tenant exists
@@ -220,6 +231,53 @@ def login():
     return jsonify({"user": _user_payload(user), "tenant": _tenant_payload(tenant)})
 
 
+@auth_bp.post("/demo-session")
+@csrf.exempt
+@limiter.limit(_demo_login_limit)
+def demo_session():
+    settings = current_app.config["SETTINGS"]
+    demo_slug = (settings.demo_tenant_slug or "").strip()
+    demo_email = (settings.demo_admin_email or "").strip().lower()
+    if not demo_slug or not demo_email:
+        raise NotFoundError("demo sandbox is not available", code="demo_unavailable")
+
+    # justified: unauthenticated demo login resolves demo tenant by slug and scopes User lookup by tenant.id
+    g.skip_tenant_filter = True
+
+    tenant = db.session.scalar(select(Tenant).where(Tenant.slug == demo_slug))
+    if not tenant:
+        raise NotFoundError("demo sandbox is not available", code="demo_unavailable")
+
+    user = db.session.scalar(
+        select(User)
+        .where(
+            User.tenant_id == tenant.id,
+            User.email == demo_email,
+            User.deleted_at.is_(None),
+        )
+        .execution_options(populate_existing=True)
+    )
+    if not user or not user.is_active or user.deleted_at is not None:
+        raise AuthError("demo account is unavailable", code="demo_unavailable")
+
+    user.last_login_at = datetime.now(UTC)
+
+    emit_event(
+        action="demo_login",
+        entity_type="User",
+        entity_id=str(user.id),
+        tenant_id=user.tenant_id,
+        user_id=user.id,
+    )
+    db.session.commit()
+    db.session.refresh(user)
+
+    session.clear()
+    login_user(user)
+
+    return jsonify({"user": _user_payload(user), "tenant": _tenant_payload(tenant)})
+
+
 @auth_bp.post("/logout")
 @login_required
 def logout():
@@ -249,8 +307,20 @@ def me():
 @login_required
 @limiter.limit(_login_limit)
 def change_password():
-    data = _validate(PasswordChangeRequest, request.get_json(silent=True) or {})
     user = current_user._get_current_object()
+    settings = current_app.config["SETTINGS"]
+    tenant = db.session.get(Tenant, user.tenant_id)
+    demo_slug = (settings.demo_tenant_slug or "").strip().lower()
+    demo_email = (settings.demo_admin_email or "").strip().lower()
+    if (tenant is not None and demo_slug and tenant.slug.lower() == demo_slug) or (
+        demo_email and user.email.lower() == demo_email
+    ):
+        raise ForbiddenError(
+            "password cannot be changed in the public demo sandbox",
+            code="demo_account_protected",
+        )
+
+    data = _validate(PasswordChangeRequest, request.get_json(silent=True) or {})
     if not verify_password(user.password_hash, data.current):
         raise AuthError("current password is incorrect", code="bad_credentials")
     user.password_hash = hash_password(data.new)

@@ -191,8 +191,20 @@ def test_spatial_cluster_preview_and_commit(app, tenant, admin_client, superviso
     db.session.add(crew)
     db.session.commit()
 
+    # Tech cannot access planner cluster-preview (admin/supervisor/readonly only)
+    r_prev_forbid = tech_client.post(
+        "/api/v1/planner/cluster-preview",
+        json={
+            "class_code": "WAT_HYD",
+            "status_filter": "overdue",
+            "max_stops_per_route": 10,
+            "max_radius_m": 1200,
+        },
+    )
+    assert r_prev_forbid.status_code == 403
+
     # Preview does NOT create any WorkOrders
-    r_prev = tech_client.post(
+    r_prev = supervisor_client.post(
         "/api/v1/planner/cluster-preview",
         json={
             "class_code": "WAT_HYD",

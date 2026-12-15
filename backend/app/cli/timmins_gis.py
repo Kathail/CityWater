@@ -23,6 +23,7 @@ import httpx
 from flask import Flask, current_app, has_app_context
 from flask.cli import with_appcontext
 from sqlalchemy import delete, func, select, text, update
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.extensions import db
 from app.models import (
@@ -69,12 +70,16 @@ from app.models import (
     WorkOrderTimeLog,
     WoTemplate,
 )
+from app.services.auth import hash_password
 from app.services.gis import normalize_gis_text, purge_tenant_gis_cache
+from app.utils.uids import generate_user_uid
 
 logger = logging.getLogger(__name__)
 
 # Only the public `/try-demo` sandbox tenant may be wiped by default.
 DEMO_TENANT_SLUG = "demo"
+DEMO_ADMIN_EMAIL = "admin@demo.citywater.io"
+DEMO_ADMIN_PASSWORD = "DemoPassword123!"
 
 # Timmins, Ontario (StatCan CSD 3556027) bounding box & community centroids
 TIMMINS_CSD_CODE = "3556027"
@@ -174,10 +179,14 @@ def wipe_tenant_operational_data(
     Safeguard: non-`demo` tenants require `allow_non_demo=True` outside the
     `test` environment (and when explicitly set to `False`).
     """
-    if tenant.slug != DEMO_TENANT_SLUG:
+    settings_obj = current_app.config.get("SETTINGS") if has_app_context() else None
+    demo_slug = getattr(settings_obj, "demo_tenant_slug", DEMO_TENANT_SLUG) or DEMO_TENANT_SLUG
+    demo_admin_email = (getattr(settings_obj, "demo_admin_email", DEMO_ADMIN_EMAIL) or DEMO_ADMIN_EMAIL).strip().lower()
+    is_demo_tenant = tenant.slug == demo_slug
+
+    if not is_demo_tenant:
         if allow_non_demo is None:
-            settings = current_app.config.get("SETTINGS") if has_app_context() else None
-            env = getattr(settings, "environment", "") if settings else ""
+            env = getattr(settings_obj, "environment", "") if settings_obj else ""
             allowed = env == "test"
         else:
             allowed = bool(allow_non_demo)
@@ -193,15 +202,22 @@ def wipe_tenant_operational_data(
         # justified: CLI wipe scoped explicitly to target tenant_id
         select(Role.id).where(Role.tenant_id == tid, Role.code == "admin").execution_options(skip_tenant_filter=True)
     )
+    if admin_role_id is None and is_demo_tenant:
+        admin_role = Role(tenant_id=tid, code="admin", name="Administrator")
+        db.session.add(admin_role)
+        db.session.flush()
+        admin_role_id = admin_role.id
+
     keep_user_id: int | None = None
-    if keep_email:
+    target_email = keep_email.strip().lower() if keep_email else (demo_admin_email if is_demo_tenant else None)
+    if target_email:
         keep_user_id = db.session.scalar(
             select(User.id)
-            .where(User.tenant_id == tid, User.email == keep_email.strip().lower())
+            .where(User.tenant_id == tid, User.email == target_email)
             # justified: CLI wipe scoped explicitly to target tenant_id
-            .execution_options(skip_tenant_filter=True)
+            .execution_options(skip_tenant_filter=True, include_deleted=True)
         )
-    if keep_user_id is None and admin_role_id is not None:
+    if keep_user_id is None and not is_demo_tenant and admin_role_id is not None:
         keep_user_id = db.session.scalar(
             select(User.id)
             .join(UserRole, UserRole.user_id == User.id)
@@ -285,9 +301,46 @@ def wipe_tenant_operational_data(
         del_users_subq = select(User.id).where(User.tenant_id == tid, User.id != keep_user_id)
         _del("user_role", delete(UserRole).where(UserRole.user_id.in_(del_users_subq)))
         _del("user", delete(User).where(User.tenant_id == tid, User.id != keep_user_id))
+    elif is_demo_tenant:
+        del_users_subq = select(User.id).where(User.tenant_id == tid)
+        _del("user_role", delete(UserRole).where(UserRole.user_id.in_(del_users_subq)))
+        _del("user", delete(User).where(User.tenant_id == tid))
     else:
         counts["user_role"] = 0
         counts["user"] = 0
+
+    if is_demo_tenant:
+        demo_user = db.session.scalar(
+            select(User)
+            .where(User.tenant_id == tid, User.email == demo_admin_email)
+            # justified: CLI wipe restores canonical demo admin scoped explicitly to target tenant_id
+            .execution_options(skip_tenant_filter=True, include_deleted=True)
+        )
+        if demo_user is None:
+            demo_user = User(
+                tenant_id=tid,
+                user_uid=generate_user_uid(),
+                email=demo_admin_email,
+                password_hash=hash_password(DEMO_ADMIN_PASSWORD),
+                full_name="Timmins Demo Admin",
+                is_active=True,
+                deleted_at=None,
+            )
+            db.session.add(demo_user)
+            db.session.flush()
+        else:
+            demo_user.is_active = True
+            demo_user.deleted_at = None
+            demo_user.password_hash = hash_password(DEMO_ADMIN_PASSWORD)
+        if admin_role_id is not None:
+            has_admin_role = db.session.scalar(
+                select(UserRole.user_id)
+                .where(UserRole.user_id == demo_user.id, UserRole.role_id == admin_role_id)
+                # justified: CLI wipe verifies admin role attachment scoped to target demo user
+                .execution_options(skip_tenant_filter=True)
+            )
+            if has_admin_role is None:
+                db.session.add(UserRole(user_id=demo_user.id, role_id=admin_role_id))
 
     _del("audit_log", delete(AuditLog).where(AuditLog.tenant_id == tid))
     _del("tenant_sequence", delete(TenantSequence).where(TenantSequence.tenant_id == tid))
@@ -297,6 +350,7 @@ def wipe_tenant_operational_data(
     settings.pop("asset_class_overrides", None)
     settings.pop("cba_rules", None)
     tenant.settings = settings
+    flag_modified(tenant, "settings")
 
     db.session.commit()
     counts["redis_keys_flushed"] = purge_tenant_gis_cache(tid)

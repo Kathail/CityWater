@@ -24,9 +24,10 @@ from flask import Blueprint, Response, jsonify, request, stream_with_context
 from flask_login import current_user, login_required
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import noload
 
 from app.api import validate_request as _validate
-from app.errors import ConflictError, NotFoundError, ValidationError
+from app.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.extensions import db
 from app.models import (
     CallerNotificationLog,
@@ -68,7 +69,14 @@ from app.services.dispatch import (
 from app.services.email import send_caller_update_email
 from app.services.geometry import geojson_to_wkb, wkb_to_geojson
 from app.services.notifications import notify_work_order_assigned
-from app.services.permissions import can_view_work_order, require_roles
+from app.services.permissions import (
+    can_view_work_order,
+    is_supervisor_or_admin,
+    require_roles,
+    user_crew_ids,
+    user_roles,
+    visible_work_order_clause,
+)
 from app.services.sse import publish_tenant_event, stream_tenant_events
 from app.services.wo_number import next_wo_number
 
@@ -78,7 +86,11 @@ dispatch_bp = Blueprint("dispatch", __name__, url_prefix="/api/v1/dispatch")
 events_bp = Blueprint("events", __name__, url_prefix="/api/v1/events")
 
 
-def _hydrate_dispatch_crews(crews: list[Crew]) -> list[dict[str, Any]]:
+def _hydrate_dispatch_crews(
+    crews: list[Crew],
+    *,
+    viewer_crew_ids: set[int] | None = None,
+) -> list[dict[str, Any]]:
     if not crews:
         return []
     crew_ids = [c.id for c in crews]
@@ -95,15 +107,22 @@ def _hydrate_dispatch_crews(crews: list[Crew]) -> list[dict[str, Any]]:
         ).all()
         lead_names = {uid: name for uid, name in rows}
 
-    wo_meta: dict[int, tuple[str, str]] = {}
+    visible_wo_meta: dict[int, tuple[str, str]] = {}
     if active_wo_ids:
-        wo_rows = db.session.execute(
-            select(WorkOrder.id, WorkOrder.wo_number, WorkOrder.title).where(
+        effective_crew_ids = viewer_crew_ids
+        if effective_crew_ids is None and not (user_roles(current_user) & {"admin", "supervisor", "readonly"}):
+            effective_crew_ids = user_crew_ids(current_user)
+        wo_rows = db.session.scalars(
+            select(WorkOrder)
+            .options(noload(WorkOrder.asset_obj))
+            .where(
                 WorkOrder.id.in_(active_wo_ids),
                 WorkOrder.tenant_id == current_user.tenant_id,
             )
         ).all()
-        wo_meta = {wid: (wnum, wtitle) for wid, wnum, wtitle in wo_rows}
+        for wo in wo_rows:
+            if can_view_work_order(current_user, wo, crew_ids=effective_crew_ids):
+                visible_wo_meta[wo.id] = (wo.wo_number, wo.title)
 
     member_rows = db.session.execute(
         select(CrewMember.crew_id, User)
@@ -120,9 +139,15 @@ def _hydrate_dispatch_crews(crews: list[Crew]) -> list[dict[str, Any]]:
 
     out: list[dict[str, Any]] = []
     for c in crews:
-        active_num, active_title = (
-            wo_meta.get(c.active_work_order_id, (None, None)) if c.active_work_order_id else (None, None)
-        )
+        if c.active_work_order_id is not None and c.active_work_order_id in visible_wo_meta:
+            active_wo_id: int | None = c.active_work_order_id
+            active_num: str | None
+            active_title: str | None
+            active_num, active_title = visible_wo_meta[c.active_work_order_id]
+        else:
+            active_wo_id = None
+            active_num = None
+            active_title = None
         item = CrewDispatchRead(
             id=c.id,
             name=c.name,
@@ -134,7 +159,7 @@ def _hydrate_dispatch_crews(crews: list[Crew]) -> list[dict[str, Any]]:
             equipment_kits=list(c.equipment_kits or []),
             current_location=wkb_to_geojson(c.current_location),
             status_updated_at=c.status_updated_at,
-            active_work_order_id=c.active_work_order_id,
+            active_work_order_id=active_wo_id,
             active_work_order_number=active_num,
             active_work_order_title=active_title,
             members=members_by_crew.get(c.id, []),
@@ -143,7 +168,11 @@ def _hydrate_dispatch_crews(crews: list[Crew]) -> list[dict[str, Any]]:
     return out
 
 
-def _hydrate_handoffs(entries: list[DispatchHandoffLog]) -> list[dict[str, Any]]:
+def _hydrate_handoffs(
+    entries: list[DispatchHandoffLog],
+    *,
+    viewer_crew_ids: set[int] | None = None,
+) -> list[dict[str, Any]]:
     if not entries:
         return []
     user_ids: set[int] = set()
@@ -180,18 +209,31 @@ def _hydrate_handoffs(entries: list[DispatchHandoffLog]) -> list[dict[str, Any]]
         ).all()
         sr_numbers = {sid: snum for sid, snum in sr_rows}
 
-    wo_numbers: dict[int, str] = {}
+    visible_wo_numbers: dict[int, str] = {}
     if wo_ids:
-        wo_rows = db.session.execute(
-            select(WorkOrder.id, WorkOrder.wo_number).where(
+        effective_crew_ids = viewer_crew_ids
+        if effective_crew_ids is None and not (user_roles(current_user) & {"admin", "supervisor", "readonly"}):
+            effective_crew_ids = user_crew_ids(current_user)
+        wo_rows = db.session.scalars(
+            select(WorkOrder)
+            .options(noload(WorkOrder.asset_obj))
+            .where(
                 WorkOrder.id.in_(wo_ids),
                 WorkOrder.tenant_id == current_user.tenant_id,
             )
         ).all()
-        wo_numbers = {wid: wnum for wid, wnum in wo_rows}
+        for wo in wo_rows:
+            if can_view_work_order(current_user, wo, crew_ids=effective_crew_ids):
+                visible_wo_numbers[wo.id] = wo.wo_number
 
     out: list[dict[str, Any]] = []
     for e in entries:
+        if e.work_order_id is not None and e.work_order_id in visible_wo_numbers:
+            wo_id: int | None = e.work_order_id
+            wo_num: str | None = visible_wo_numbers[e.work_order_id]
+        else:
+            wo_id = None
+            wo_num = None
         model = DispatchHandoffRead(
             id=e.id,
             entry_type=e.entry_type,
@@ -202,8 +244,8 @@ def _hydrate_handoffs(entries: list[DispatchHandoffLog]) -> list[dict[str, Any]]
             on_call_user_name=user_names.get(e.on_call_user_id) if e.on_call_user_id is not None else None,
             service_request_id=e.service_request_id,
             sr_number=sr_numbers.get(e.service_request_id) if e.service_request_id is not None else None,
-            work_order_id=e.work_order_id,
-            wo_number=wo_numbers.get(e.work_order_id) if e.work_order_id is not None else None,
+            work_order_id=wo_id,
+            wo_number=wo_num,
             created_by=e.created_by,
             created_by_name=user_names.get(e.created_by),
             acknowledged_at=e.acknowledged_at,
@@ -309,9 +351,12 @@ def events_stream():
 def get_dispatch_board():
     """Unified live dispatcher board payload."""
     now = datetime.now(UTC)
+    viewer_crew_ids: set[int] | None = (
+        None if (user_roles(current_user) & {"admin", "supervisor", "readonly"}) else user_crew_ids(current_user)
+    )
 
     crews = list(db.session.scalars(select(Crew).where(Crew.is_active.is_(True)).order_by(Crew.name)).all())
-    hydrated_crews = _hydrate_dispatch_crews(crews)
+    hydrated_crews = _hydrate_dispatch_crews(crews, viewer_crew_ids=viewer_crew_ids)
     crew_name_by_id = {c["id"]: c["name"] for c in hydrated_crews}
 
     # Incoming queue: new & triaged service requests
@@ -389,12 +434,15 @@ def get_dispatch_board():
     wo_rows = list(
         db.session.scalars(
             select(WorkOrder)
-            .where(WorkOrder.status.in_(("open", "assigned", "in_progress", "on_hold")))
+            .where(
+                WorkOrder.status.in_(("open", "assigned", "in_progress", "on_hold")),
+                visible_work_order_clause(current_user),
+            )
             .order_by(WorkOrder.created_at.desc())
             .limit(100)
         ).all()
     )
-    visible_wos = [wo for wo in wo_rows if can_view_work_order(current_user, wo)]
+    visible_wos = [wo for wo in wo_rows if can_view_work_order(current_user, wo, crew_ids=viewer_crew_ids)]
     assignee_ids = {wo.assigned_to for wo in visible_wos if wo.assigned_to is not None}
     assignee_names: dict[int, str] = {}
     if assignee_ids:
@@ -441,7 +489,7 @@ def get_dispatch_board():
             .limit(50)
         ).all()
     )
-    handoff_logs = _hydrate_handoffs(handoff_rows)
+    handoff_logs = _hydrate_handoffs(handoff_rows, viewer_crew_ids=viewer_crew_ids)
 
     unack_handoffs = sum(1 for h in handoff_rows if h.acknowledged_at is None and h.entry_type == "shift_handoff")
     unack_escalations = sum(
@@ -483,6 +531,15 @@ def update_crew_dispatch_status(crew_id: int):
     if crew is None:
         raise NotFoundError(f"crew {crew_id} not found")
 
+    caller_crew_ids: set[int] | None = None
+    if not is_supervisor_or_admin(current_user):
+        caller_crew_ids = user_crew_ids(current_user)
+        if crew.id not in caller_crew_ids:
+            raise ForbiddenError(
+                "you can only update dispatch status for a crew you belong to",
+                code="crew_forbidden",
+            )
+
     data = _validate(CrewDispatchStatusUpdate, request.get_json(silent=True) or {})
     fields = data.model_fields_set
 
@@ -504,16 +561,23 @@ def update_crew_dispatch_status(crew_id: int):
 
     if "active_work_order_id" in fields:
         if data.active_work_order_id is not None:
-            wo_exists = db.session.scalar(
-                select(WorkOrder.id).where(
+            wo = db.session.scalar(
+                select(WorkOrder)
+                .options(noload(WorkOrder.asset_obj))
+                .where(
                     WorkOrder.id == data.active_work_order_id,
                     WorkOrder.tenant_id == current_user.tenant_id,
                 )
             )
-            if wo_exists is None:
+            if wo is None:
                 raise ValidationError(
                     f"work order {data.active_work_order_id} not found",
                     code="unknown_work_order",
+                )
+            if not can_view_work_order(current_user, wo, crew_ids=caller_crew_ids):
+                raise ForbiddenError(
+                    f"work order {data.active_work_order_id} is not accessible to your role",
+                    code="work_order_forbidden",
                 )
         crew.active_work_order_id = data.active_work_order_id
 
@@ -536,7 +600,7 @@ def update_crew_dispatch_status(crew_id: int):
     db.session.commit()
     db.session.refresh(crew)
 
-    payload = _hydrate_dispatch_crews([crew])[0]
+    payload = _hydrate_dispatch_crews([crew], viewer_crew_ids=caller_crew_ids)[0]
     publish_tenant_event(crew.tenant_id, "crew.status_updated", payload)
     return jsonify(payload)
 

@@ -24,7 +24,7 @@ from app.schemas.search import (
     SearchWorkOrderHit,
 )
 from app.services.gis import autocomplete_gis
-from app.services.permissions import user_roles
+from app.services.permissions import user_roles, visible_work_order_clause
 
 search_bp = Blueprint("search", __name__, url_prefix="/api/v1/search")
 
@@ -62,6 +62,7 @@ def global_search():
     prefix = f"{escaped}%"
     roles = user_roles(current_user)
     broad_visibility = bool(roles & {"admin", "supervisor", "readonly"})
+    wo_visible = None if broad_visibility else visible_work_order_clause(current_user)
 
     asset_hits: list[SearchAssetHit] = []
     if "assets" in wanted_types:
@@ -107,8 +108,8 @@ def global_search():
                 )
             )
         )
-        if not broad_visibility:
-            wo_stmt = wo_stmt.where(WorkOrder.assigned_to == current_user.id)
+        if wo_visible is not None:
+            wo_stmt = wo_stmt.where(wo_visible)
         wo_stmt = wo_stmt.order_by(
             case((WorkOrder.wo_number.ilike(prefix, escape="\\"), 0), else_=1),
             WorkOrder.updated_at.desc(),
@@ -174,11 +175,11 @@ def global_search():
                 )
             )
         )
-        if not broad_visibility:
+        if wo_visible is not None:
             ins_stmt = ins_stmt.outerjoin(WorkOrder, Inspection.work_order_id == WorkOrder.id).where(
                 or_(
                     Inspection.performed_by == current_user.id,
-                    WorkOrder.assigned_to == current_user.id,
+                    wo_visible,
                 )
             )
         ins_stmt = ins_stmt.order_by(

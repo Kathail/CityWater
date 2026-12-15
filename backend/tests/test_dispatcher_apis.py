@@ -8,7 +8,7 @@ from flask_migrate import upgrade as flask_migrate_upgrade
 from sqlalchemy import inspect, select
 
 from app.extensions import db
-from app.models import AuditLog, Crew, ServiceRequest, WorkOrder
+from app.models import AuditLog, Crew, CrewMember, DispatchHandoffLog, ServiceRequest, WorkOrder
 from app.services.geometry import geojson_to_wkb
 from app.services.sse import subscribe_tenant
 from tests.conftest import login_client, make_tenant, make_user
@@ -186,7 +186,9 @@ def test_dispatch_board_sorting_sla_and_rbac(app, tenant, admin_user, tech_user,
     assert readonly_user.id is not None
 
 
-def test_crew_status_update_audit_sse_and_tenant_fk_isolation(app, tenant, admin_client, tech_client):
+def test_crew_status_update_audit_sse_and_tenant_fk_isolation(
+    app, tenant, admin_user, tech_user, admin_client, tech_client
+):
     other_tenant = make_tenant(slug="beta", name="Beta Water")
     other_wo = WorkOrder(
         tenant_id=other_tenant.id,
@@ -198,6 +200,7 @@ def test_crew_status_update_audit_sse_and_tenant_fk_isolation(app, tenant, admin
         title="Other Tenant WO",
     )
     crew = _make_crew(tenant.id, "Crew 1")
+    other_crew = _make_crew(tenant.id, "Crew 2")
     wo = WorkOrder(
         tenant_id=tenant.id,
         wo_number="WO-2026-00020",
@@ -206,8 +209,19 @@ def test_crew_status_update_audit_sse_and_tenant_fk_isolation(app, tenant, admin
         priority="normal",
         status="open",
         title="Own Tenant WO",
+        crew_id=crew.id,
     )
-    db.session.add_all([other_wo, wo])
+    hidden_wo = WorkOrder(
+        tenant_id=tenant.id,
+        wo_number="WO-2026-00021",
+        type="reactive",
+        category="repair",
+        priority="normal",
+        status="open",
+        title="Admin Only WO",
+        assigned_to=admin_user.id,
+    )
+    db.session.add_all([other_wo, wo, hidden_wo, CrewMember(crew_id=crew.id, user_id=tech_user.id)])
     db.session.commit()
 
     # Cross-tenant active_work_order_id rejected
@@ -216,6 +230,22 @@ def test_crew_status_update_audit_sse_and_tenant_fk_isolation(app, tenant, admin
         json={"active_work_order_id": other_wo.id},
     )
     assert bad_resp.status_code == 422
+
+    # Tech forbidden from mutating a crew they do not belong to
+    forbid_crew_resp = tech_client.patch(
+        f"/api/v1/dispatch/crews/{other_crew.id}/status",
+        json={"dispatch_status": "on_site"},
+    )
+    assert forbid_crew_resp.status_code == 403
+    assert forbid_crew_resp.get_json()["error"]["code"] == "crew_forbidden"
+
+    # Tech forbidden from binding an active_work_order_id they cannot view
+    forbid_wo_resp = tech_client.patch(
+        f"/api/v1/dispatch/crews/{crew.id}/status",
+        json={"active_work_order_id": hidden_wo.id},
+    )
+    assert forbid_wo_resp.status_code == 403
+    assert forbid_wo_resp.get_json()["error"]["code"] == "work_order_forbidden"
 
     with subscribe_tenant(tenant.id) as q_own, subscribe_tenant(other_tenant.id) as q_other:
         resp = tech_client.patch(
@@ -377,6 +407,7 @@ def test_handoff_logs_escalation_ack_and_tenant_checks(
         priority="emergency",
         status="in_progress",
         title="Main break on Cedar St",
+        assigned_to=tech_user.id,
     )
     db.session.add(wo)
     db.session.commit()
@@ -499,3 +530,110 @@ def test_migration_0045_downgrade_and_upgrade_reversible(app):
         "status_updated_at",
         "active_work_order_id",
     } <= crew_cols_after_up
+
+
+def test_dispatch_board_redacts_hidden_work_orders_for_tech(
+    app, tenant, admin_user, tech_user, admin_client, tech_client
+):
+    crew_mine = _make_crew(tenant.id, "Crew Mine", dispatch_status="on_site")
+    crew_other = _make_crew(tenant.id, "Crew Other", dispatch_status="on_site")
+
+    wo_visible = WorkOrder(
+        tenant_id=tenant.id,
+        wo_number="WO-2026-VIS-1",
+        type="reactive",
+        category="repair",
+        priority="high",
+        status="in_progress",
+        title="Visible Crew Repair",
+        assigned_to=admin_user.id,
+        crew_id=crew_mine.id,
+    )
+    wo_hidden = WorkOrder(
+        tenant_id=tenant.id,
+        wo_number="WO-2026-HID-1",
+        type="reactive",
+        category="repair",
+        priority="emergency",
+        status="in_progress",
+        title="Confidential Admin Repair",
+        assigned_to=admin_user.id,
+        crew_id=crew_other.id,
+    )
+    db.session.add_all([wo_visible, wo_hidden, CrewMember(crew_id=crew_mine.id, user_id=tech_user.id)])
+    db.session.flush()
+
+    crew_mine.active_work_order_id = wo_visible.id
+    crew_other.active_work_order_id = wo_hidden.id
+
+    h_visible = DispatchHandoffLog(
+        tenant_id=tenant.id,
+        entry_type="shift_handoff",
+        severity="info",
+        summary="Crew mine handoff",
+        work_order_id=wo_visible.id,
+        created_by=admin_user.id,
+    )
+    h_hidden = DispatchHandoffLog(
+        tenant_id=tenant.id,
+        entry_type="shift_handoff",
+        severity="urgent",
+        summary="Other crew handoff",
+        work_order_id=wo_hidden.id,
+        created_by=admin_user.id,
+    )
+    db.session.add_all([h_visible, h_hidden])
+    db.session.commit()
+
+    # Admin sees full active WO metadata on both crews and both handoffs
+    admin_board = admin_client.get("/api/v1/dispatch/board").get_json()
+    admin_crews = {c["id"]: c for c in admin_board["crews"]}
+    assert admin_crews[crew_mine.id]["active_work_order_number"] == "WO-2026-VIS-1"
+    assert admin_crews[crew_other.id]["active_work_order_number"] == "WO-2026-HID-1"
+    assert admin_crews[crew_other.id]["active_work_order_title"] == "Confidential Admin Repair"
+    admin_handoffs = {h["id"]: h for h in admin_board["handoff_logs"]}
+    assert admin_handoffs[h_visible.id]["wo_number"] == "WO-2026-VIS-1"
+    assert admin_handoffs[h_hidden.id]["wo_number"] == "WO-2026-HID-1"
+
+    # Tech sees crew_mine WO (non-lead CrewMember) but hidden WO is redacted on crew_other and handoffs
+    tech_board = tech_client.get("/api/v1/dispatch/board").get_json()
+    tech_crews = {c["id"]: c for c in tech_board["crews"]}
+    assert tech_crews[crew_mine.id]["active_work_order_id"] == wo_visible.id
+    assert tech_crews[crew_mine.id]["active_work_order_number"] == "WO-2026-VIS-1"
+    assert tech_crews[crew_mine.id]["active_work_order_title"] == "Visible Crew Repair"
+
+    assert tech_crews[crew_other.id]["active_work_order_id"] is None
+    assert tech_crews[crew_other.id]["active_work_order_number"] is None
+    assert tech_crews[crew_other.id]["active_work_order_title"] is None
+
+    tech_handoffs = {h["id"]: h for h in tech_board["handoff_logs"]}
+    assert tech_handoffs[h_visible.id]["work_order_id"] == wo_visible.id
+    assert tech_handoffs[h_visible.id]["wo_number"] == "WO-2026-VIS-1"
+    assert tech_handoffs[h_hidden.id]["work_order_id"] is None
+    assert tech_handoffs[h_hidden.id]["wo_number"] is None
+
+    # Active work orders list includes crew_mine WO and excludes hidden WO
+    assert [w["wo_number"] for w in tech_board["active_work_orders"]] == ["WO-2026-VIS-1"]
+
+    # Standalone handoffs list also redacts hidden WO for tech
+    list_handoffs = {h["id"]: h for h in tech_client.get("/api/v1/dispatch/handoffs").get_json()["items"]}
+    assert list_handoffs[h_hidden.id]["work_order_id"] is None
+    assert list_handoffs[h_hidden.id]["wo_number"] is None
+
+
+def test_planner_cluster_preview_rbac(app, tenant, admin_client, supervisor_client, tech_client):
+    make_user(tenant, email="ro-planner@acme.io", role_codes=["readonly"])
+    make_user(tenant, email="intake-planner@acme.io", role_codes=["intake"])
+    db.session.commit()
+
+    ro_client = app.test_client()
+    login_client(ro_client, "acme", "ro-planner@acme.io")
+    intake_client = app.test_client()
+    login_client(intake_client, "acme", "intake-planner@acme.io")
+
+    payload = {"class_code": "WAT_HYD", "status_filter": "overdue"}
+    assert admin_client.post("/api/v1/planner/cluster-preview", json=payload).status_code == 200
+    assert supervisor_client.post("/api/v1/planner/cluster-preview", json=payload).status_code == 200
+    assert ro_client.post("/api/v1/planner/cluster-preview", json=payload).status_code == 200
+    assert tech_client.post("/api/v1/planner/cluster-preview", json=payload).status_code == 403
+    assert intake_client.post("/api/v1/planner/cluster-preview", json=payload).status_code == 403

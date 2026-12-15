@@ -120,6 +120,30 @@ def test_scada_webhook_hmac_dedup_auto_sr_context_ack_and_isolation(app, client,
     assert rot_audit is not None
     assert secret not in json.dumps(rot_audit.after or {})
 
+    # TenantRead on /tenant, /auth/me, and /auth/login must NEVER leak plaintext HMAC secret
+    for check_email in (admin_user.email, tech_user.email, readonly_user.email):
+        _switch_user(client, "acme", check_email)
+        t_body = client.get("/api/v1/tenant").get_json()
+        me_body = client.get("/api/v1/auth/me").get_json()
+        assert t_body["settings"]["scada_webhook_configured"] is True
+        assert "scada_webhook_secret" not in t_body["settings"]
+        assert secret not in json.dumps(t_body)
+        assert me_body["tenant"]["settings"]["scada_webhook_configured"] is True
+        assert "scada_webhook_secret" not in me_body["tenant"]["settings"]
+        assert secret not in json.dumps(me_body)
+
+    # Saving general tenant settings must preserve the SCADA webhook secret and auto-intake flag
+    _switch_user(client, "acme", admin_user.email)
+    assert client.patch("/api/v1/tenant", json={"settings": {"scada_webhook_secret": "x" * 64}}).status_code == 422
+    assert client.patch("/api/v1/tenant", json={"settings": {"scada_auto_intake": True}}).status_code == 422
+    patch_general = client.patch(
+        "/api/v1/tenant",
+        json={"settings": {"units": "metric", "citizen_portal_enabled": True}},
+    )
+    assert patch_general.status_code == 200
+    assert patch_general.get_json()["settings"]["scada_webhook_configured"] is True
+    assert "scada_webhook_secret" not in patch_general.get_json()["settings"]
+
     # 3. Missing or bad signature rejected with 401
     sample_payload = {
         "point_key": "ZN-PRESS-01",
