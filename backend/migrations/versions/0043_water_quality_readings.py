@@ -1,7 +1,7 @@
 """Tenant-scoped water_quality_reading table and out_of_service asset status.
 
 Revision ID: 0043_water_quality_readings
-Revises: 0042_shift_profiles_and_material_presets
+Revises: 0042_shift_profiles_presets
 Create Date: 2026-12-15 16:30:00.000000
 """
 
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0043_water_quality_readings"
-down_revision = "0042_shift_profiles_and_material_presets"
+down_revision = "0042_shift_profiles_presets"
 branch_labels = None
 depends_on = None
 

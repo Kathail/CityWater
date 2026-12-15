@@ -1,7 +1,7 @@
 """Add operator shift_profile JSONB column on user and tenant-scoped material_presets table.
 
-Revision ID: 0042_shift_profiles_and_material_presets
-Revises: 0041_contractors_and_wo_contracting
+Revision ID: 0042_shift_profiles_presets
+Revises: 0041_contractors_wo
 Create Date: 2026-12-15 15:30:00.000000
 """
 
@@ -11,8 +11,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0042_shift_profiles_and_material_presets"
-down_revision = "0041_contractors_and_wo_contracting"
+revision = "0042_shift_profiles_presets"
+down_revision = "0041_contractors_wo"
 branch_labels = None
 depends_on = None
 

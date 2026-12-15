@@ -1,6 +1,6 @@
 """Contractors directory table and WorkOrder contracting columns.
 
-Revision ID: 0041_contractors_and_wo_contracting
+Revision ID: 0041_contractors_wo
 Revises: 0040_gis_laterals_and_tie_notes
 Create Date: 2026-12-15 15:30:00.000000
 """
@@ -10,7 +10,7 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0041_contractors_and_wo_contracting"
+revision = "0041_contractors_wo"
 down_revision = "0040_gis_laterals_and_tie_notes"
 branch_labels = None
 depends_on = None
