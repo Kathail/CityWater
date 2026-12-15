@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
+from app.cli import timmins_network
 from app.cli.timmins_gis import _upsert_address_batch, _upsert_street_batch, link_addresses_to_nearest_streets
-from app.cli.timmins_network import seed_timmins_network
+from app.cli.timmins_network import generate_timmins_laterals, seed_timmins_network
 from app.extensions import db
 from app.models import Asset, AssetLink, AuditLog, GisAddress, GisServiceLateral, ServiceArea
 from app.services.gis import normalize_gis_text
@@ -309,3 +310,179 @@ def test_seed_timmins_network_laterals_tiles_rbac_and_tenant_isolation(app, clie
         .execution_options(skip_tenant_filter=True)
     )
     assert lat_count == 6
+    assert counts["both_laterals_pct"] == 100.0
+
+
+def test_full_coverage_network_and_generate_timmins_laterals_cli(app, tenant, monkeypatch):
+    """Verify full-coverage seed-timmins-network generates mains on every populated street,
+    achieves >95% dual water+sewer lateral coverage with 1.5m parallel offset, and that
+    `generate-timmins-laterals` CLI is idempotent and purges Redis cache.
+    """
+    streets: list[dict] = []
+    addresses: list[dict] = []
+
+    # Create 10 populated residential streets across Timmins Central & Schumacher (each ~220m long)
+    # with 4 houses per street (40 houses within ~25m of streets), plus 1 unpopulated rural street
+    # and 1 remote rural house > 250m from any street (40/41 = 97.56% > 95%).
+    for s_idx in range(10):
+        lat = 48.4740 + s_idx * 0.0012
+        lon_start = -81.3340 if s_idx < 7 else -81.3000
+        lon_end = lon_start + 0.0030  # ~220 m
+        st_name = f"Spruce Block {s_idx + 1} Ave"
+        streets.append(
+            {
+                "tenant_id": tenant.id,
+                "source_id": f"ORN-FC-{s_idx + 1}",
+                "full_name": st_name,
+                "alt_name": None,
+                "road_class": "Local" if s_idx > 0 else "Arterial",
+                "l_from_addr": 100,
+                "l_to_addr": 198,
+                "r_from_addr": 101,
+                "r_to_addr": 199,
+                "name_norm": normalize_gis_text(st_name),
+                "geojson": json.dumps({"type": "MultiLineString", "coordinates": [[[lon_start, lat], [lon_end, lat]]]}),
+            }
+        )
+        for h_idx in range(4):
+            frac = 0.15 + h_idx * 0.22
+            h_lon = lon_start + (lon_end - lon_start) * frac
+            h_lat = lat + (0.00022 if h_idx % 2 == 0 else -0.00022)  # ~24 m offset from centerline
+            civic = str(110 + h_idx * 20 + (0 if h_idx % 2 == 0 else 1))
+            full_addr = f"{civic} {st_name}"
+            addresses.append(
+                {
+                    "tenant_id": tenant.id,
+                    "loc_guid": f"NAR-FC-{s_idx + 1}-{h_idx + 1}",
+                    "civic_num": civic,
+                    "street_name": f"Spruce Block {s_idx + 1}",
+                    "street_type": "Ave",
+                    "street_dir": None,
+                    "unit": None,
+                    "community": "Timmins" if s_idx < 7 else "Schumacher",
+                    "postal_code": "P4N 1B3" if s_idx < 7 else "P0N 1G0",
+                    "full_address": full_addr,
+                    "addr_norm": normalize_gis_text(full_addr),
+                    "occupancy_type": "residential",
+                    "unit_count": 1,
+                    "estimated_occupants": 2,
+                    "critical_facility_tag": None,
+                    "lat": h_lat,
+                    "lng": h_lon,
+                }
+            )
+
+    # Unpopulated remote logging road (> 1 km away from any address) -> must NOT get mains
+    streets.append(
+        {
+            "tenant_id": tenant.id,
+            "source_id": "ORN-FC-UNPOP",
+            "full_name": "Remote Forestry Rd",
+            "alt_name": None,
+            "road_class": "Local",
+            "l_from_addr": None,
+            "l_to_addr": None,
+            "r_from_addr": None,
+            "r_to_addr": None,
+            "name_norm": normalize_gis_text("Remote Forestry Rd"),
+            "geojson": json.dumps(
+                {"type": "MultiLineString", "coordinates": [[[-81.5500, 48.3500], [-81.5450, 48.3500]]]}
+            ),
+        }
+    )
+    # Single remote off-grid cabin > 300 m from any street
+    addresses.append(
+        {
+            "tenant_id": tenant.id,
+            "loc_guid": "NAR-FC-REMOTE",
+            "civic_num": "999",
+            "street_name": "Backcountry",
+            "street_type": "Rd",
+            "street_dir": None,
+            "unit": None,
+            "community": "Connaught",
+            "postal_code": "P0N 1A0",
+            "full_address": "999 Backcountry Rd",
+            "addr_norm": normalize_gis_text("999 Backcountry Rd"),
+            "occupancy_type": "residential",
+            "unit_count": 1,
+            "estimated_occupants": 2,
+            "critical_facility_tag": None,
+            "lat": 48.6200,
+            "lng": -80.9500,
+        }
+    )
+
+    _upsert_street_batch(tenant.id, streets)
+    _upsert_address_batch(tenant.id, addresses)
+    link_addresses_to_nearest_streets(tenant.id)
+
+    counts = seed_timmins_network(tenant, seed=42)
+    assert counts["gis_streets"] == 11
+    assert counts["gis_addresses"] == 41
+    # All 10 populated streets get water & sanitary mains; unpopulated forestry road excluded
+    assert counts["WAT_MAIN"] == 10
+    assert counts["SAN_MAIN"] == 10
+    # Hydrants spaced roughly every 120 m along ~220 m mains (~2 hydrants per main)
+    assert counts["WAT_HYD"] >= 15
+    assert counts["WAT_VLV"] >= 10
+    assert counts["SAN_MH"] >= 15
+    # 100% of the 40 populated addresses within 80 m get BOTH water & sewer laterals (40/41 = 97.56% > 95%)
+    assert counts["water_laterals"] == 40
+    assert counts["sewer_laterals"] == 40
+    assert counts["addresses_with_both_laterals"] == 40
+    assert counts["both_laterals_pct"] > 95.0
+
+    # Verify parallel 1.5 m offset between paired water & sewer laterals in EPSG:26917
+    sep_m = db.session.scalar(
+        text(
+            """
+            SELECT AVG(
+                ST_Distance(
+                    ST_Transform(w.geom, 26917),
+                    ST_Transform(s.geom, 26917)
+                )
+            )
+            FROM gis_service_laterals w
+            JOIN gis_service_laterals s
+              ON s.tenant_id = w.tenant_id
+             AND s.address_id = w.address_id
+             AND s.service_type = 'sewer'
+            WHERE w.tenant_id = :tenant_id
+              AND w.service_type = 'water'
+            """
+        ),
+        {"tenant_id": tenant.id},
+    )
+    assert sep_m is not None
+    assert 1.4 <= float(sep_m) <= 1.6
+
+    # Verify generate-timmins-laterals CLI is idempotent, purges Redis cache, and prints coverage stats
+    purged_tenants: list[int] = []
+
+    def _fake_purge(tid: int) -> int:
+        purged_tenants.append(tid)
+        return 7
+
+    monkeypatch.setattr(timmins_network, "purge_tenant_gis_cache", _fake_purge)
+
+    runner = app.test_cli_runner()
+    res1 = runner.invoke(args=["generate-timmins-laterals", "--tenant", tenant.slug])
+    assert res1.exit_code == 0, res1.output
+    assert "both_laterals_pct: 97.56" in res1.output
+    assert "water_laterals: 40" in res1.output
+    assert "sewer_laterals: 40" in res1.output
+    assert purged_tenants == [tenant.id]
+
+    # Re-run idempotently — exact same lateral counts, no duplicates
+    res2 = generate_timmins_laterals(tenant, seed=42)
+    assert res2["water_laterals"] == 40
+    assert res2["sewer_laterals"] == 40
+    assert res2["both_laterals_pct"] == 97.56
+    assert purged_tenants == [tenant.id, tenant.id]
+    total_lat_rows = db.session.scalar(
+        select(func.count(GisServiceLateral.id))
+        .where(GisServiceLateral.tenant_id == tenant.id)
+        .execution_options(skip_tenant_filter=True)
+    )
+    assert total_lat_rows == 80

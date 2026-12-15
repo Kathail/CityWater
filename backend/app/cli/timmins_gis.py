@@ -2,18 +2,21 @@
 
 Commands:
     flask --app app.wsgi wipe-demo-data --tenant demo --yes
-    flask --app app.wsgi import-timmins-gis --tenant <slug> [--nar-dir <path>] [--osm-fallback]
+    flask --app app.wsgi import-timmins-gis --tenant <slug> [--nar-dir <path> | --nar-zip <path> | --osm-fallback]
 """
 
 from __future__ import annotations
 
 import csv
+import fnmatch
 import glob
+import io
 import json
 import logging
 import math
 import os
-from typing import Any
+import zipfile
+from typing import Any, TextIO
 
 import click
 import httpx
@@ -76,6 +79,25 @@ DEMO_TENANT_SLUG = "demo"
 # Timmins, Ontario (StatCan CSD 3556027) bounding box & community centroids
 TIMMINS_CSD_CODE = "3556027"
 TIMMINS_BBOX = (-81.75, 48.20, -80.85, 48.75)  # (min_lon, min_lat, max_lon, max_lat)
+TIMMINS_URBAN_BBOX = (-81.45, 48.43, -81.10, 48.55)  # Dense urban core (Mountjoy -> Porcupine)
+
+# Non-habitable / accessory OSM building values excluded from synthesized residential addresses
+_SKIP_BUILDING_TYPES = frozenset(
+    {
+        "garage",
+        "garages",
+        "shed",
+        "carport",
+        "roof",
+        "greenhouse",
+        "ruins",
+        "kiosk",
+        "toilets",
+        "bridge",
+        "silo",
+        "bunker",
+    }
+)
 
 ORN_QUERY_URL = (
     "https://services1.arcgis.com/TJH5KDher0W13Kgo/arcgis/rest/services/"
@@ -376,130 +398,349 @@ def _upsert_address_batch(tenant_id: int, rows: list[dict[str, Any]]) -> int:
     return len(rows)
 
 
-def import_orn_streets(tenant_id: int, *, page_size: int = 1000) -> int:
-    """Paginate Ontario Road Network Composite FeatureServer clipped to Timmins bbox."""
-    min_lon, min_lat, max_lon, max_lat = TIMMINS_BBOX
-    geom_filter = f"{min_lon},{min_lat},{max_lon},{max_lat}"
-    offset = 0
+def split_bbox_quadrants(
+    bbox: tuple[float, float, float, float],
+) -> list[tuple[float, float, float, float]]:
+    """Split `(min_lon, min_lat, max_lon, max_lat)` into a 2x2 grid of 4 quadrants (SW, SE, NW, NE)."""
+    min_lon, min_lat, max_lon, max_lat = bbox
+    mid_lon = (min_lon + max_lon) / 2.0
+    mid_lat = (min_lat + max_lat) / 2.0
+    return [
+        (min_lon, min_lat, mid_lon, mid_lat),
+        (mid_lon, min_lat, max_lon, mid_lat),
+        (min_lon, mid_lat, mid_lon, max_lat),
+        (mid_lon, mid_lat, max_lon, max_lat),
+    ]
+
+
+def import_orn_streets(
+    tenant_id: int,
+    *,
+    page_size: int = 1000,
+    bbox: tuple[float, float, float, float] = TIMMINS_BBOX,
+) -> int:
+    """Paginate Ontario Road Network Composite FeatureServer across 4 Timmins quadrants.
+
+    Uses `orderByFields=OGF_ID ASC` and dynamic pagination (`resultOffset += len(features)`),
+    looping until `len(features) == 0` (respecting both top-level and `properties.exceededTransferLimit`)
+    and deduplicating across quadrant overlaps by `source_id` (`OGF_ID`).
+    """
+    quadrants = split_bbox_quadrants(bbox)
+    seen_source_ids: set[str] = set()
     total_upserted = 0
 
     with httpx.Client(timeout=60.0, follow_redirects=True) as client:
-        while True:
-            params = {
-                "where": "1=1",
-                "geometry": geom_filter,
-                "geometryType": "esriGeometryEnvelope",
-                "inSR": "4326",
-                "spatialRel": "esriSpatialRelIntersects",
-                "outFields": "*",
-                "outSR": "4326",
-                "f": "geojson",
-                "resultOffset": str(offset),
-                "resultRecordCount": str(page_size),
-            }
-            resp = client.get(ORN_QUERY_URL, params=params)
-            resp.raise_for_status()
-            payload = resp.json()
-            features = payload.get("features") or []
-            if not features:
-                break
+        for q_idx, (q_min_lon, q_min_lat, q_max_lon, q_max_lat) in enumerate(quadrants, start=1):
+            geom_filter = f"{q_min_lon},{q_min_lat},{q_max_lon},{q_max_lat}"
+            offset = 0
+            quadrant_rows = 0
+            while True:
+                params = {
+                    "where": "1=1",
+                    "geometry": geom_filter,
+                    "geometryType": "esriGeometryEnvelope",
+                    "inSR": "4326",
+                    "spatialRel": "esriSpatialRelIntersects",
+                    "outFields": "*",
+                    "outSR": "4326",
+                    "orderByFields": "OGF_ID ASC",
+                    "f": "geojson",
+                    "resultOffset": str(offset),
+                    "resultRecordCount": str(page_size),
+                }
+                resp = client.get(ORN_QUERY_URL, params=params)
+                resp.raise_for_status()
+                payload = resp.json()
+                features = payload.get("features") or []
+                if len(features) == 0:
+                    break
 
-            batch: list[dict[str, Any]] = []
-            for feat in features:
-                props = feat.get("properties") or {}
-                geom = _to_multilinestring_geojson(feat.get("geometry") or {})
-                if geom is None:
-                    continue
-                raw_source_id = (
-                    props.get("ROAD_NET_ELEMENT_ID") or props.get("OGF_ID") or props.get("OBJECTID") or feat.get("id")
-                )
-                if raw_source_id is None:
-                    continue
-                # Assemble clean mixed-case name from ORN components when available
-                # (ORN FULL_STREET_NAME is ALL CAPS).
-                comp_parts = [
-                    str(props.get(k) or "").strip()
-                    for k in (
-                        "DIRECTIONAL_PREFIX",
-                        "STREET_TYPE_PREFIX",
-                        "STREET_NAME_BODY",
-                        "STREET_TYPE_SUFFIX",
-                        "DIRECTIONAL_SUFFIX",
+                batch: list[dict[str, Any]] = []
+                for feat in features:
+                    props = feat.get("properties") or {}
+                    geom = _to_multilinestring_geojson(feat.get("geometry") or {})
+                    if geom is None:
+                        continue
+                    raw_source_id = (
+                        props.get("OGF_ID")
+                        or props.get("ROAD_NET_ELEMENT_ID")
+                        or props.get("OBJECTID")
+                        or feat.get("id")
                     )
-                ]
-                composed = " ".join(p for p in comp_parts if p)
-                full_name = (
-                    composed
-                    or props.get("OFFICIAL_STREET_NAME")
-                    or props.get("FULL_STREET_NAME")
-                    or props.get("STREET_NAME")
-                    or props.get("SHIELD_ROUTE_NAME")
-                    or props.get("ROUTE_NAME")
-                    or ""
-                )
-                full_name = str(full_name).strip()
-                if full_name.isupper():
-                    full_name = full_name.title()
-                if not full_name:
-                    road_cls = str(props.get("ROAD_CLASS") or "Local").strip()
-                    full_name = f"Unnamed {road_cls} #{raw_source_id}"
-                alt_raw = (
-                    props.get("ALTERNATE_STREET_NAME")
-                    or props.get("ALT_STREET_NAME")
-                    or props.get("ABBREVIATED_STREET_NAME")
-                )
-                alt_name = str(alt_raw).strip() if alt_raw else None
-                if alt_name and alt_name.isupper():
-                    alt_name = alt_name.title()
-                road_class = str(props.get("ROAD_CLASS") or "").strip() or None
-                batch.append(
-                    {
-                        "tenant_id": tenant_id,
-                        "source_id": f"ORN-{raw_source_id}",
-                        "full_name": full_name,
-                        "alt_name": alt_name,
-                        "road_class": road_class,
-                        "l_from_addr": _safe_int(
-                            props.get("L_FIRST_HOUSE_NUMBER")
-                            or props.get("L_FIRST_HOUSE_NUM")
-                            or props.get("LEFT_FROM_ADDRESS")
-                            or props.get("FROM_LEFT")
-                        ),
-                        "l_to_addr": _safe_int(
-                            props.get("L_LAST_HOUSE_NUMBER")
-                            or props.get("L_LAST_HOUSE_NUM")
-                            or props.get("LEFT_TO_ADDRESS")
-                            or props.get("TO_LEFT")
-                        ),
-                        "r_from_addr": _safe_int(
-                            props.get("R_FIRST_HOUSE_NUMBER")
-                            or props.get("R_FIRST_HOUSE_NUM")
-                            or props.get("RIGHT_FROM_ADDRESS")
-                            or props.get("FROM_RIGHT")
-                        ),
-                        "r_to_addr": _safe_int(
-                            props.get("R_LAST_HOUSE_NUMBER")
-                            or props.get("R_LAST_HOUSE_NUM")
-                            or props.get("RIGHT_TO_ADDRESS")
-                            or props.get("TO_RIGHT")
-                        ),
-                        "name_norm": normalize_gis_text(full_name),
-                        "geojson": json.dumps(geom),
-                    }
-                )
-                if len(batch) >= 500:
-                    total_upserted += _upsert_street_batch(tenant_id, batch)
-                    batch.clear()
+                    if raw_source_id is None:
+                        continue
+                    source_id = f"ORN-{raw_source_id}"
+                    if source_id in seen_source_ids:
+                        continue
+                    seen_source_ids.add(source_id)
 
-            if batch:
-                total_upserted += _upsert_street_batch(tenant_id, batch)
+                    # Assemble clean mixed-case name from ORN components when available
+                    # (ORN FULL_STREET_NAME is ALL CAPS).
+                    comp_parts = [
+                        str(props.get(k) or "").strip()
+                        for k in (
+                            "DIRECTIONAL_PREFIX",
+                            "STREET_TYPE_PREFIX",
+                            "STREET_NAME_BODY",
+                            "STREET_TYPE_SUFFIX",
+                            "DIRECTIONAL_SUFFIX",
+                        )
+                    ]
+                    composed = " ".join(p for p in comp_parts if p)
+                    full_name = (
+                        composed
+                        or props.get("OFFICIAL_STREET_NAME")
+                        or props.get("FULL_STREET_NAME")
+                        or props.get("STREET_NAME")
+                        or props.get("SHIELD_ROUTE_NAME")
+                        or props.get("ROUTE_NAME")
+                        or ""
+                    )
+                    full_name = str(full_name).strip()
+                    if full_name.isupper():
+                        full_name = full_name.title()
+                    if not full_name:
+                        road_cls = str(props.get("ROAD_CLASS") or "Local").strip()
+                        full_name = f"Unnamed {road_cls} #{raw_source_id}"
+                    alt_raw = (
+                        props.get("ALTERNATE_STREET_NAME")
+                        or props.get("ALT_STREET_NAME")
+                        or props.get("ABBREVIATED_STREET_NAME")
+                    )
+                    alt_name = str(alt_raw).strip() if alt_raw else None
+                    if alt_name and alt_name.isupper():
+                        alt_name = alt_name.title()
+                    road_class = str(props.get("ROAD_CLASS") or "").strip() or None
+                    batch.append(
+                        {
+                            "tenant_id": tenant_id,
+                            "source_id": source_id,
+                            "full_name": full_name,
+                            "alt_name": alt_name,
+                            "road_class": road_class,
+                            "l_from_addr": _safe_int(
+                                props.get("L_FIRST_HOUSE_NUMBER")
+                                or props.get("L_FIRST_HOUSE_NUM")
+                                or props.get("LEFT_FROM_ADDRESS")
+                                or props.get("FROM_LEFT")
+                            ),
+                            "l_to_addr": _safe_int(
+                                props.get("L_LAST_HOUSE_NUMBER")
+                                or props.get("L_LAST_HOUSE_NUM")
+                                or props.get("LEFT_TO_ADDRESS")
+                                or props.get("TO_LEFT")
+                            ),
+                            "r_from_addr": _safe_int(
+                                props.get("R_FIRST_HOUSE_NUMBER")
+                                or props.get("R_FIRST_HOUSE_NUM")
+                                or props.get("RIGHT_FROM_ADDRESS")
+                                or props.get("FROM_RIGHT")
+                            ),
+                            "r_to_addr": _safe_int(
+                                props.get("R_LAST_HOUSE_NUMBER")
+                                or props.get("R_LAST_HOUSE_NUM")
+                                or props.get("RIGHT_TO_ADDRESS")
+                                or props.get("TO_RIGHT")
+                            ),
+                            "name_norm": normalize_gis_text(full_name),
+                            "geojson": json.dumps(geom),
+                        }
+                    )
+                    if len(batch) >= 500:
+                        upserted = _upsert_street_batch(tenant_id, batch)
+                        total_upserted += upserted
+                        quadrant_rows += upserted
+                        batch.clear()
 
-            exceeded = bool(payload.get("exceededTransferLimit")) or len(features) >= page_size
-            if not exceeded:
-                break
-            offset += len(features)
+                if batch:
+                    upserted = _upsert_street_batch(tenant_id, batch)
+                    total_upserted += upserted
+                    quadrant_rows += upserted
 
+                offset += len(features)
+                payload_props = payload.get("properties")
+                exceeded = bool(
+                    payload.get("exceededTransferLimit")
+                    or (isinstance(payload_props, dict) and payload_props.get("exceededTransferLimit"))
+                )
+                if not (exceeded or len(features) >= page_size):
+                    break
+
+            logger.info(
+                "ORN quadrant %d/4 imported %d unique street segments (running total=%d)",
+                q_idx,
+                quadrant_rows,
+                total_upserted,
+            )
+
+    final_street_count = (
+        db.session.scalar(
+            select(func.count(GisStreet.id))
+            .where(GisStreet.tenant_id == tenant_id)
+            # justified: CLI street import summary scoped explicitly to target tenant_id
+            .execution_options(skip_tenant_filter=True)
+        )
+        or 0
+    )
+    logger.info(
+        "Completed ORN street import for tenant_id=%d: upserted=%d, total_gis_streets=%d",
+        tenant_id,
+        total_upserted,
+        final_street_count,
+    )
     return total_upserted
+
+
+def _classify_nar_occupancy(unit_count: int, bu_use: str | None) -> tuple[str, int, int, str | None]:
+    """Infer `(occupancy_type, unit_count, estimated_occupants, critical_facility_tag)` for NAR records."""
+    units = max(1, int(unit_count))
+    if units > 1:
+        return "multi_unit", units, max(units * 2, 4), None
+    use_norm = (bu_use or "").strip().lower()
+    if "commercial" in use_norm or use_norm == "2":
+        return "commercial", 1, 10, None
+    if "industrial" in use_norm or use_norm == "3":
+        return "industrial", 1, 12, None
+    if "institutional" in use_norm or use_norm == "4":
+        return "institutional", 1, 50, None
+    return "residential", 1, 2, None
+
+
+def _read_nar_locations_stream(
+    stream: TextIO,
+    locations: dict[str, tuple[float, float, str | None, str | None]],
+) -> None:
+    """Stream one StatCan NAR `Locations*.csv` file and retain Timmins (CSD 3556027) coordinates."""
+    for row in csv.DictReader(stream):
+        csd = (row.get("CSD_CODE") or row.get("CSD_ENG_NAME") or "").strip()
+        if csd != TIMMINS_CSD_CODE:
+            continue
+        guid = (row.get("LOC_GUID") or "").strip()
+        if not guid:
+            continue
+        try:
+            lat = float(row.get("BG_LATITUDE") or row.get("LATITUDE") or "")
+            lng = float(row.get("BG_LONGITUDE") or row.get("LONGITUDE") or "")
+        except ValueError:
+            continue
+        if not (math.isfinite(lat) and math.isfinite(lng)):
+            continue
+        locations[guid] = (
+            lat,
+            lng,
+            (row.get("MAIL_MUN_NAME") or row.get("MUN_NAME") or "").strip() or None,
+            (row.get("POSTAL_CODE") or "").strip() or None,
+        )
+
+
+def _read_nar_addresses_stream(
+    stream: TextIO,
+    locations: dict[str, tuple[float, float, str | None, str | None]],
+    aggregated: dict[str, dict[str, Any]],
+) -> None:
+    """Stream one StatCan NAR `Addresses*.csv` file, joining on `LOC_GUID` and aggregating multi-unit buildings."""
+    for row in csv.DictReader(stream):
+        guid = (row.get("LOC_GUID") or "").strip()
+        loc = locations.get(guid)
+        if loc is None:
+            continue
+        lat, lng, raw_mun, raw_postal = loc
+        civic = (row.get("CIVIC_NO") or row.get("CIVIC_NUM") or "").strip() or None
+        st_name = (row.get("OFFICIAL_STREET_NAME") or row.get("STREET_NAME") or "").strip() or None
+        st_type = (row.get("OFFICIAL_STREET_TYPE") or row.get("STREET_TYPE") or "").strip() or None
+        st_dir = (row.get("OFFICIAL_STREET_DIR") or row.get("STREET_DIR") or "").strip() or None
+        unit = (row.get("APT_NO_LABEL") or row.get("UNIT") or "").strip() or None
+        postal = (row.get("POSTAL_CODE") or raw_postal or "").strip() or None
+        bu_use = (row.get("BU_USE") or row.get("BUILDING_USE") or "").strip() or None
+        parts = [p for p in (civic, st_name, st_type, st_dir) if p]
+        if not parts:
+            continue
+        base_addr = " ".join(parts)
+        loc_guid = guid[:64]
+
+        existing = aggregated.get(loc_guid)
+        if existing is None:
+            community, _ = infer_timmins_community(lat, lng, raw_mun)
+            units_seen: set[str] = {unit} if unit else set()
+            aggregated[loc_guid] = {
+                "loc_guid": loc_guid,
+                "civic_num": civic[:32] if civic else None,
+                "street_name": st_name,
+                "street_type": st_type[:32] if st_type else None,
+                "street_dir": st_dir[:16] if st_dir else None,
+                "unit": unit[:32] if unit else None,
+                "units_seen": units_seen,
+                "row_count": 1,
+                "base_addr": base_addr,
+                "community": community,
+                "postal_code": postal[:16] if postal else None,
+                "bu_use": bu_use,
+                "lat": lat,
+                "lng": lng,
+            }
+        else:
+            existing["row_count"] += 1
+            if unit:
+                existing["units_seen"].add(unit)
+            if not existing["postal_code"] and postal:
+                existing["postal_code"] = postal[:16]
+            if not existing["bu_use"] and bu_use:
+                existing["bu_use"] = bu_use
+
+
+def _upsert_aggregated_nar_addresses(tenant_id: int, aggregated: dict[str, dict[str, Any]]) -> int:
+    """Bulk-upsert 100% of deduplicated/aggregated NAR Timmins addresses with zero row limit."""
+    total = 0
+    batch: list[dict[str, Any]] = []
+    for entry in aggregated.values():
+        unit_count = max(len(entry["units_seen"]), int(entry["row_count"]))
+        single_unit = entry["unit"] if unit_count == 1 else None
+        full_addr = f"{single_unit}-{entry['base_addr']}" if single_unit else entry["base_addr"]
+        occ_type, final_units, est_occ, crit_tag = _classify_nar_occupancy(unit_count, entry["bu_use"])
+        batch.append(
+            {
+                "tenant_id": tenant_id,
+                "loc_guid": entry["loc_guid"],
+                "civic_num": entry["civic_num"],
+                "street_name": entry["street_name"],
+                "street_type": entry["street_type"],
+                "street_dir": entry["street_dir"],
+                "unit": single_unit,
+                "community": entry["community"],
+                "postal_code": entry["postal_code"],
+                "full_address": full_addr,
+                "addr_norm": normalize_gis_text(full_addr),
+                "occupancy_type": occ_type,
+                "unit_count": final_units,
+                "estimated_occupants": est_occ,
+                "critical_facility_tag": crit_tag,
+                "lat": entry["lat"],
+                "lng": entry["lng"],
+            }
+        )
+        if len(batch) >= 500:
+            total += _upsert_address_batch(tenant_id, batch)
+            batch.clear()
+
+    if batch:
+        total += _upsert_address_batch(tenant_id, batch)
+    return total
+
+
+def _is_safe_zip_csv_member(member_name: str) -> bool:
+    """Validate a zip member path in memory (rejects absolute paths, `..` traversal, and macOS metadata)."""
+    if not member_name or member_name.startswith(("/", "\\")):
+        return False
+    normalized = member_name.replace("\\", "/")
+    parts = [p for p in normalized.split("/") if p]
+    if not parts or any(part == ".." for part in parts):
+        return False
+    if parts[0] == "__MACOSX":
+        return False
+    base = parts[-1]
+    if base.startswith("._"):
+        return False
+    return base.lower().endswith(".csv")
 
 
 def import_nar_addresses(tenant_id: int, nar_dir: str) -> int:
@@ -512,74 +753,53 @@ def import_nar_addresses(tenant_id: int, nar_dir: str) -> int:
     locations: dict[str, tuple[float, float, str | None, str | None]] = {}
     for path in loc_files:
         with open(path, encoding="utf-8-sig", newline="") as fh:
-            for row in csv.DictReader(fh):
-                csd = (row.get("CSD_CODE") or row.get("CSD_ENG_NAME") or "").strip()
-                if csd != TIMMINS_CSD_CODE:
-                    continue
-                guid = (row.get("LOC_GUID") or "").strip()
-                if not guid:
-                    continue
-                try:
-                    lat = float(row.get("BG_LATITUDE") or row.get("LATITUDE") or "")
-                    lng = float(row.get("BG_LONGITUDE") or row.get("LONGITUDE") or "")
-                except ValueError:
-                    continue
-                if not (math.isfinite(lat) and math.isfinite(lng)):
-                    continue
-                locations[guid] = (
-                    lat,
-                    lng,
-                    (row.get("MAIL_MUN_NAME") or row.get("MUN_NAME") or "").strip() or None,
-                    (row.get("POSTAL_CODE") or "").strip() or None,
-                )
+            _read_nar_locations_stream(fh, locations)
 
-    total = 0
-    batch: list[dict[str, Any]] = []
+    aggregated: dict[str, dict[str, Any]] = {}
     for path in addr_files:
         with open(path, encoding="utf-8-sig", newline="") as fh:
-            for row in csv.DictReader(fh):
-                guid = (row.get("LOC_GUID") or "").strip()
-                loc = locations.get(guid)
-                if loc is None:
-                    continue
-                lat, lng, raw_mun, raw_postal = loc
-                civic = (row.get("CIVIC_NO") or row.get("CIVIC_NUM") or "").strip() or None
-                st_name = (row.get("OFFICIAL_STREET_NAME") or row.get("STREET_NAME") or "").strip() or None
-                st_type = (row.get("OFFICIAL_STREET_TYPE") or row.get("STREET_TYPE") or "").strip() or None
-                st_dir = (row.get("OFFICIAL_STREET_DIR") or row.get("STREET_DIR") or "").strip() or None
-                unit = (row.get("APT_NO_LABEL") or row.get("UNIT") or "").strip() or None
-                postal = (row.get("POSTAL_CODE") or raw_postal or "").strip() or None
-                parts = [p for p in (civic, st_name, st_type, st_dir) if p]
-                if not parts:
-                    continue
-                full_addr = " ".join(parts)
-                if unit:
-                    full_addr = f"{unit}-{full_addr}"
-                community, _ = infer_timmins_community(lat, lng, raw_mun)
-                batch.append(
-                    {
-                        "tenant_id": tenant_id,
-                        "loc_guid": guid[:64],
-                        "civic_num": civic[:32] if civic else None,
-                        "street_name": st_name,
-                        "street_type": st_type[:32] if st_type else None,
-                        "street_dir": st_dir[:16] if st_dir else None,
-                        "unit": unit[:32] if unit else None,
-                        "community": community,
-                        "postal_code": postal[:16] if postal else None,
-                        "full_address": full_addr,
-                        "addr_norm": normalize_gis_text(full_addr),
-                        "lat": lat,
-                        "lng": lng,
-                    }
-                )
-                if len(batch) >= 500:
-                    total += _upsert_address_batch(tenant_id, batch)
-                    batch.clear()
+            _read_nar_addresses_stream(fh, locations, aggregated)
 
-    if batch:
-        total += _upsert_address_batch(tenant_id, batch)
-    return total
+    return _upsert_aggregated_nar_addresses(tenant_id, aggregated)
+
+
+def import_nar_zip(tenant_id: int, nar_zip: str) -> int:
+    """Stream StatCan NAR Locations*.csv + Addresses*.csv directly from a .zip archive in memory.
+
+    Safe against zip-slip: validates member paths and never extracts files to disk.
+    """
+    if not os.path.isfile(nar_zip):
+        raise click.ClickException(f"NAR zip archive not found: {nar_zip!r}.")
+
+    with zipfile.ZipFile(nar_zip, "r") as zf:
+        loc_members: list[zipfile.ZipInfo] = []
+        addr_members: list[zipfile.ZipInfo] = []
+        for info in sorted(zf.infolist(), key=lambda item: item.filename):
+            if info.is_dir():
+                continue
+            if not _is_safe_zip_csv_member(info.filename):
+                continue
+            base = os.path.basename(info.filename.replace("\\", "/"))
+            base_lower = base.lower()
+            if fnmatch.fnmatch(base_lower, "locations*.csv"):
+                loc_members.append(info)
+            elif fnmatch.fnmatch(base_lower, "addresses*.csv"):
+                addr_members.append(info)
+
+        if not loc_members or not addr_members:
+            raise click.ClickException(f"No Locations*.csv / Addresses*.csv found in zip archive {nar_zip!r}.")
+
+        locations: dict[str, tuple[float, float, str | None, str | None]] = {}
+        for info in loc_members:
+            with zf.open(info, "r") as raw, io.TextIOWrapper(raw, encoding="utf-8-sig", newline="") as stream:
+                _read_nar_locations_stream(stream, locations)
+
+        aggregated: dict[str, dict[str, Any]] = {}
+        for info in addr_members:
+            with zf.open(info, "r") as raw, io.TextIOWrapper(raw, encoding="utf-8-sig", newline="") as stream:
+                _read_nar_addresses_stream(stream, locations, aggregated)
+
+    return _upsert_aggregated_nar_addresses(tenant_id, aggregated)
 
 
 def _parse_street_components(raw_street: str) -> tuple[str, str | None, str | None]:
@@ -654,43 +874,331 @@ def _classify_osm_occupancy(tags: dict[str, Any], unit: str | None) -> tuple[str
     return "residential", 1, 2, None
 
 
-def import_osm_addresses(tenant_id: int) -> int:
-    """Fetch real Timmins `addr:housenumber` + `addr:street` features from Overpass API."""
-    min_lon, min_lat, max_lon, max_lat = TIMMINS_BBOX
-    query = (
-        f"[out:json][timeout:90];"
-        f"("
-        f'nwr["addr:housenumber"]["addr:street"]({min_lat},{min_lon},{max_lat},{max_lon});'
-        f");"
-        f"out center tags;"
-    )
-    payload: dict[str, Any] | None = None
-    last_err: Exception | None = None
-    with httpx.Client(timeout=120.0, follow_redirects=True) as client:
-        for url in OVERPASS_URLS:
-            try:
-                resp = client.post(url, data={"data": query})
-                resp.raise_for_status()
-                payload = resp.json()
-                break
-            except Exception as err:
-                last_err = err
-                logger.warning("Overpass mirror %s failed: %s", url, err)
+_METERS_PER_DEG_LAT = 111_320.0
 
-    elements = (payload or {}).get("elements") or []
-    if payload is None and last_err is not None:
+
+def project_point_onto_polyline(
+    lon: float,
+    lat: float,
+    coords: list[tuple[float, float]],
+) -> tuple[float, float, int]:
+    """Project `(lon, lat)` onto a WGS84 polyline.
+
+    Returns `(fraction, distance_m, side)` where:
+    - `fraction` is in `[0.0, 1.0]` along the polyline length
+    - `distance_m` is the perpendicular distance in meters
+    - `side` is `+1` (left of directed polyline) or `-1` (right)
+    """
+    if len(coords) < 2:
+        return 0.0, float("inf"), 1
+
+    m_per_lon = max(_METERS_PER_DEG_LAT * math.cos(math.radians(lat)), 1.0)
+    pts = [((c[0] - lon) * m_per_lon, (c[1] - lat) * _METERS_PER_DEG_LAT) for c in coords]
+
+    seg_lens: list[float] = []
+    total_len = 0.0
+    for idx in range(len(pts) - 1):
+        sl = math.hypot(pts[idx + 1][0] - pts[idx][0], pts[idx + 1][1] - pts[idx][1])
+        seg_lens.append(sl)
+        total_len += sl
+
+    if total_len <= 1e-9:
+        ax, ay = pts[0]
+        return 0.0, math.hypot(ax, ay), 1
+
+    best_dist = float("inf")
+    best_frac = 0.0
+    best_side = 1
+    accum = 0.0
+    for idx, sl in enumerate(seg_lens):
+        ax, ay = pts[idx]
+        bx, by = pts[idx + 1]
+        dx = bx - ax
+        dy = by - ay
+        if sl <= 1e-9:
+            t = 0.0
+            qx, qy = ax, ay
+        else:
+            # Point P is at origin (0, 0)
+            t = max(0.0, min(1.0, (-(ax * dx + ay * dy)) / (sl * sl)))
+            qx = ax + t * dx
+            qy = ay + t * dy
+        dist = math.hypot(qx, qy)
+        if dist < best_dist:
+            best_dist = dist
+            best_frac = (accum + t * sl) / total_len
+            # Cross product of (B - A) x (P - A) where P = (0, 0)
+            cross = dx * (-ay) - dy * (-ax)
+            best_side = 1 if cross >= 0.0 else -1
+        accum += sl
+
+    return max(0.0, min(1.0, best_frac)), best_dist, best_side
+
+
+def synthesize_civic_number(
+    fraction: float,
+    side: int,
+    l_from: int | None,
+    l_to: int | None,
+    r_from: int | None,
+    r_to: int | None,
+    *,
+    street_id: int = 0,
+) -> int:
+    """Interpolate a realistic civic house number from a street's left/right address ranges.
+
+    Falls back to the opposite side if one range is missing, or to a deterministic
+    block-derived number when both ranges are null.
+    """
+    frac = max(0.0, min(1.0, float(fraction)))
+    primary = (l_from, l_to) if side >= 0 else (r_from, r_to)
+    secondary = (r_from, r_to) if side >= 0 else (l_from, l_to)
+
+    chosen: tuple[int, int] | None = None
+    for a_from, a_to in (primary, secondary):
+        if a_from is not None and a_to is not None and a_from > 0 and a_to > 0:
+            chosen = (int(a_from), int(a_to))
+            break
+        if a_from is not None and a_from > 0:
+            chosen = (int(a_from), int(a_from) + 98)
+            break
+        if a_to is not None and a_to > 0:
+            chosen = (max(1, int(a_to) - 98), int(a_to))
+            break
+
+    if chosen is not None:
+        a_from, a_to = chosen
+        lo, hi = min(a_from, a_to), max(a_from, a_to)
+        raw = round(a_from + frac * (a_to - a_from))
+        parity = a_from % 2
+        if a_from % 2 == a_to % 2 and raw % 2 != parity:
+            if raw + 1 <= hi:
+                raw += 1
+            elif raw - 1 >= lo:
+                raw -= 1
+        return max(1, min(hi, max(lo, raw)))
+
+    # Block-derived fallback when street address range is null
+    base_block = ((abs(int(street_id)) % 9) + 1) * 100
+    step = round(frac * 48) * 2
+    parity_offset = 0 if side >= 0 else 1
+    return base_block + step + parity_offset
+
+
+def synthesize_building_addresses(
+    tenant_id: int,
+    buildings: list[dict[str, Any]],
+    *,
+    max_street_dist_m: float = 80.0,
+    min_explicit_dist_m: float = 12.0,
+) -> int:
+    """Synthesize civic addresses for untagged OSM `building=*` centroids near `gis_streets`.
+
+    Each candidate dict expects `loc_guid`, `lat`, `lng`, `tags` (and optional `civic_hint`).
+    Skips buildings further than `max_street_dist_m` (80 m) from any named street or within
+    `min_explicit_dist_m` (12 m) of an already-imported explicit `addr:housenumber` address.
+    """
+    if not buildings:
+        return 0
+
+    match_sql = text(
+        """
+        WITH pts AS (
+            SELECT
+                b.idx,
+                b.lat,
+                b.lng,
+                ST_Transform(ST_SetSRID(ST_MakePoint(b.lng, b.lat), 4326), 26917) AS geom_utm
+            FROM jsonb_to_recordset(CAST(:pts_json AS jsonb))
+                AS b(idx int, lat double precision, lng double precision)
+        )
+        SELECT
+            p.idx,
+            st.id AS street_id,
+            st.full_name,
+            st.l_from_addr,
+            st.l_to_addr,
+            st.r_from_addr,
+            st.r_to_addr,
+            st.frac,
+            st.side_cross,
+            EXISTS (
+                SELECT 1
+                FROM gis_addresses ga
+                WHERE ga.tenant_id = :tenant_id
+                  AND ga.loc_guid NOT LIKE 'OSM-BLDG-%'
+                  AND ST_DWithin(ga.geom_utm, p.geom_utm, :min_explicit_dist_m)
+            ) AS near_explicit
+        FROM pts p
+        JOIN LATERAL (
+            SELECT
+                gs.id,
+                gs.full_name,
+                gs.l_from_addr,
+                gs.l_to_addr,
+                gs.r_from_addr,
+                gs.r_to_addr,
+                ST_LineLocatePoint(ST_GeometryN(gs.geom_utm, 1), p.geom_utm) AS frac,
+                (
+                    (
+                        ST_X(ST_EndPoint(ST_GeometryN(gs.geom_utm, 1)))
+                        - ST_X(ST_StartPoint(ST_GeometryN(gs.geom_utm, 1)))
+                    )
+                    * (ST_Y(p.geom_utm) - ST_Y(ST_StartPoint(ST_GeometryN(gs.geom_utm, 1))))
+                    - (
+                        ST_Y(ST_EndPoint(ST_GeometryN(gs.geom_utm, 1)))
+                        - ST_Y(ST_StartPoint(ST_GeometryN(gs.geom_utm, 1)))
+                    )
+                    * (ST_X(p.geom_utm) - ST_X(ST_StartPoint(ST_GeometryN(gs.geom_utm, 1))))
+                ) AS side_cross
+            FROM gis_streets gs
+            WHERE gs.tenant_id = :tenant_id
+              AND gs.full_name NOT LIKE 'Unnamed %'
+              AND ST_NumGeometries(gs.geom_utm) >= 1
+              AND ST_DWithin(gs.geom_utm, p.geom_utm, :max_street_dist_m)
+            ORDER BY gs.geom_utm <-> p.geom_utm
+            LIMIT 1
+        ) st ON TRUE
+        """
+    )
+
+    total = 0
+    chunk_size = 500
+    for start in range(0, len(buildings), chunk_size):
+        chunk = buildings[start : start + chunk_size]
+        pts_payload = [{"idx": idx, "lat": item["lat"], "lng": item["lng"]} for idx, item in enumerate(chunk)]
+        matched_rows = db.session.execute(
+            match_sql,
+            {
+                "tenant_id": tenant_id,
+                "pts_json": json.dumps(pts_payload),
+                "max_street_dist_m": float(max_street_dist_m),
+                "min_explicit_dist_m": float(min_explicit_dist_m),
+            },
+        ).all()
+
+        upsert_batch: list[dict[str, Any]] = []
+        for row in matched_rows:
+            if row.near_explicit:
+                continue
+            item = chunk[int(row.idx)]
+            tags = item.get("tags") or {}
+            lat_f = float(item["lat"])
+            lng_f = float(item["lng"])
+            side = 1 if float(row.side_cross or 0.0) >= 0.0 else -1
+            civic_hint = str(item.get("civic_hint") or "").strip()
+            if civic_hint:
+                civic = civic_hint
+            else:
+                civic = str(
+                    synthesize_civic_number(
+                        float(row.frac or 0.0),
+                        side,
+                        row.l_from_addr,
+                        row.l_to_addr,
+                        row.r_from_addr,
+                        row.r_to_addr,
+                        street_id=int(row.street_id),
+                    )
+                )
+
+            raw_street = str(row.full_name).strip()
+            st_name, st_type, st_dir = _parse_street_components(raw_street)
+            unit = str(tags.get("addr:unit") or "").strip() or None
+            raw_city = str(tags.get("addr:suburb") or tags.get("addr:city") or "").strip() or None
+            community, default_fsa = infer_timmins_community(lat_f, lng_f, raw_city)
+            postal = str(tags.get("addr:postcode") or "").strip().upper() or f"{default_fsa} 1B3"
+            full_addr = f"{civic} {raw_street}"
+            if unit:
+                full_addr = f"{unit}-{full_addr}"
+
+            occ_type, unit_count, est_occ, crit_tag = _classify_osm_occupancy(tags, unit)
+            upsert_batch.append(
+                {
+                    "tenant_id": tenant_id,
+                    "loc_guid": str(item["loc_guid"])[:64],
+                    "civic_num": civic[:32],
+                    "street_name": st_name,
+                    "street_type": st_type[:32] if st_type else None,
+                    "street_dir": st_dir[:16] if st_dir else None,
+                    "unit": unit[:32] if unit else None,
+                    "community": community,
+                    "postal_code": postal[:16],
+                    "full_address": full_addr,
+                    "addr_norm": normalize_gis_text(full_addr),
+                    "occupancy_type": occ_type,
+                    "unit_count": unit_count,
+                    "estimated_occupants": est_occ,
+                    "critical_facility_tag": crit_tag,
+                    "lat": lat_f,
+                    "lng": lng_f,
+                }
+            )
+
+        if upsert_batch:
+            total += _upsert_address_batch(tenant_id, upsert_batch)
+
+    return total
+
+
+def import_osm_addresses(
+    tenant_id: int,
+    *,
+    bbox: tuple[float, float, float, float] = TIMMINS_BBOX,
+) -> int:
+    """Fetch Timmins `addr:housenumber` + `building=*` features from Overpass across 4 quadrants.
+
+    Explicitly tagged `addr:housenumber` + `addr:street` features are upserted first;
+    untagged `building=*` centroids within 80 m of a `gis_streets` segment (and not
+    already within 12 m of an explicit address) receive synthesized civic numbers
+    interpolated from the nearest street's address range.
+    """
+    quadrants = split_bbox_quadrants(bbox)
+    elements: list[dict[str, Any]] = []
+    seen_el_keys: set[tuple[str, Any]] = set()
+    any_quadrant_ok = False
+    last_err: Exception | None = None
+
+    with httpx.Client(timeout=120.0, follow_redirects=True) as client:
+        for q_idx, (q_min_lon, q_min_lat, q_max_lon, q_max_lat) in enumerate(quadrants, start=1):
+            query = (
+                f"[out:json][timeout:90];"
+                f"("
+                f'nwr["addr:housenumber"]["addr:street"]({q_min_lat},{q_min_lon},{q_max_lat},{q_max_lon});'
+                f'wr["building"]({q_min_lat},{q_min_lon},{q_max_lat},{q_max_lon});'
+                f");"
+                f"out center tags;"
+            )
+            payload: dict[str, Any] | None = None
+            for url in OVERPASS_URLS:
+                try:
+                    resp = client.post(url, data={"data": query})
+                    resp.raise_for_status()
+                    payload = resp.json()
+                    any_quadrant_ok = True
+                    break
+                except Exception as err:
+                    last_err = err
+                    logger.warning("Overpass mirror %s failed for quadrant %d/4: %s", url, q_idx, err)
+
+            for el in (payload or {}).get("elements") or []:
+                el_key = (str(el.get("type") or "n"), el.get("id"))
+                if el_key in seen_el_keys:
+                    continue
+                seen_el_keys.add(el_key)
+                elements.append(el)
+
+    if not any_quadrant_ok and last_err is not None:
         logger.warning("All Overpass mirrors failed (%s); falling back to ORN address-range interpolation", last_err)
 
     total = 0
-    batch: list[dict[str, Any]] = []
+    explicit_batch: list[dict[str, Any]] = []
     seen_guids: set[str] = set()
+    untagged_buildings: list[dict[str, Any]] = []
+    seen_bldg_guids: set[str] = set()
 
     for el in elements:
         tags = el.get("tags") or {}
-        civic = str(tags.get("addr:housenumber") or "").strip()
-        raw_street = str(tags.get("addr:street") or "").strip()
-        if not civic or not raw_street:
-            continue
         lat = el.get("lat") if el.get("type") == "node" else (el.get("center") or {}).get("lat")
         lng = el.get("lon") if el.get("type") == "node" else (el.get("center") or {}).get("lon")
         if lat is None or lng is None:
@@ -699,48 +1207,80 @@ def import_osm_addresses(tenant_id: int) -> int:
         if not (math.isfinite(lat_f) and math.isfinite(lng_f)):
             continue
         el_type = str(el.get("type") or "n")[0].upper()
-        loc_guid = f"OSM-{el_type}-{el.get('id')}"
-        if loc_guid in seen_guids:
-            continue
-        seen_guids.add(loc_guid)
+        el_id = el.get("id")
 
-        unit = str(tags.get("addr:unit") or "").strip() or None
-        raw_city = str(tags.get("addr:suburb") or tags.get("addr:city") or "").strip() or None
-        community, default_fsa = infer_timmins_community(lat_f, lng_f, raw_city)
-        postal = str(tags.get("addr:postcode") or "").strip().upper() or f"{default_fsa} 1B3"
-        st_name, st_type, st_dir = _parse_street_components(raw_street)
-        full_addr = f"{civic} {raw_street}"
-        if unit:
-            full_addr = f"{unit}-{full_addr}"
+        civic = str(tags.get("addr:housenumber") or "").strip()
+        raw_street = str(tags.get("addr:street") or "").strip()
+        if civic and raw_street:
+            loc_guid = f"OSM-{el_type}-{el_id}"
+            if loc_guid in seen_guids:
+                continue
+            seen_guids.add(loc_guid)
 
-        occ_type, unit_count, est_occ, crit_tag = _classify_osm_occupancy(tags, unit)
-        batch.append(
-            {
-                "tenant_id": tenant_id,
-                "loc_guid": loc_guid[:64],
-                "civic_num": civic[:32],
-                "street_name": st_name,
-                "street_type": st_type[:32] if st_type else None,
-                "street_dir": st_dir[:16] if st_dir else None,
-                "unit": unit[:32] if unit else None,
-                "community": community,
-                "postal_code": postal[:16],
-                "full_address": full_addr,
-                "addr_norm": normalize_gis_text(full_addr),
-                "occupancy_type": occ_type,
-                "unit_count": unit_count,
-                "estimated_occupants": est_occ,
-                "critical_facility_tag": crit_tag,
-                "lat": lat_f,
-                "lng": lng_f,
-            }
+            unit = str(tags.get("addr:unit") or "").strip() or None
+            raw_city = str(tags.get("addr:suburb") or tags.get("addr:city") or "").strip() or None
+            community, default_fsa = infer_timmins_community(lat_f, lng_f, raw_city)
+            postal = str(tags.get("addr:postcode") or "").strip().upper() or f"{default_fsa} 1B3"
+            st_name, st_type, st_dir = _parse_street_components(raw_street)
+            full_addr = f"{civic} {raw_street}"
+            if unit:
+                full_addr = f"{unit}-{full_addr}"
+
+            occ_type, unit_count, est_occ, crit_tag = _classify_osm_occupancy(tags, unit)
+            explicit_batch.append(
+                {
+                    "tenant_id": tenant_id,
+                    "loc_guid": loc_guid[:64],
+                    "civic_num": civic[:32],
+                    "street_name": st_name,
+                    "street_type": st_type[:32] if st_type else None,
+                    "street_dir": st_dir[:16] if st_dir else None,
+                    "unit": unit[:32] if unit else None,
+                    "community": community,
+                    "postal_code": postal[:16],
+                    "full_address": full_addr,
+                    "addr_norm": normalize_gis_text(full_addr),
+                    "occupancy_type": occ_type,
+                    "unit_count": unit_count,
+                    "estimated_occupants": est_occ,
+                    "critical_facility_tag": crit_tag,
+                    "lat": lat_f,
+                    "lng": lng_f,
+                }
+            )
+            if len(explicit_batch) >= 500:
+                total += _upsert_address_batch(tenant_id, explicit_batch)
+                explicit_batch.clear()
+        else:
+            bldg_val = str(tags.get("building") or "").strip().lower()
+            if not bldg_val or bldg_val == "no" or bldg_val in _SKIP_BUILDING_TYPES:
+                continue
+            bldg_guid = f"OSM-BLDG-{el_type}-{el_id}"
+            if bldg_guid in seen_bldg_guids:
+                continue
+            seen_bldg_guids.add(bldg_guid)
+            untagged_buildings.append(
+                {
+                    "loc_guid": bldg_guid,
+                    "lat": lat_f,
+                    "lng": lng_f,
+                    "tags": tags,
+                    "civic_hint": civic or None,
+                }
+            )
+
+    if explicit_batch:
+        total += _upsert_address_batch(tenant_id, explicit_batch)
+
+    if untagged_buildings:
+        synthesized = synthesize_building_addresses(tenant_id, untagged_buildings)
+        logger.info(
+            "Synthesized %d addresses from %d untagged OSM building footprints for tenant_id=%d",
+            synthesized,
+            len(untagged_buildings),
+            tenant_id,
         )
-        if len(batch) >= 500:
-            total += _upsert_address_batch(tenant_id, batch)
-            batch.clear()
-
-    if batch:
-        total += _upsert_address_batch(tenant_id, batch)
+        total += synthesized
 
     # Always ensure key Timmins civic landmarks & ORN address-range points exist
     # if Overpass returned sparse coverage or missed landmark civic numbers.
@@ -768,7 +1308,6 @@ def _interpolate_addresses_from_orn_streets(tenant_id: int) -> int:
             WHERE tenant_id = :tenant_id
               AND full_name NOT LIKE 'Unnamed %'
             ORDER BY id ASC
-            LIMIT 1500
             """
         ),
         {"tenant_id": tenant_id},
@@ -1087,12 +1626,24 @@ def register(app: Flask) -> None:
     @app.cli.command("import-timmins-gis")
     @click.option("--tenant", "tenant_slug", required=True, help="Target tenant slug.")
     @click.option("--nar-dir", default=None, help="Directory containing StatCan NAR Locations*.csv & Addresses*.csv.")
+    @click.option(
+        "--nar-zip",
+        default=None,
+        help="Path to StatCan NAR .zip archive containing Locations*.csv & Addresses*.csv.",
+    )
     @click.option("--osm-fallback", is_flag=True, help="Import Timmins civic addresses via Overpass API.")
     @with_appcontext
-    def import_timmins_gis_cmd(tenant_slug: str, nar_dir: str | None, osm_fallback: bool) -> None:
+    def import_timmins_gis_cmd(
+        tenant_slug: str,
+        nar_dir: str | None,
+        nar_zip: str | None,
+        osm_fallback: bool,
+    ) -> None:
         """Import real Timmins, Ontario streets (ORN) and civic addresses (StatCan NAR / OSM)."""
-        if not nar_dir and not osm_fallback:
-            raise click.ClickException("Specify either --nar-dir <path> or --osm-fallback.")
+        if not nar_dir and not nar_zip and not osm_fallback:
+            raise click.ClickException("Specify one of --nar-dir <path>, --nar-zip <path>, or --osm-fallback.")
+        if nar_dir and nar_zip:
+            raise click.ClickException("Specify only one of --nar-dir or --nar-zip.")
 
         tenant = _resolve_tenant(tenant_slug)
         click.echo(f"Importing Ontario Road Network streets for Timmins (tenant={tenant.slug})…")
@@ -1102,8 +1653,11 @@ def register(app: Flask) -> None:
         if nar_dir:
             click.echo(f"Streaming StatCan NAR addresses (CSD {TIMMINS_CSD_CODE}) from {nar_dir}…")
             addresses_imported = import_nar_addresses(tenant.id, nar_dir)
+        elif nar_zip:
+            click.echo(f"Streaming StatCan NAR addresses (CSD {TIMMINS_CSD_CODE}) from zip {nar_zip}…")
+            addresses_imported = import_nar_zip(tenant.id, nar_zip)
         else:
-            click.echo("Fetching Timmins civic addresses via Overpass API (--osm-fallback)…")
+            click.echo("Fetching Timmins civic addresses & building footprints via Overpass API (--osm-fallback)…")
             addresses_imported = import_osm_addresses(tenant.id)
         click.echo(f"  Upserted {addresses_imported} civic addresses.")
 

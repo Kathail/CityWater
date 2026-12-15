@@ -1,7 +1,8 @@
-"""CLI command to seed a realistic static utility network for Timmins, Ontario.
+"""CLI commands to seed a realistic static utility network and per-house laterals for Timmins, ON.
 
-Command:
-    flask --app app.wsgi seed-timmins-network --tenant <slug> [--seed 42]
+Commands:
+    flask --app app.wsgi seed-timmins-network --tenant <slug> [--seed 42] [--max-mains N]
+    flask --app app.wsgi generate-timmins-laterals --tenant <slug> [--seed 42] [--radius-m 80]
 
 Prerequisites:
     `gis_streets` and `gis_addresses` must already be populated for the tenant
@@ -11,18 +12,21 @@ Creates:
     1. Six real Timmins Service Areas (Timmins Central, Schumacher, South Porcupine,
        Porcupine, Mountjoy, Connaught) across `maintenance`, `water_system`,
        `sewer_system`, and `storm_system`.
-    2. ~1,800–2,500+ static water, sanitary sewer, and storm drainage assets
-       snapped directly along `gis_streets.geom` with Northern Ontario tie notes
-       and cached Timmins civic addresses.
+    2. Full-coverage water (`WAT_MAIN`, `WAT_VLV`, `WAT_HYD`), sanitary sewer
+       (`SAN_MAIN`, `SAN_MH`, `SAN_LFT`), and storm drainage (`STM_MAIN`, `STM_CB`)
+       assets snapped along every populated `gis_streets` segment (within 80 m of
+       at least one `gis_addresses` point) with Northern Ontario tie notes and
+       cached Timmins civic addresses.
     3. Connected `asset_link` graph topology:
        - Undirected water network (`isolates`, `connected_to`, `feeds`) ready for
          BFS valve isolation traces.
        - Directed gravity sanitary sewer flow (`drains_to`: upstream manhole ->
          sanitary main -> downstream manhole -> lift station).
        - Directed storm catch-basin links (`drains_to`: catch basin -> storm main).
-    4. Parallel per-house water & sewer `gis_service_laterals` computed via
-       PostGIS `ST_ClosestPoint` with realistic curb stop / cleanout shutoff
-       geometries and digital `tie_notes`.
+    4. Parallel per-house water & sewer `gis_service_laterals` for 100% of
+       addresses within 80 m of water/sanitary mains computed via PostGIS
+       `ST_ClosestPoint` with a 1.5 m parallel offset and curb stop / cleanout
+       shutoff geometries.
 """
 
 from __future__ import annotations
@@ -162,8 +166,20 @@ TIMMINS_LIFT_STATIONS: list[tuple[str, float, float, str]] = [
     ("Connaught Crossing LS-15", -80.9415, 48.6220, "Connaught"),
 ]
 
-# Default asset counts targeting ~2,315 static utility assets on full Timmins ORN data.
-DEFAULT_TARGETS: dict[str, int] = {
+# Default full-coverage asset targets (`None` = unlimited across every populated street).
+DEFAULT_TARGETS: dict[str, int | None] = {
+    "water_mains": None,
+    "hydrants": None,
+    "valves": None,
+    "sanitary_mains": None,
+    "manholes": None,
+    "lift_stations": 15,
+    "storm_mains": 200,
+    "catch_basins": 350,
+}
+
+# Legacy bounded targets used when `--no-full-coverage` is explicitly requested.
+LEGACY_TARGETS: dict[str, int] = {
     "water_mains": 350,
     "hydrants": 400,
     "valves": 450,
@@ -173,6 +189,9 @@ DEFAULT_TARGETS: dict[str, int] = {
     "storm_mains": 200,
     "catch_basins": 350,
 }
+
+DEFAULT_LATERAL_RADIUS_M = 80.0
+HYDRANT_SPACING_M = 120.0
 
 # ---------------------------------------------------------------------------
 # Pure-Python geometry & Northern Ontario tie-note helpers (unit-testable)
@@ -454,38 +473,96 @@ def _seed_service_areas(tenant_id: int) -> int:
     return len(rows)
 
 
-def _load_candidate_segments(tenant_id: int, target_count: int) -> list[_StreetSegment]:
-    rows = db.session.execute(
-        text(
-            """
-            SELECT
-                s.id,
-                s.full_name,
-                s.road_class,
-                ST_AsGeoJSON(ST_GeometryN(s.geom, 1)) AS geojson,
-                ST_Length(s.geom_utm) AS length_m,
-                COALESCE(ac.cnt, 0) AS addr_count
-            FROM gis_streets s
-            LEFT JOIN (
-                SELECT nearest_street_id, COUNT(*) AS cnt
-                FROM gis_addresses
-                WHERE tenant_id = :tenant_id
-                  AND nearest_street_id IS NOT NULL
-                GROUP BY nearest_street_id
-            ) ac ON ac.nearest_street_id = s.id
-            WHERE s.tenant_id = :tenant_id
-              AND ST_NumGeometries(s.geom) >= 1
-              AND ST_Length(s.geom_utm) >= 15.0
-            ORDER BY
-                COALESCE(ac.cnt, 0) DESC,
-                CASE WHEN s.full_name NOT LIKE 'Unnamed %' THEN 0 ELSE 1 END,
-                ST_Length(s.geom_utm) DESC,
-                s.id ASC
-            LIMIT :lim
-            """
-        ),
-        {"tenant_id": tenant_id, "lim": max(target_count * 2, 800)},
-    ).all()
+def _load_candidate_segments(
+    tenant_id: int,
+    target_count: int | None = None,
+    *,
+    radius_m: float = DEFAULT_LATERAL_RADIUS_M,
+    populated_only: bool = True,
+) -> list[_StreetSegment]:
+    """Load street segments for main generation.
+
+    When `populated_only=True`, returns every `gis_streets` segment that has at least
+    one `gis_addresses` point within `radius_m` (default 80 m) in EPSG:26917, with no
+    artificial row cap unless `target_count` is explicitly set. Falls back to all
+    `gis_streets` segments if no address sits within `radius_m`.
+    """
+    limit_clause = "LIMIT :lim" if target_count is not None else ""
+    params: dict[str, Any] = {"tenant_id": tenant_id, "radius_m": float(radius_m)}
+    if target_count is not None:
+        params["lim"] = max(int(target_count) * 2, 800)
+
+    rows: list[Any] = []
+    if populated_only:
+        rows = db.session.execute(
+            text(
+                f"""
+                WITH populated AS (
+                    SELECT s.id, COUNT(ga.id) AS addr_count
+                    FROM gis_streets s
+                    JOIN gis_addresses ga
+                      ON ga.tenant_id = s.tenant_id
+                     AND ST_DWithin(ga.geom_utm, s.geom_utm, :radius_m)
+                    WHERE s.tenant_id = :tenant_id
+                      AND ST_NumGeometries(s.geom) >= 1
+                      AND ST_Length(s.geom_utm) >= 5.0
+                    GROUP BY s.id
+                )
+                SELECT
+                    s.id,
+                    s.full_name,
+                    s.road_class,
+                    ST_AsGeoJSON((d).geom) AS geojson,
+                    ST_Length(ST_Transform((d).geom, 26917)) AS length_m,
+                    p.addr_count
+                FROM populated p
+                JOIN gis_streets s ON s.id = p.id
+                CROSS JOIN LATERAL ST_Dump(s.geom) AS d
+                WHERE ST_Length(ST_Transform((d).geom, 26917)) >= 5.0
+                ORDER BY
+                    p.addr_count DESC,
+                    CASE WHEN s.full_name NOT LIKE 'Unnamed %' THEN 0 ELSE 1 END,
+                    ST_Length(ST_Transform((d).geom, 26917)) DESC,
+                    s.id ASC
+                {limit_clause}
+                """
+            ),
+            params,
+        ).all()
+
+    if not rows:
+        rows = db.session.execute(
+            text(
+                f"""
+                SELECT
+                    s.id,
+                    s.full_name,
+                    s.road_class,
+                    ST_AsGeoJSON((d).geom) AS geojson,
+                    ST_Length(ST_Transform((d).geom, 26917)) AS length_m,
+                    COALESCE(ac.cnt, 0) AS addr_count
+                FROM gis_streets s
+                CROSS JOIN LATERAL ST_Dump(s.geom) AS d
+                LEFT JOIN (
+                    SELECT nearest_street_id, COUNT(*) AS cnt
+                    FROM gis_addresses
+                    WHERE tenant_id = :tenant_id
+                      AND nearest_street_id IS NOT NULL
+                    GROUP BY nearest_street_id
+                ) ac ON ac.nearest_street_id = s.id
+                WHERE s.tenant_id = :tenant_id
+                  AND ST_NumGeometries(s.geom) >= 1
+                  AND ST_Length(ST_Transform((d).geom, 26917)) >= 5.0
+                ORDER BY
+                    COALESCE(ac.cnt, 0) DESC,
+                    CASE WHEN s.full_name NOT LIKE 'Unnamed %' THEN 0 ELSE 1 END,
+                    ST_Length(ST_Transform((d).geom, 26917)) DESC,
+                    s.id ASC
+                {limit_clause}
+                """
+            ),
+            params,
+        ).all()
 
     base_segments: list[_StreetSegment] = []
     for r in rows:
@@ -495,7 +572,7 @@ def _load_candidate_segments(tenant_id: int, target_count: int) -> list[_StreetS
             continue
         coords = [(float(pt[0]), float(pt[1])) for pt in raw_coords]
         length_m = float(r.length_m or line_length_meters(coords))
-        if length_m < 15.0:
+        if length_m < 5.0:
             continue
         base_segments.append(
             _StreetSegment(
@@ -513,11 +590,11 @@ def _load_candidate_segments(tenant_id: int, target_count: int) -> list[_StreetS
     expanded: list[_StreetSegment] = []
     for seg in base_segments:
         if seg.length_m > 260.0:
-            parts = min(4, max(2, round(seg.length_m / 180.0)))
+            parts = min(8, max(2, round(seg.length_m / 180.0)))
             for idx in range(parts):
                 sub_coords = line_substring(seg.coords, idx / parts, (idx + 1) / parts)
                 sub_len = line_length_meters(sub_coords)
-                if sub_len >= 15.0:
+                if sub_len >= 5.0:
                     expanded.append(
                         _StreetSegment(
                             street_id=seg.street_id,
@@ -713,8 +790,17 @@ def _populate_asset_cached_addresses(tenant_id: int) -> int:
     return int(res.rowcount or 0)
 
 
-def _seed_service_laterals(tenant_id: int, rng: random.Random) -> dict[str, int]:
-    """Generate parallel water (-0.75m) & sewer (+0.75m) service laterals via PostGIS ST_ClosestPoint."""
+def _seed_service_laterals(
+    tenant_id: int,
+    rng: random.Random,
+    *,
+    radius_m: float = DEFAULT_LATERAL_RADIUS_M,
+) -> dict[str, int]:
+    """Generate parallel water (-0.75m) & sewer (+0.75m) service laterals via PostGIS ST_ClosestPoint.
+
+    Covers 100% of `gis_addresses` within `radius_m` (default 80 m) of a water main
+    and 100% within `radius_m` of a sanitary main, with zero artificial row cap.
+    """
     db.session.execute(delete(GisServiceLateral).where(GisServiceLateral.tenant_id == tenant_id))
 
     counts = {"water": 0, "sewer": 0}
@@ -722,6 +808,7 @@ def _seed_service_laterals(tenant_id: int, rng: random.Random) -> dict[str, int]
         ("water", "WAT_MAIN", -0.75, 0.72),
         ("sewer", "SAN_MAIN", 0.75, 0.25),
     )
+    expand_deg = max(0.002, (float(radius_m) / 65_000.0) + 0.0005)
 
     candidate_sql = text(
         """
@@ -742,9 +829,9 @@ def _seed_service_laterals(tenant_id: int, rng: random.Random) -> dict[str, int]
             WHERE a.tenant_id = :tenant_id
               AND a.deleted_at IS NULL
               AND a.class_code = :class_code
-              AND a.geom && ST_Expand(addr.geom, 0.0025)
-              AND ST_DWithin(ST_Transform(a.geom, 26917), addr.geom_utm, 120.0)
-            ORDER BY a.geom <-> addr.geom
+              AND a.geom && ST_Expand(addr.geom, :expand_deg)
+              AND ST_DWithin(ST_Transform(a.geom, 26917), addr.geom_utm, :radius_m)
+            ORDER BY ST_Transform(a.geom, 26917) <-> addr.geom_utm
             LIMIT 1
         ) m ON TRUE
         WHERE addr.tenant_id = :tenant_id
@@ -770,7 +857,12 @@ def _seed_service_laterals(tenant_id: int, rng: random.Random) -> dict[str, int]
     for service_type, main_class_code, offset_m, shutoff_frac in configs:
         rows = db.session.execute(
             candidate_sql,
-            {"tenant_id": tenant_id, "class_code": main_class_code},
+            {
+                "tenant_id": tenant_id,
+                "class_code": main_class_code,
+                "radius_m": float(radius_m),
+                "expand_deg": expand_deg,
+            },
         ).all()
         batch: list[dict[str, Any]] = []
         for r in rows:
@@ -841,16 +933,136 @@ def _seed_service_laterals(tenant_id: int, rng: random.Random) -> dict[str, int]
     return counts
 
 
+def _compute_network_coverage_stats(tenant_id: int) -> dict[str, Any]:
+    """Compute exact post-seed coverage counts and percentage of addresses with both laterals."""
+    gis_streets = int(
+        db.session.scalar(
+            select(func.count(GisStreet.id))
+            .where(GisStreet.tenant_id == tenant_id)
+            # justified: CLI coverage summary scoped explicitly to target tenant_id
+            .execution_options(skip_tenant_filter=True)
+        )
+        or 0
+    )
+    gis_addresses = int(
+        db.session.scalar(
+            select(func.count(GisAddress.id))
+            .where(GisAddress.tenant_id == tenant_id)
+            # justified: CLI coverage summary scoped explicitly to target tenant_id
+            .execution_options(skip_tenant_filter=True)
+        )
+        or 0
+    )
+    wat_mains = int(
+        db.session.scalar(
+            select(func.count(Asset.id))
+            .where(Asset.tenant_id == tenant_id, Asset.class_code == "WAT_MAIN", Asset.deleted_at.is_(None))
+            # justified: CLI coverage summary scoped explicitly to target tenant_id
+            .execution_options(skip_tenant_filter=True)
+        )
+        or 0
+    )
+    san_mains = int(
+        db.session.scalar(
+            select(func.count(Asset.id))
+            .where(Asset.tenant_id == tenant_id, Asset.class_code == "SAN_MAIN", Asset.deleted_at.is_(None))
+            # justified: CLI coverage summary scoped explicitly to target tenant_id
+            .execution_options(skip_tenant_filter=True)
+        )
+        or 0
+    )
+    water_laterals = int(
+        db.session.scalar(
+            select(func.count(GisServiceLateral.id))
+            .where(GisServiceLateral.tenant_id == tenant_id, GisServiceLateral.service_type == "water")
+            # justified: CLI coverage summary scoped explicitly to target tenant_id
+            .execution_options(skip_tenant_filter=True)
+        )
+        or 0
+    )
+    sewer_laterals = int(
+        db.session.scalar(
+            select(func.count(GisServiceLateral.id))
+            .where(GisServiceLateral.tenant_id == tenant_id, GisServiceLateral.service_type == "sewer")
+            # justified: CLI coverage summary scoped explicitly to target tenant_id
+            .execution_options(skip_tenant_filter=True)
+        )
+        or 0
+    )
+    addresses_with_both = int(
+        db.session.scalar(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM (
+                    SELECT address_id
+                    FROM gis_service_laterals
+                    WHERE tenant_id = :tenant_id
+                    GROUP BY address_id
+                    HAVING COUNT(DISTINCT service_type) >= 2
+                ) sub
+                """
+            ),
+            {"tenant_id": tenant_id},
+        )
+        or 0
+    )
+    both_pct = round((100.0 * addresses_with_both) / gis_addresses, 2) if gis_addresses > 0 else 0.0
+    return {
+        "gis_streets": gis_streets,
+        "gis_addresses": gis_addresses,
+        "WAT_MAIN": wat_mains,
+        "SAN_MAIN": san_mains,
+        "water_laterals": water_laterals,
+        "sewer_laterals": sewer_laterals,
+        "addresses_with_both_laterals": addresses_with_both,
+        "both_laterals_pct": both_pct,
+    }
+
+
+def generate_timmins_laterals(
+    tenant: Tenant,
+    *,
+    seed: int = 42,
+    radius_m: float = DEFAULT_LATERAL_RADIUS_M,
+) -> dict[str, Any]:
+    """Idempotently generate/refresh water & sewer service laterals for 100% of addresses within `radius_m`."""
+    tid = tenant.id
+    rng = random.Random(seed)
+    _seed_service_laterals(tid, rng, radius_m=radius_m)
+    db.session.commit()
+    flushed = purge_tenant_gis_cache(tid)
+    stats = _compute_network_coverage_stats(tid)
+    stats["redis_keys_flushed"] = flushed
+    return stats
+
+
 def seed_timmins_network(
     tenant: Tenant,
     *,
     seed: int = 42,
-    targets: dict[str, int] | None = None,
-) -> dict[str, int]:
-    """Deterministically seed Timmins service areas, snapped utility assets, topology & laterals."""
+    targets: dict[str, int | None] | None = None,
+    max_mains: int | None = None,
+    full_coverage: bool = True,
+    lateral_radius_m: float = DEFAULT_LATERAL_RADIUS_M,
+) -> dict[str, Any]:
+    """Deterministically seed Timmins service areas, snapped utility assets, topology & laterals.
+
+    By default (`full_coverage=True`), every `gis_streets` segment with at least one
+    `gis_addresses` point within `lateral_radius_m` (80 m) receives a `WAT_MAIN` and
+    `SAN_MAIN`, intersection isolation valves, fire hydrants (~every 120 m), gravity
+    manholes, and parallel per-house water & sewer laterals (zero artificial caps).
+    Pass `max_mains` or explicit `targets` to bound counts for smaller fixtures.
+    """
     tid = tenant.id
     rng = random.Random(seed)
-    cfg = {**DEFAULT_TARGETS, **(targets or {})}
+    base_targets: dict[str, int | None] = dict(DEFAULT_TARGETS if full_coverage else LEGACY_TARGETS)
+    if max_mains is not None:
+        base_targets["water_mains"] = int(max_mains)
+        base_targets["sanitary_mains"] = int(max_mains)
+        if base_targets["storm_mains"] is not None:
+            base_targets["storm_mains"] = min(int(base_targets["storm_mains"]), int(max_mains))
+    cfg: dict[str, int | None] = {**base_targets, **(targets or {})}
 
     street_count = db.session.scalar(
         select(func.count(GisStreet.id))
@@ -872,13 +1084,20 @@ def seed_timmins_network(
         )
 
     service_areas_seeded = _seed_service_areas(tid)
-    segments = _load_candidate_segments(tid, max(cfg["water_mains"], cfg["sanitary_mains"], cfg["storm_mains"]))
+    main_caps = [cfg["water_mains"], cfg["sanitary_mains"], cfg["storm_mains"]]
+    segment_limit = max(c for c in main_caps if c is not None) if all(c is not None for c in main_caps) else None
+    segments = _load_candidate_segments(
+        tid,
+        target_count=segment_limit,
+        radius_m=lateral_radius_m,
+        populated_only=True,
+    )
     if not segments:
-        raise ValueError(f"Tenant {tenant.slug!r} has no usable street segments >= 15m in gis_streets.")
+        raise ValueError(f"Tenant {tenant.slug!r} has no usable street segments >= 5m in gis_streets.")
 
     allocator = _UidAllocator(tid)
     links: list[tuple[int, int, str, str | None]] = []
-    counts: dict[str, int] = {
+    counts: dict[str, Any] = {
         "service_areas": service_areas_seeded,
         "WAT_MAIN": 0,
         "WAT_VLV": 0,
@@ -896,7 +1115,8 @@ def seed_timmins_network(
     # -----------------------------------------------------------------------
     # 1. WATER DISTRIBUTION NETWORK (WAT_MAIN, WAT_VLV, WAT_HYD)
     # -----------------------------------------------------------------------
-    water_segs = segments[: min(cfg["water_mains"], len(segments))]
+    wat_cap = cfg["water_mains"]
+    water_segs = segments if wat_cap is None else segments[: min(wat_cap, len(segments))]
     wat_main_rows: list[dict[str, Any]] = []
     for seg in water_segs:
         is_arterial = (seg.road_class or "").lower() in {"arterial", "collector", "expressway / highway"}
@@ -942,7 +1162,8 @@ def seed_timmins_network(
     # Leave ~15% of degree-2 junctions as direct main-to-main `connected_to` links
     # so some breaks span 2 blocks, while guaranteeing every water main connects
     # to at least 1 isolation valve for BFS topology trace.
-    valve_target = min(cfg["valves"], max(len(water_segs) * 2, 2))
+    valve_cap = cfg["valves"]
+    valve_target: int | None = None if valve_cap is None else min(valve_cap, max(len(water_segs) * 2, 2))
     sorted_nodes = sorted(water_node_mains.items(), key=lambda kv: (-len(kv[1]), kv[0]))
     main_has_valve: set[int] = set()
     valve_rows: list[dict[str, Any]] = []
@@ -954,7 +1175,7 @@ def seed_timmins_network(
         if len(main_ids) == 2 and node_idx % 7 == 3 and all(m in main_has_valve for m in main_ids):
             links.append((main_ids[0], main_ids[1], "connected_to", "Continuous block main junction"))
             continue
-        if len(valve_rows) >= valve_target and all(m in main_has_valve for m in main_ids):
+        if valve_target is not None and len(valve_rows) >= valve_target and all(m in main_has_valve for m in main_ids):
             if len(main_ids) >= 2:
                 for a_id, b_id in pairwise(main_ids):
                     links.append((a_id, b_id, "connected_to", "Unvalved junction"))
@@ -997,8 +1218,8 @@ def seed_timmins_network(
         valve_node_links.append(main_ids)
         main_has_valve.update(main_ids)
 
-    # Top up with mid-block / secondary isolation valves on long mains up to `valve_target`.
-    if len(valve_rows) < valve_target:
+    # Top up with mid-block / secondary isolation valves on long mains when bounded target has headroom.
+    if valve_target is not None and len(valve_rows) < valve_target:
         long_mains = [
             (m_id, seg)
             for (m_id, _uid), seg in zip(wat_main_inserted, water_segs, strict=True)
@@ -1047,16 +1268,21 @@ def seed_timmins_network(
         for main_id in connected_mains:
             links.append((vlv_id, main_id, "isolates", "Valve isolates watermain"))
 
-    # Hydrants (~400): 1 per water main + 2nd on longer mains up to target.
-    hyd_target = min(cfg["hydrants"], max(len(water_segs) * 2, 1))
+    # Fire hydrants: ~every 120 m along every water main (or bounded by explicit `targets["hydrants"]`).
+    hyd_cap = cfg["hydrants"]
+    hyd_target: int | None = None if hyd_cap is None else min(hyd_cap, max(len(water_segs) * 2, 1))
     hyd_rows: list[dict[str, Any]] = []
     hyd_parent_mains: list[int] = []
     for (main_id, _uid), seg in zip(wat_main_inserted, water_segs, strict=True):
-        if len(hyd_rows) >= hyd_target:
+        if hyd_target is not None and len(hyd_rows) >= hyd_target:
             break
-        fracs = (0.32, 0.72) if seg.length_m >= 150.0 and len(hyd_rows) + 2 <= hyd_target else (0.5,)
+        if hyd_target is None:
+            n_hyd = max(1, round(seg.length_m / HYDRANT_SPACING_M))
+            fracs: tuple[float, ...] = tuple((idx + 0.5) / n_hyd for idx in range(n_hyd))
+        else:
+            fracs = (0.32, 0.72) if seg.length_m >= 150.0 and len(hyd_rows) + 2 <= hyd_target else (0.5,)
         for f_idx, frac in enumerate(fracs):
-            if len(hyd_rows) >= hyd_target:
+            if hyd_target is not None and len(hyd_rows) >= hyd_target:
                 break
             lon, lat, ux, uy = interpolate_point_along_line(seg.coords, frac)
             side = 4.2 if f_idx % 2 == 0 else -4.2
@@ -1093,8 +1319,10 @@ def seed_timmins_network(
     # -----------------------------------------------------------------------
     # 2. SANITARY SEWER GRAVITY NETWORK (SAN_LFT, SAN_MAIN, SAN_MH)
     # -----------------------------------------------------------------------
-    san_segs = segments[: min(cfg["sanitary_mains"], len(segments))]
-    lift_count = min(cfg["lift_stations"], len(TIMMINS_LIFT_STATIONS))
+    san_cap = cfg["sanitary_mains"]
+    san_segs = segments if san_cap is None else segments[: min(san_cap, len(segments))]
+    lift_cap = cfg["lift_stations"] if cfg["lift_stations"] is not None else len(TIMMINS_LIFT_STATIONS)
+    lift_count = min(lift_cap, len(TIMMINS_LIFT_STATIONS))
     if len(san_segs) < 30:
         lift_count = min(lift_count, max(1, len(san_segs) // 2))
 
@@ -1202,7 +1430,6 @@ def seed_timmins_network(
         san_main_endpoints.append((main_id, up_key, dn_key, target_ls))
         out_degree[up_key] += 1
 
-    # Prioritize nodes referenced by mains up to manhole cap (keeping all endpoints for full connectivity).
     mh_keys = list(mh_nodes.keys())
     mh_rows: list[dict[str, Any]] = []
     for nkey in mh_keys:
@@ -1253,7 +1480,8 @@ def seed_timmins_network(
     # -----------------------------------------------------------------------
     # 3. STORM DRAINAGE NETWORK (STM_MAIN, STM_CB)
     # -----------------------------------------------------------------------
-    storm_segs = segments[: min(cfg["storm_mains"], len(segments))]
+    stm_cap = cfg["storm_mains"]
+    storm_segs = segments if stm_cap is None else segments[: min(stm_cap, len(segments))]
     stm_main_rows: list[dict[str, Any]] = []
     for seg in storm_segs:
         is_arterial = (seg.road_class or "").lower() in {"arterial", "collector"}
@@ -1285,15 +1513,16 @@ def seed_timmins_network(
     stm_main_inserted = _bulk_insert_assets(stm_main_rows)
     counts["STM_MAIN"] = len(stm_main_inserted)
 
-    cb_target = min(cfg["catch_basins"], max(len(storm_segs) * 2, 1))
+    cb_cap = cfg["catch_basins"]
+    cb_target: int | None = None if cb_cap is None else min(cb_cap, max(len(storm_segs) * 2, 1))
     cb_rows: list[dict[str, Any]] = []
     cb_parent_mains: list[int] = []
     for (main_id, _uid), seg in zip(stm_main_inserted, storm_segs, strict=True):
-        if len(cb_rows) >= cb_target:
+        if cb_target is not None and len(cb_rows) >= cb_target:
             break
-        fracs = (0.28, 0.72) if len(cb_rows) + 2 <= cb_target else (0.5,)
+        fracs = (0.28, 0.72) if (cb_target is None or len(cb_rows) + 2 <= cb_target) else (0.5,)
         for f_idx, frac in enumerate(fracs):
-            if len(cb_rows) >= cb_target:
+            if cb_target is not None and len(cb_rows) >= cb_target:
                 break
             lon, lat, ux, uy = interpolate_point_along_line(seg.coords, frac)
             side = 4.5 if f_idx % 2 == 0 else -4.5
@@ -1334,7 +1563,7 @@ def seed_timmins_network(
     counts["addresses_cached"] = _populate_asset_cached_addresses(tid)
 
     # Generate parallel per-house water & sewer service laterals via PostGIS ST_ClosestPoint
-    lat_counts = _seed_service_laterals(tid, rng)
+    lat_counts = _seed_service_laterals(tid, rng, radius_m=lateral_radius_m)
     counts["water_laterals"] = lat_counts["water"]
     counts["sewer_laterals"] = lat_counts["sewer"]
 
@@ -1350,6 +1579,11 @@ def seed_timmins_network(
         + counts["STM_MAIN"]
         + counts["STM_CB"]
     )
+    cov = _compute_network_coverage_stats(tid)
+    counts["gis_streets"] = cov["gis_streets"]
+    counts["gis_addresses"] = cov["gis_addresses"]
+    counts["addresses_with_both_laterals"] = cov["addresses_with_both_laterals"]
+    counts["both_laterals_pct"] = cov["both_laterals_pct"]
     return counts
 
 
@@ -1357,16 +1591,74 @@ def register(app: Flask) -> None:
     @app.cli.command("seed-timmins-network")
     @click.option("--tenant", "tenant_slug", required=True, help="Target tenant slug.")
     @click.option("--seed", "seed_val", default=42, show_default=True, type=int, help="Deterministic RNG seed.")
+    @click.option(
+        "--full-coverage/--no-full-coverage",
+        default=True,
+        show_default=True,
+        help="Generate water & sanitary mains on every populated street segment with no artificial cap.",
+    )
+    @click.option(
+        "--max-mains",
+        default=None,
+        type=int,
+        help="Optional cap on water/sanitary main segments (default unlimited in full-coverage mode).",
+    )
+    @click.option(
+        "--radius-m",
+        "radius_m",
+        default=DEFAULT_LATERAL_RADIUS_M,
+        show_default=True,
+        type=float,
+        help="Maximum distance (meters) between addresses and street/mains.",
+    )
     @with_appcontext
-    def seed_timmins_network_cmd(tenant_slug: str, seed_val: int) -> None:
+    def seed_timmins_network_cmd(
+        tenant_slug: str,
+        seed_val: int,
+        full_coverage: bool,
+        max_mains: int | None,
+        radius_m: float,
+    ) -> None:
         """Seed Timmins service areas, snapped utility assets, topology links, and house laterals."""
         tenant = _resolve_tenant(tenant_slug)
-        click.echo(f"Seeding Timmins utility network for tenant {tenant.slug!r} (seed={seed_val})…")
+        click.echo(
+            f"Seeding Timmins utility network for tenant {tenant.slug!r} "
+            f"(seed={seed_val}, full_coverage={full_coverage}, max_mains={max_mains})…"
+        )
         try:
-            counts = seed_timmins_network(tenant, seed=seed_val)
+            counts = seed_timmins_network(
+                tenant,
+                seed=seed_val,
+                max_mains=max_mains,
+                full_coverage=full_coverage,
+                lateral_radius_m=radius_m,
+            )
         except ValueError as err:
             raise click.ClickException(str(err)) from err
 
         click.echo("Done:")
         for key, val in counts.items():
+            click.echo(f"  {key}: {val}")
+
+    @app.cli.command("generate-timmins-laterals")
+    @click.option("--tenant", "tenant_slug", required=True, help="Target tenant slug.")
+    @click.option("--seed", "seed_val", default=42, show_default=True, type=int, help="Deterministic RNG seed.")
+    @click.option(
+        "--radius-m",
+        "radius_m",
+        default=DEFAULT_LATERAL_RADIUS_M,
+        show_default=True,
+        type=float,
+        help="Maximum distance (meters) from address to main for lateral snapping.",
+    )
+    @with_appcontext
+    def generate_timmins_laterals_cmd(tenant_slug: str, seed_val: int, radius_m: float) -> None:
+        """Idempotently generate/refresh water & sewer service laterals for 100% of addresses within radius."""
+        tenant = _resolve_tenant(tenant_slug)
+        click.echo(
+            f"Generating Timmins service laterals for tenant {tenant.slug!r} (seed={seed_val}, radius_m={radius_m})…"
+        )
+        stats = generate_timmins_laterals(tenant, seed=seed_val, radius_m=radius_m)
+        click.echo("Done:")
+        for key, val in stats.items():
             click.echo(f"  {key}: {val}")

@@ -7,6 +7,10 @@ import pytest
 from pydantic import ValidationError
 
 from app.cli.timmins_network import (
+    DEFAULT_LATERAL_RADIUS_M,
+    DEFAULT_TARGETS,
+    HYDRANT_SPACING_M,
+    LEGACY_TARGETS,
     TIMMINS_CLUSTERS,
     build_service_area_specs,
     compute_parallel_lateral_utm,
@@ -153,3 +157,16 @@ def test_gis_service_lateral_and_asset_model_metadata():
         "status",
     }.issubset(cols)
     assert "tie_notes" in Asset.__table__.columns
+
+
+def test_default_targets_full_coverage_removes_artificial_main_and_node_caps():
+    assert DEFAULT_TARGETS["water_mains"] is None
+    assert DEFAULT_TARGETS["sanitary_mains"] is None
+    assert DEFAULT_TARGETS["valves"] is None
+    assert DEFAULT_TARGETS["hydrants"] is None
+    assert DEFAULT_TARGETS["manholes"] is None
+    assert DEFAULT_TARGETS["lift_stations"] == 15
+    assert LEGACY_TARGETS["water_mains"] == 350
+    assert LEGACY_TARGETS["sanitary_mains"] == 250
+    assert DEFAULT_LATERAL_RADIUS_M == 80.0
+    assert HYDRANT_SPACING_M == 120.0
