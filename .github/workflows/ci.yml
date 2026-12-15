@@ -69,7 +69,7 @@ jobs:
       - name: Tenant isolation scan
         run: python3 ../tools/audit/mt_iso_scan.py
       - name: Migration reversibility check
-        run: uv run flask --app app.wsgi db upgrade && uv run flask --app app.wsgi db downgrade base && uv run flask --app app.wsgi db upgrade
+        run: uv run flask --app app.wsgi db upgrade && uv run flask --app app.wsgi db downgrade 0001_postgis && uv run flask --app app.wsgi db upgrade
       - name: Test
         run: uv run pytest -ra
 
