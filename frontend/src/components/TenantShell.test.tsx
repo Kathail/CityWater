@@ -68,6 +68,7 @@ describe("TenantShell", () => {
     });
     expect(screen.getByText(/Assets/)).toBeInTheDocument();
     expect(screen.getByText(/Home/)).toBeInTheDocument();
+    expect(screen.getByText(/Dispatch/)).toBeInTheDocument();
     expect(screen.getByText(/Reports/)).toBeInTheDocument();
     expect(screen.getByTestId("home")).toBeInTheDocument();
     expect(screen.getByText("Alice Admin")).toBeInTheDocument();

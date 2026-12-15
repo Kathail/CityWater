@@ -193,6 +193,9 @@ function TenantShellContent() {
   // backend reports.py). Hide from tech/intake roles.
   const canViewReports =
     isAdmin || user.roles.some((r) => r.code === "supervisor" || r.code === "readonly");
+  const canViewDispatch =
+    isAdmin ||
+    user.roles.some((r) => ["supervisor", "dispatcher", "tech", "readonly"].includes(r.code));
   const canMutateField =
     isAdmin || user.roles.some((r) => r.code === "supervisor" || r.code === "tech");
   const canExportTimesheet =
@@ -284,6 +287,7 @@ function TenantShellContent() {
       <p className="section-label mb-1.5 mt-4 px-3">Operations</p>
       <nav aria-label="Operations" className="flex flex-col gap-0">
         {navLink(`/${encodedSlug}/`, "Home")}
+        {canViewDispatch && navLink(`/${encodedSlug}/dispatch`, "Dispatch")}
         {navLink(`/${encodedSlug}/map`, "Map")}
         {navLink(`/${encodedSlug}/work-orders`, "Work orders", woOpen)}
         {navLink(`/${encodedSlug}/service-requests`, "Service requests", srNew)}

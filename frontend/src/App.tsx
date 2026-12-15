@@ -83,6 +83,9 @@ const AssetListPage = lazy(() =>
 const TenantHomePage = lazy(() =>
   import("./features/auth/TenantHomePage").then((m) => ({ default: m.TenantHomePage })),
 );
+const DispatcherPage = lazy(() =>
+  import("./features/dispatch/DispatcherPage").then((m) => ({ default: m.DispatcherPage })),
+);
 const InspectionDetailPage = lazy(() =>
   import("./features/inspections/InspectionDetailPage").then((m) => ({
     default: m.InspectionDetailPage,
@@ -176,6 +179,7 @@ function titleForPath(pathname: string): string {
   const segments = pathname.split("/").filter(Boolean);
   const section = segments[1];
   const titles: Record<string, string> = {
+    dispatch: "Dispatch",
     map: "Map",
     assets: "Assets",
     "work-orders": "Work orders",
@@ -274,6 +278,7 @@ const router = createBrowserRouter(
         }
       >
         <Route index element={lazyElement(<TenantHomePage />)} />
+        <Route path="dispatch" element={lazyElement(<DispatcherPage />)} />
         <Route path="assets" element={lazyElement(<AssetListPage />)} />
         <Route path="assets/:uid" element={lazyElement(<AssetDetailPage />)} />
         <Route path="work-orders" element={lazyElement(<WorkOrderListPage />)} />
