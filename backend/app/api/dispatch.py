@@ -35,6 +35,7 @@ from app.models import (
     CrewMember,
     DispatchHandoffLog,
     ServiceRequest,
+    Tenant,
     User,
     WorkOrder,
     WorkOrderAsset,
@@ -317,6 +318,7 @@ def events_stream():
     closes cleanly) and `?max_events=N` for bounded consumption/tests.
     """
     tenant_id = current_user.tenant_id
+    tenant_slug = db.session.scalar(select(Tenant.slug).where(Tenant.id == tenant_id))
     once = request.args.get("once", "").strip().lower() in {"1", "true", "yes"}
 
     max_events_raw = request.args.get("max_events")
@@ -331,9 +333,11 @@ def events_stream():
 
     generator = stream_tenant_events(
         tenant_id,
+        tenant_slug=tenant_slug,
         once=once,
         max_events=max_events,
     )
+    db.session.remove()
     return Response(
         stream_with_context(generator),
         mimetype="text/event-stream",

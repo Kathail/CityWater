@@ -23,6 +23,7 @@ from typing import Any
 from flask import Blueprint, g, jsonify, request
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.api import validate_request as _validate
 from app.errors import NotFoundError, ValidationError
@@ -34,6 +35,7 @@ from app.services.geometry import geojson_to_wkb
 from app.services.gis import autocomplete_gis, reverse_geocode_gis
 from app.services.sr_duplicates import find_duplicates
 from app.services.sr_number import next_sr_number
+from app.services.sse import publish_tenant_event
 
 public_portal_bp = Blueprint("public_portal", __name__, url_prefix="/api/v1/public")
 
@@ -209,30 +211,39 @@ def submit_public_report(slug: str):
 
     domain = _CATEGORY_DOMAIN.get(data.category, "water")
     priority = _CATEGORY_PRIORITY.get(data.category, "normal")
-    sr_number = next_sr_number(tenant_id=tenant.id)
 
     attrs: dict[str, Any] = {"source": "citizen_portal"}
     if possible_dupes:
         attrs["possible_duplicate_count"] = len(possible_dupes)
 
-    sr = ServiceRequest(
-        tenant_id=tenant.id,
-        sr_number=sr_number,
-        category=data.category,
-        domain=domain,
-        status="new",
-        priority=priority,
-        reported_at=now,
-        caller_name=(data.caller_name or "").strip() or None,
-        caller_phone=(data.caller_phone or "").strip() or None,
-        caller_email=str(data.caller_email) if data.caller_email else None,
-        reported_address=(data.reported_address or "").strip() or None,
-        location=location_wkb,
-        description=data.description.strip(),
-        attrs=attrs,
-    )
-    db.session.add(sr)
-    db.session.flush()
+    sr: ServiceRequest | None = None
+    for attempt in range(3):
+        sr_number = next_sr_number(tenant_id=tenant.id)
+        try:
+            with db.session.begin_nested():
+                sr = ServiceRequest(
+                    tenant_id=tenant.id,
+                    sr_number=sr_number,
+                    category=data.category,
+                    domain=domain,
+                    status="new",
+                    priority=priority,
+                    reported_at=now,
+                    caller_name=(data.caller_name or "").strip() or None,
+                    caller_phone=(data.caller_phone or "").strip() or None,
+                    caller_email=str(data.caller_email) if data.caller_email else None,
+                    reported_address=(data.reported_address or "").strip() or None,
+                    location=location_wkb,
+                    description=data.description.strip(),
+                    attrs=attrs,
+                )
+                db.session.add(sr)
+                db.session.flush()
+            break
+        except IntegrityError:
+            if attempt == 2:
+                raise
+    assert sr is not None
 
     emit_event(
         action="citizen_portal_submit",
@@ -242,6 +253,18 @@ def submit_public_report(slug: str):
         after={"sr_number": sr.sr_number, "category": sr.category, "domain": sr.domain},
     )
     db.session.commit()
+
+    publish_tenant_event(
+        tenant.id,
+        "sr.created",
+        {
+            "sr_number": sr.sr_number,
+            "category": sr.category,
+            "domain": sr.domain,
+            "priority": sr.priority,
+            "status": sr.status,
+        },
+    )
 
     return (
         jsonify(

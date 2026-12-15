@@ -67,4 +67,4 @@ HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
 # IPv6 private mesh (fd12::/16) rather than `*`, and stays aligned with
 # TRUSTED_PROXY_HOPS / ProxyFix in app/__init__.py. Override via
 # FORWARDED_ALLOW_IPS if deployed behind a different private proxy CIDR.
-CMD sh -c 'exec gunicorn --bind "0.0.0.0:${PORT:-5000}" --workers "${WEB_CONCURRENCY:-2}" --threads "${GUNICORN_THREADS:-4}" --timeout 120 --graceful-timeout 30 --worker-tmp-dir /dev/shm --access-logfile - --forwarded-allow-ips "${FORWARDED_ALLOW_IPS:-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fd12::/16}" app.wsgi:app'
+CMD sh -c 'exec gunicorn --bind "0.0.0.0:${PORT:-5000}" --workers "${WEB_CONCURRENCY:-2}" --threads "${GUNICORN_THREADS:-16}" --timeout 120 --graceful-timeout 30 --worker-tmp-dir /dev/shm --access-logfile - --forwarded-allow-ips "${FORWARDED_ALLOW_IPS:-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fd12::/16}" app.wsgi:app'

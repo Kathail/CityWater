@@ -187,7 +187,13 @@ class TestSseService:
         frames_once = list(stream_tenant_events(55, once=True, redis_url=""))
         assert len(frames_once) == 1
         assert frames_once[0].startswith("event: connected\ndata: ")
-        assert '"tenant_id":55' in frames_once[0]
+        assert '"tenant_id"' not in frames_once[0]
+        assert '"payload":{}' in frames_once[0]
+
+        frames_with_slug = list(stream_tenant_events(55, tenant_slug="springfield", once=True, redis_url=""))
+        assert len(frames_with_slug) == 1
+        assert '"tenant_slug":"springfield"' in frames_with_slug[0]
+        assert '"tenant_id"' not in frames_with_slug[0]
 
         received: list[str] = []
 

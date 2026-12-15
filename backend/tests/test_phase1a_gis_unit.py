@@ -118,5 +118,10 @@ def test_classify_nar_occupancy():
     assert _classify_nar_occupancy(1, None) == ("residential", 1, 2, None)
     assert _classify_nar_occupancy(6, None) == ("multi_unit", 6, 12, None)
     assert _classify_nar_occupancy(1, "commercial") == ("commercial", 1, 10, None)
+
+
+def test_normalize_gis_text_strips_underscores():
+    assert normalize_gis_text("foo_bar_123") == "foo bar 123"
+    assert normalize_gis_text("__algonquin__") == "algonquin"
     assert _classify_nar_occupancy(1, "industrial") == ("industrial", 1, 12, None)
     assert _classify_nar_occupancy(1, "institutional") == ("institutional", 1, 50, None)

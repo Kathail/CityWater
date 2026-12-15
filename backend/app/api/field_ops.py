@@ -10,6 +10,7 @@ from flask_login import current_user, login_required
 from geoalchemy2 import Geography
 from sqlalchemy import case, cast, func, or_, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import selectinload
 
 from app.api import validate_request as _validate
 from app.errors import ConflictError, NotFoundError, ValidationError
@@ -112,17 +113,28 @@ def get_my_gps_context():
         for a in areas
     ]
 
-    # 2. Top 8 nearest active assets (exact Geography distance in metres)
-    dist_expr = func.ST_Distance(cast(Asset.geom, Geography), cast(pt, Geography)).label("distance_m")
-    asset_rows = db.session.execute(
-        select(Asset, dist_expr)
+    # 2. Top 8 nearest active assets (KNN GiST pre-filter -> exact Geography distance)
+    candidate_ids = db.session.scalars(
+        select(Asset.id)
         .where(
             Asset.status == "active",
             Asset.deleted_at.is_(None),
+            Asset.geom.is_not(None),
         )
-        .order_by(dist_expr.asc(), Asset.id.asc())
-        .limit(8)
+        .order_by(Asset.geom.op("<->")(pt))
+        .limit(32)
     ).all()
+    if candidate_ids:
+        dist_expr = func.ST_Distance(cast(Asset.geom, Geography), cast(pt, Geography)).label("distance_m")
+        asset_rows = db.session.execute(
+            select(Asset, dist_expr)
+            .options(selectinload(Asset.asset_class))
+            .where(Asset.id.in_(candidate_ids))
+            .order_by(dist_expr.asc(), Asset.id.asc())
+            .limit(8)
+        ).all()
+    else:
+        asset_rows = []
     nearby_assets: list[dict[str, Any]] = []
     for asset, dist_m in asset_rows:
         nearby_assets.append(

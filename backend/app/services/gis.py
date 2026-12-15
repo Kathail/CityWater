@@ -12,16 +12,15 @@ import json
 import logging
 import math
 import re
-import threading
 import unicodedata
 from typing import Any
 
-from flask import current_app, has_app_context
 from sqlalchemy import bindparam, func, select, text
 from sqlalchemy.exc import ProgrammingError
 
 from app.errors import ValidationError
 from app.extensions import db
+from app.services.redis_client import get_redis_client
 
 logger = logging.getLogger(__name__)
 
@@ -31,10 +30,7 @@ STREETS_MVT_MIN_ZOOM = 10
 SERVICES_MVT_MIN_ZOOM = 15
 MAX_AUTOCOMPLETE_CACHE_LIMIT = 12
 _WHITESPACE_RE = re.compile(r"\s+")
-_NON_WORD_RE = re.compile(r"[^\w\s-]")
-
-_redis_lock = threading.Lock()
-_redis_clients: dict[str, Any] = {}
+_NON_WORD_RE = re.compile(r"[^\w\s-]|_")
 
 
 def normalize_gis_text(raw: str) -> str:
@@ -51,31 +47,7 @@ def normalize_gis_text(raw: str) -> str:
 
 
 def _get_redis_client() -> Any | None:
-    if not has_app_context():
-        return None
-    settings = current_app.config.get("SETTINGS")
-    redis_url = (getattr(settings, "redis_url", "") or "").strip() if settings else ""
-    if not redis_url:
-        return None
-    with _redis_lock:
-        existing = _redis_clients.get(redis_url)
-        if existing is not None:
-            return existing
-    try:
-        import redis
-
-        client = redis.Redis.from_url(
-            redis_url,
-            socket_connect_timeout=1.0,
-            socket_timeout=1.0,
-            decode_responses=False,
-        )
-    except Exception:
-        logger.warning("Redis client initialization failed; GIS caching disabled", exc_info=True)
-        return None
-    with _redis_lock:
-        _redis_clients[redis_url] = client
-    return client
+    return get_redis_client(decode_responses=False)
 
 
 def purge_tenant_gis_cache(tenant_id: int) -> int:

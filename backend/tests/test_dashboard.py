@@ -171,3 +171,14 @@ def test_dashboard_time_logs_are_tenant_scoped(app, admin_client, tenant, seeded
     # The other tenant's 3-hour log must NOT contribute to the acme
     # tenant's hours_this_week. The seeded fixture has zero time logs.
     assert body["wo_kpis"]["hours_this_week"] == 0
+
+
+def test_dashboard_nav_counts(admin_client, seeded):
+    res = admin_client.get("/api/v1/dashboard/nav-counts")
+    assert res.status_code == 200
+    body = res.get_json()
+    assert set(body.keys()) == {"wo_open", "sr_new"}
+    assert isinstance(body["wo_open"], int)
+    assert isinstance(body["sr_new"], int)
+    assert body["wo_open"] >= 1
+    assert body["sr_new"] >= 1

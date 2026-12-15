@@ -58,6 +58,32 @@ def get_dashboard():
     return jsonify(payload)
 
 
+@dashboard_bp.get("/nav-counts")
+@login_required
+def get_nav_counts():
+    """Lightweight sidebar badge counts: active open WOs and new SRs."""
+    wo_open = (
+        db.session.scalar(
+            select(func.count(WorkOrder.id)).where(
+                WorkOrder.deleted_at.is_(None),
+                WorkOrder.status.in_(_WO_OPEN_STATUSES),
+                visible_work_order_clause(current_user),
+            )
+        )
+        or 0
+    )
+    sr_new = (
+        db.session.scalar(
+            select(func.count(ServiceRequest.id)).where(
+                ServiceRequest.deleted_at.is_(None),
+                ServiceRequest.status == "new",
+            )
+        )
+        or 0
+    )
+    return jsonify({"wo_open": int(wo_open), "sr_new": int(sr_new)})
+
+
 # ---------- KPI builders ----------
 
 

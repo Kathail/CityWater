@@ -488,7 +488,8 @@ def test_sse_stream_endpoint_headers_and_tenant_scoping(app, tenant, admin_clien
     data_line = next(line for line in raw.splitlines() if line.startswith("data: "))
     event_obj = json.loads(data_line[len("data: ") :])
     assert event_obj["type"] == "connected"
-    assert event_obj["payload"]["tenant_id"] == tenant.id
+    assert event_obj["payload"]["tenant_slug"] == tenant.slug
+    assert "tenant_id" not in event_obj["payload"]
 
 
 def test_migration_0045_downgrade_and_upgrade_reversible(app):

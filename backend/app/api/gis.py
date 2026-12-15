@@ -13,6 +13,7 @@ from app.errors import NotFoundError, ValidationError
 from app.extensions import db
 from app.models import Asset, GisAddress, GisServiceLateral
 from app.schemas.gis import GisServiceLateralUpdate
+from app.services.audit import emit_event
 from app.services.geometry import wkb_to_geojson
 from app.services.gis import (
     autocomplete_gis,
@@ -117,9 +118,19 @@ def update_service_lateral(lateral_id: int):
 
     data = _validate(GisServiceLateralUpdate, request.get_json(silent=True) or {})
     update_data = data.model_dump(exclude_unset=True)
+    before = {field: getattr(lateral, field) for field in update_data}
     for field, value in update_data.items():
         setattr(lateral, field, value)
+    after = {field: getattr(lateral, field) for field in update_data}
 
+    emit_event(
+        action="gis.lateral_updated",
+        entity_type="GisServiceLateral",
+        entity_id=str(lateral.id),
+        tenant_id=current_user.tenant_id,
+        before=before,
+        after=after,
+    )
     db.session.commit()
     db.session.refresh(lateral)
     purge_tenant_services_tile_cache(current_user.tenant_id)

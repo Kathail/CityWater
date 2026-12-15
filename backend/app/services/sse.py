@@ -217,6 +217,7 @@ def _stream_from_redis(
 def stream_tenant_events(
     tenant_id: int,
     *,
+    tenant_slug: str | None = None,
     once: bool = False,
     max_events: int | None = None,
     keepalive_seconds: float = 15.0,
@@ -233,7 +234,7 @@ def stream_tenant_events(
         {
             "type": "connected",
             "ts": datetime.now(UTC).isoformat(),
-            "payload": {"tenant_id": tenant_id},
+            "payload": {"tenant_slug": tenant_slug} if tenant_slug is not None else {},
         },
     )
     if once:

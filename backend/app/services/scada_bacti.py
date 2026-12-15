@@ -10,6 +10,7 @@ from typing import Any
 
 from geoalchemy2 import Geography
 from sqlalchemy import case, cast, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -36,6 +37,7 @@ from app.schemas.scada_bacti import (
 from app.services.audit import emit_event
 from app.services.geometry import geojson_to_wkb, wkb_to_geojson
 from app.services.sr_number import next_sr_number
+from app.services.sse import publish_tenant_event
 
 _SEVERITY_RANK = case(
     (ScadaAlarm.severity == "critical", 3),
@@ -282,31 +284,40 @@ def _auto_create_sr_for_alarm(
     alarm: ScadaAlarm,
 ) -> ServiceRequest:
     domain, category, priority = map_scada_alarm_to_sr_defaults(point.point_type, alarm.severity)
-    sr_number = next_sr_number(tenant.id)
-    sr = ServiceRequest(
-        tenant_id=tenant.id,
-        sr_number=sr_number,
-        category=category,
-        domain=domain,
-        status="new",
-        priority=priority,
-        reported_at=alarm.first_seen_at,
-        caller_name="SCADA Telemetry",
-        asset_id=point.asset_id,
-        location=point.location,
-        description=f"[SCADA {alarm.severity.upper()}] {point.label} ({point.point_key}): {alarm.message}",
-        attrs={
-            "source": "scada_alarm",
-            "point_key": point.point_key,
-            "point_type": point.point_type,
-            "dedup_key": alarm.dedup_key,
-            "severity": alarm.severity,
-            "value": str(point.value),
-            "unit": point.unit,
-        },
-    )
-    db.session.add(sr)
-    db.session.flush()
+    sr: ServiceRequest | None = None
+    for attempt in range(3):
+        sr_number = next_sr_number(tenant.id)
+        try:
+            with db.session.begin_nested():
+                sr = ServiceRequest(
+                    tenant_id=tenant.id,
+                    sr_number=sr_number,
+                    category=category,
+                    domain=domain,
+                    status="new",
+                    priority=priority,
+                    reported_at=alarm.first_seen_at,
+                    caller_name="SCADA Telemetry",
+                    asset_id=point.asset_id,
+                    location=point.location,
+                    description=f"[SCADA {alarm.severity.upper()}] {point.label} ({point.point_key}): {alarm.message}",
+                    attrs={
+                        "source": "scada_alarm",
+                        "point_key": point.point_key,
+                        "point_type": point.point_type,
+                        "dedup_key": alarm.dedup_key,
+                        "severity": alarm.severity,
+                        "value": str(point.value),
+                        "unit": point.unit,
+                    },
+                )
+                db.session.add(sr)
+                db.session.flush()
+            break
+        except IntegrityError:
+            if attempt == 2:
+                raise
+    assert sr is not None
     alarm.service_request_id = sr.id
     emit_event(
         action="scada.alarm_auto_sr",
@@ -319,6 +330,17 @@ def _auto_create_sr_for_alarm(
             "service_request_id": sr.id,
             "sr_number": sr.sr_number,
             "point_key": point.point_key,
+        },
+    )
+    publish_tenant_event(
+        tenant.id,
+        "sr.created",
+        {
+            "sr_number": sr.sr_number,
+            "category": sr.category,
+            "domain": sr.domain,
+            "priority": sr.priority,
+            "status": sr.status,
         },
     )
     return sr
