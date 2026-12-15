@@ -8,16 +8,14 @@ import pytest
 from flask import g
 
 from app.extensions import db as _db
-from app.models import DailyAssignment, ServiceArea
+from app.models import ServiceArea
 from app.services.geometry import geojson_to_wkb
 
 
 def _add_area(tenant, code: str, name: str, polygon_coords) -> ServiceArea:
     """Add a service area whose multipolygon covers `polygon_coords`."""
     g.skip_tenant_filter = True
-    geom = geojson_to_wkb(
-        {"type": "MultiPolygon", "coordinates": [[polygon_coords]]}
-    )
+    geom = geojson_to_wkb({"type": "MultiPolygon", "coordinates": [[polygon_coords]]})
     area = ServiceArea(
         tenant_id=tenant.id,
         code=code,
@@ -97,9 +95,7 @@ def test_tech_cannot_create_or_delete(tech_client, tech_user, north_area):
     assert resp.status_code == 403
 
 
-def test_sr_dispatch_auto_routes_to_today_operator(
-    admin_client, supervisor_client, tech_user, north_area
-):
+def test_sr_dispatch_auto_routes_to_today_operator(admin_client, supervisor_client, tech_user, north_area):
     """Create a SR with a location inside the area, with today's tech
     rostered. Dispatch should default `assigned_to` to the tech."""
     today = date.today().isoformat()
@@ -142,9 +138,7 @@ def test_sr_dispatch_auto_routes_to_today_operator(
     assert wo_body["assigned_to"] == tech_user.id
 
 
-def test_sr_dispatch_no_roster_leaves_unassigned(
-    admin_client, north_area
-):
+def test_sr_dispatch_no_roster_leaves_unassigned(admin_client, north_area):
     """No daily assignments exist — dispatch leaves the WO unassigned."""
     sr_resp = admin_client.post(
         "/api/v1/service-requests",
@@ -168,9 +162,7 @@ def test_sr_dispatch_no_roster_leaves_unassigned(
     assert wo_body["assigned_to"] is None
 
 
-def test_sr_dispatch_explicit_assignee_wins(
-    admin_client, supervisor_client, admin_user, tech_user, north_area
-):
+def test_sr_dispatch_explicit_assignee_wins(admin_client, supervisor_client, admin_user, tech_user, north_area):
     """When the dispatcher specifies an assignee, auto-routing does not
     override it even if a different operator is rostered."""
     today = date.today().isoformat()
@@ -211,9 +203,7 @@ def test_sr_dispatch_explicit_assignee_wins(
     assert wo_body["assigned_to"] == admin_user.id
 
 
-def test_priority_breaks_ties(
-    admin_client, supervisor_client, admin_user, tech_user, north_area
-):
+def test_priority_breaks_ties(admin_client, supervisor_client, admin_user, tech_user, north_area):
     """Two operators on the same area today with different priorities —
     the lower-numbered priority wins."""
     today = date.today().isoformat()
@@ -250,9 +240,7 @@ def test_priority_breaks_ties(
     assert wo_body["assigned_to"] != tech_user.id
 
 
-def test_assignment_outside_area_unaffected(
-    admin_client, supervisor_client, tech_user, north_area
-):
+def test_assignment_outside_area_unaffected(admin_client, supervisor_client, tech_user, north_area):
     """SR location outside the rostered area → no auto-routing."""
     today = date.today().isoformat()
     supervisor_client.post(

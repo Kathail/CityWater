@@ -13,6 +13,7 @@ from typing import Any
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 from sqlalchemy import select
+from sqlalchemy.orm import joinedload
 
 from app.api import validate_request as _validate
 from app.errors import ForbiddenError, NotFoundError, ValidationError
@@ -46,7 +47,10 @@ def _verify_entity(kind: str, entity_id: int) -> None:
     cls = table_for.get(kind)
     if cls is None:
         raise ValidationError(f"unknown entity_type {kind!r}", code="bad_type")
-    row = db.session.scalar(select(cls).where(cls.id == entity_id))
+    stmt = select(cls).where(cls.id == entity_id)
+    if kind == "inspection":
+        stmt = stmt.options(joinedload(Inspection.work_order_obj))
+    row = db.session.scalar(stmt)
     if not row:
         raise NotFoundError(f"{kind} {entity_id} not found", code="unknown_entity")
     if kind == "work_order" and not can_view_work_order(current_user, row):
@@ -58,11 +62,7 @@ def _verify_entity(kind: str, entity_id: int) -> None:
 def _author_name(user_id: int | None) -> str | None:
     if user_id is None:
         return None
-    user = db.session.scalar(
-        select(User)
-        .where(User.id == user_id)
-        .execution_options(include_deleted=True)
-    )
+    user = db.session.scalar(select(User).where(User.id == user_id).execution_options(include_deleted=True))
     return user.full_name if user else None
 
 
@@ -71,16 +71,12 @@ def _batch_author_names(comments: list[Comment]) -> dict[int, str]:
     if not user_ids:
         return {}
     rows = db.session.execute(
-        select(User.id, User.full_name)
-        .where(User.id.in_(user_ids))
-        .execution_options(include_deleted=True)
+        select(User.id, User.full_name).where(User.id.in_(user_ids)).execution_options(include_deleted=True)
     ).all()
     return {uid: name for uid, name in rows}
 
 
-def _payload(
-    c: Comment, *, author_names: dict[int, str] | None = None
-) -> dict[str, Any]:
+def _payload(c: Comment, *, author_names: dict[int, str] | None = None) -> dict[str, Any]:
     if author_names is not None:
         author_name = author_names.get(c.created_by) if c.created_by is not None else None
     else:
@@ -130,10 +126,7 @@ def list_comments():
     author_names = _batch_author_names(rows)
     return jsonify(
         CommentListResponse(
-            items=[
-                CommentRead.model_validate(_payload(r, author_names=author_names))
-                for r in rows
-            ]
+            items=[CommentRead.model_validate(_payload(r, author_names=author_names)) for r in rows]
         ).model_dump(mode="json")
     )
 

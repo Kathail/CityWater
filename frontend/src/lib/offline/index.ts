@@ -14,9 +14,5 @@ export {
 } from "./queue";
 export type { DrainResult, QueueListener } from "./queue";
 export { registerServiceWorker } from "./registerSW";
-export {
-  clearSessionCaches,
-  getActiveSessionOwner,
-  setActiveSessionOwner,
-} from "./sessionCleanup";
+export { clearSessionCaches, getActiveSessionOwner, setActiveSessionOwner } from "./sessionCleanup";
 export type { SessionOwner } from "./sessionCleanup";

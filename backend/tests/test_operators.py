@@ -31,11 +31,9 @@ def test_operator_load_lists_active_operators(supervisor_client, tech_user, supe
     assert supervisor_user.id in user_ids
 
 
-def test_operator_load_counts_open_and_in_progress(
-    admin_client, supervisor_client, tech_user
-):
+def test_operator_load_counts_open_and_in_progress(admin_client, supervisor_client, tech_user):
     """Two WOs assigned to the tech: one open, one transitioned to in_progress."""
-    wo1 = _create_wo(admin_client, title="open WO", assigned_to=tech_user.id)
+    _create_wo(admin_client, title="open WO", assigned_to=tech_user.id)
     wo2 = _create_wo(admin_client, title="active WO", assigned_to=tech_user.id)
     # State machine: open → assigned → in_progress.
     admin_client.post(
@@ -66,13 +64,12 @@ def test_operator_load_counts_overdue(admin_client, supervisor_client, tech_user
     assert row["overdue_wos"] == 1, row
 
 
-def test_operator_load_surfaces_today_areas(
-    supervisor_client, admin_client, tech_user
-):
+def test_operator_load_surfaces_today_areas(supervisor_client, admin_client, tech_user):
     """Pre-existing test_daily_assignments fixture builds the area + roster.
     Inline a minimal version: roster the tech to a fresh area today."""
     # Build a service area + assignment via the API.
     from flask import g
+
     from app.extensions import db
     from app.models import ServiceArea
     from app.services.geometry import geojson_to_wkb
@@ -86,13 +83,17 @@ def test_operator_load_surfaces_today_areas(
         geom=geojson_to_wkb(
             {
                 "type": "MultiPolygon",
-                "coordinates": [[[
-                    [-77.0, 38.0],
-                    [-76.0, 38.0],
-                    [-76.0, 39.0],
-                    [-77.0, 39.0],
-                    [-77.0, 38.0],
-                ]]],
+                "coordinates": [
+                    [
+                        [
+                            [-77.0, 38.0],
+                            [-76.0, 38.0],
+                            [-76.0, 39.0],
+                            [-77.0, 39.0],
+                            [-77.0, 38.0],
+                        ]
+                    ]
+                ],
             }
         ),
         color="#3b82f6",
@@ -131,6 +132,4 @@ def test_operator_load_emergency_first(admin_client, supervisor_client, tech_use
     resp = supervisor_client.get("/api/v1/operators/load")
     items = resp.get_json()["items"]
     user_ids_in_order = [i["user_id"] for i in items]
-    assert user_ids_in_order.index(tech_user.id) < user_ids_in_order.index(
-        supervisor_user.id
-    )
+    assert user_ids_in_order.index(tech_user.id) < user_ids_in_order.index(supervisor_user.id)

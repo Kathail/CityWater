@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f6f2ea" />
     <title>CityWater — Public-works software for small water utilities</title>
     <meta
       name="description"
@@ -17,7 +18,7 @@
       content="Modern work-management for municipal water, sewer, and storm crews. Built for the gap between paper and a six-figure CMMS."
     />
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://citywater.ca" />
+    <meta property="og:url" content="https://citywater.ca/" />
     <meta property="og:site_name" content="CityWater" />
     <meta property="og:locale" content="en_CA" />
     <!-- Open Graph / social (1200×630 raster PNG for LinkedIn, X, Slack, iMessage) -->
@@ -82,8 +83,8 @@
 
     <!-- Header -->
     <header class="border-b border-[var(--color-rule)]">
-      <div class="mx-auto flex max-w-6xl items-center justify-between px-6 py-5 md:px-10">
-        <a href="/" class="flex items-center gap-2">
+      <div class="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-6 sm:py-5 md:px-10">
+        <a href="/" class="flex shrink-0 items-center gap-2">
           <!-- Same droplet SVG as frontend/public/favicon.svg + the in-app
                <Logo /> component, kept in sync visually so the brochure
                and the app read as the same product. -->
@@ -103,7 +104,7 @@
           <span class="font-display text-2xl font-semibold tracking-tight">CityWater</span>
           <span class="section-num">CA</span>
         </a>
-        <nav aria-label="Primary" class="flex items-center gap-4 md:gap-7">
+        <nav aria-label="Primary" class="flex items-center gap-3 md:gap-7">
           <a
             href="#what"
             class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
@@ -126,39 +127,44 @@
           >
           <a
             href="https://app.citywater.ca/try-demo"
-            class="btn-primary text-sm"
+            class="btn-primary hidden text-sm sm:inline-flex"
             >Try the demo
             <span class="arrow" aria-hidden="true">→</span></a
           >
           <details class="mobile-menu relative md:hidden">
             <summary
-              aria-label="Open navigation menu"
-              class="cursor-pointer rounded-sm border border-[var(--color-rule-strong)] px-3 py-2 font-mono text-xs uppercase tracking-wider text-[var(--color-ink)]"
+              aria-label="Navigation menu"
+              class="inline-flex min-h-[44px] cursor-pointer items-center rounded-sm border border-[var(--color-rule-strong)] px-3 py-2 font-mono text-xs uppercase tracking-wider text-[var(--color-ink)]"
             >
               Menu
             </summary>
             <div
-              class="absolute right-0 top-full z-20 mt-2 w-52 border border-[var(--color-rule-strong)] bg-[var(--color-paper)] py-2"
+              class="absolute right-0 top-full z-20 mt-2 w-56 border border-[var(--color-rule-strong)] bg-[var(--color-paper)] py-2"
             >
               <a
                 href="#what"
-                class="block px-4 py-2 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >What's in the box</a
               >
               <a
                 href="#setup"
-                class="block px-4 py-2 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >Setup</a
               >
               <a
                 href="#who"
-                class="block px-4 py-2 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >Who it's for</a
               >
               <hr class="rule-dotted my-1" />
               <a
+                href="https://app.citywater.ca/try-demo"
+                class="block px-4 py-3 text-sm font-medium text-[var(--color-blueprint)] hover:bg-[var(--color-paper-2)]"
+                >Try the demo →</a
+              >
+              <a
                 href="https://app.citywater.ca/login"
-                class="block px-4 py-2 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-2)]"
+                class="block px-4 py-3 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-2)]"
                 >Sign in</a
               >
             </div>
@@ -207,47 +213,50 @@
     <hr class="rule-dotted mx-auto max-w-6xl" />
 
     <!-- The problem -->
-    <section class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
-      <div class="grid grid-cols-12 gap-x-6">
-        <div class="col-span-12 md:col-span-2">
-          <span class="section-num" aria-hidden="true">§ 02 / Problem</span>
-        </div>
-        <div class="col-span-12 md:col-span-10">
-          <h2
-            class="font-display max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
-          >
-            Built for the gap between paper and a six-figure CMMS.
-          </h2>
+    <section class="section-band">
+      <div class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
+        <div class="grid grid-cols-12 gap-x-6">
+          <div class="col-span-12 md:col-span-2">
+            <span class="section-num" aria-hidden="true">§ 02 / Problem</span>
+          </div>
+          <div class="col-span-12 md:col-span-10">
+            <h2
+              class="font-display max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
+            >
+              Built for the gap between paper and a six-figure CMMS.
+            </h2>
 
-          <div class="mt-10 grid grid-cols-1 gap-x-12 gap-y-6 md:grid-cols-2">
-            <p class="text-lg leading-relaxed text-[var(--color-ink-soft)]">
-              If your utility is too small for an enterprise CMMS but too big for a spreadsheet,
-              you've probably tried both. The spreadsheet gets out of sync within a month. The
-              enterprise quotes start at six figures, take a year to deploy, and require a GIS team
-              you don't have.
-            </p>
-            <p class="text-lg leading-relaxed text-[var(--color-ink-soft)]">
-              That's the gap CityWater fills. It's a modern, opinionated work-management tool that
-              already knows what a hydrant flush is, what a PACP code means, and what a maintenance
-              district is — without making you configure any of it.
-            </p>
+            <div class="mt-10 grid grid-cols-1 gap-x-12 gap-y-6 md:grid-cols-2">
+              <p class="text-lg leading-relaxed text-[var(--color-ink-soft)]">
+                If your utility is too small for an enterprise CMMS but too big for a spreadsheet,
+                you've probably tried both. The spreadsheet gets out of sync within a month. The
+                enterprise quotes start at six figures, take a year to deploy, and require a GIS team
+                you don't have.
+              </p>
+              <p class="text-lg leading-relaxed text-[var(--color-ink-soft)]">
+                That's the gap CityWater fills. It's a modern, opinionated work-management tool that
+                already knows what a hydrant flush is, what a PACP code means, and what a maintenance
+                district is — without making you configure any of it.
+              </p>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
     <!-- Hero figure / screenshot -->
-    <section class="mx-auto max-w-6xl px-6 pb-20 md:px-10 md:pb-28">
+    <section class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
       <div class="grid grid-cols-12 gap-x-6">
         <div class="col-span-12 md:col-span-2">
           <span class="section-num" aria-hidden="true">Fig. 01</span>
         </div>
         <div class="col-span-12 md:col-span-10">
-          <div class="figure-frame aspect-video w-full overflow-hidden rounded-sm">
-            <!-- Inline SVG mockup of the supervisor dashboard. Lightweight,
-                 retina-sharp, no external asset dependency. Replace with a
-                 PNG screenshot once the demo tenant's UI stabilises. -->
-            <svg
+          <div class="figure-frame aspect-video w-full">
+            <div class="h-full w-full overflow-hidden rounded-sm">
+              <!-- Inline SVG mockup of the supervisor dashboard. Lightweight,
+                   retina-sharp, no external asset dependency. Replace with a
+                   PNG screenshot once the demo tenant's UI stabilises. -->
+              <svg
               viewBox="0 0 1200 675"
               xmlns="http://www.w3.org/2000/svg"
               role="img"
@@ -371,6 +380,7 @@
                 <rect x="922" y="624" width="90" height="6" rx="2" fill="#64748b" />
               </g>
             </svg>
+            </div>
           </div>
           <p class="mt-4 max-w-2xl text-sm italic text-[var(--color-ink-soft)]">
             Fig. 01 — A supervisor's view of today: open work, by area, with the KPIs utilities
@@ -383,63 +393,65 @@
     <hr class="rule-dotted mx-auto max-w-6xl" />
 
     <!-- What's in the box -->
-    <section id="what" class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
-      <div class="grid grid-cols-12 gap-x-6">
-        <div class="col-span-12 md:col-span-2">
-          <span class="section-num" aria-hidden="true">§ 03 / Features</span>
-        </div>
-        <div class="col-span-12 md:col-span-10">
-          <h2
-            class="font-display text-3xl font-medium leading-tight tracking-tight md:text-5xl"
-          >
-            What's in the box.
-          </h2>
+    <section id="what" class="section-band">
+      <div class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
+        <div class="grid grid-cols-12 gap-x-6">
+          <div class="col-span-12 md:col-span-2">
+            <span class="section-num" aria-hidden="true">§ 03 / Features</span>
+          </div>
+          <div class="col-span-12 md:col-span-10">
+            <h2
+              class="font-display text-3xl font-medium leading-tight tracking-tight md:text-5xl"
+            >
+              What's in the box.
+            </h2>
 
-          <div class="mt-12 grid grid-cols-1 gap-x-12 gap-y-12 md:grid-cols-2">
-            <article>
-              <span class="pillar-num" aria-hidden="true">01</span>
-              <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
-                Work orders that match how crews actually work.
-              </h3>
-              <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
-                Recurring schedules for the things you do every month. Daily groupings that bundle
-                service requests into a tomorrow-morning run. Checklist-driven drafts so nobody
-                starts from a blank page.
-              </p>
-            </article>
+            <div class="mt-12 grid grid-cols-1 gap-x-12 gap-y-12 md:grid-cols-2">
+              <article>
+                <span class="pillar-num" aria-hidden="true">01</span>
+                <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
+                  Work orders that match how crews actually work.
+                </h3>
+                <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
+                  Recurring schedules for the things you do every month. Daily groupings that bundle
+                  service requests into a tomorrow-morning run. Checklist-driven drafts so nobody
+                  starts from a blank page.
+                </p>
+              </article>
 
-            <article>
-              <span class="pillar-num" aria-hidden="true">02</span>
-              <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
-                Inspections with the codes you already use.
-              </h3>
-              <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
-                PACP for sewer CCTV, hydrant flow tests, valve exercising — preloaded, not
-                something you build out of a generic form-builder.
-              </p>
-            </article>
+              <article>
+                <span class="pillar-num" aria-hidden="true">02</span>
+                <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
+                  Inspections with the codes you already use.
+                </h3>
+                <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
+                  PACP for sewer CCTV, hydrant flow tests, valve exercising — preloaded, not
+                  something you build out of a generic form-builder.
+                </p>
+              </article>
 
-            <article>
-              <span class="pillar-num" aria-hidden="true">03</span>
-              <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
-                A map that knows your service areas.
-              </h3>
-              <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
-                Maintenance districts, water/sewer/storm systems, open work, and active requests —
-                all visible at once, color-coded by area.
-              </p>
-            </article>
+              <article>
+                <span class="pillar-num" aria-hidden="true">03</span>
+                <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
+                  A map that knows your service areas.
+                </h3>
+                <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
+                  Maintenance districts, water/sewer/storm systems, open work, and active requests —
+                  all visible at once, color-coded by area.
+                </p>
+              </article>
 
-            <article>
-              <span class="pillar-num" aria-hidden="true">04</span>
-              <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
-                A dashboard your supervisor will actually open.
-              </h3>
-              <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
-                Daily KPIs, by-area workload, pass/fail trends, and a daily-WO view that turns
-                yesterday's service requests into tomorrow's plan.
-              </p>
-            </article>
+              <article>
+                <span class="pillar-num" aria-hidden="true">04</span>
+                <h3 class="font-display mt-3 text-2xl font-medium leading-snug">
+                  A dashboard your supervisor will actually open.
+                </h3>
+                <p class="mt-3 leading-relaxed text-[var(--color-ink-soft)]">
+                  Daily KPIs, by-area workload, pass/fail trends, and a daily-WO view that turns
+                  yesterday's service requests into tomorrow's plan.
+                </p>
+              </article>
+            </div>
           </div>
         </div>
       </div>
@@ -479,33 +491,35 @@
     <hr class="rule-dotted mx-auto max-w-6xl" />
 
     <!-- Who it's for -->
-    <section id="who" class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
-      <div class="grid grid-cols-12 gap-x-6">
-        <div class="col-span-12 md:col-span-2">
-          <span class="section-num" aria-hidden="true">§ 05 / Audience</span>
-        </div>
-        <div class="col-span-12 md:col-span-10">
-          <h2
-            class="font-display max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
-          >
-            Who it's for.
-          </h2>
+    <section id="who" class="section-band">
+      <div class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
+        <div class="grid grid-cols-12 gap-x-6">
+          <div class="col-span-12 md:col-span-2">
+            <span class="section-num" aria-hidden="true">§ 05 / Audience</span>
+          </div>
+          <div class="col-span-12 md:col-span-10">
+            <h2
+              class="font-display max-w-3xl text-3xl font-medium leading-tight tracking-tight md:text-5xl"
+            >
+              Who it's for.
+            </h2>
 
-          <div class="mt-10 grid grid-cols-1 gap-x-12 gap-y-8 md:grid-cols-2">
-            <div class="border-l-2 border-[var(--color-blueprint)] pl-6">
-              <span class="annotation">For you</span>
-              <p class="mt-4 text-lg leading-relaxed text-[var(--color-ink)]">
-                If you run public works for a town between 5,000 and 50,000 people and Excel is
-                starting to crack under the load, this is for you.
-              </p>
-            </div>
+            <div class="mt-10 grid grid-cols-1 gap-x-12 gap-y-8 md:grid-cols-2">
+              <div class="border-l-2 border-[var(--color-blueprint)] pl-6">
+                <span class="annotation">For you</span>
+                <p class="mt-4 text-lg leading-relaxed text-[var(--color-ink)]">
+                  If you run public works for a town between 5,000 and 50,000 people and Excel is
+                  starting to crack under the load, this is for you.
+                </p>
+              </div>
 
-            <div class="border-l-2 border-[var(--color-rule-strong)] pl-6">
-              <span class="annotation annotation-muted">Not for you</span>
-              <p class="mt-4 text-lg leading-relaxed text-[var(--color-ink-soft)]">
-                If you've got a six-figure CMMS deployment with a dedicated GIS team to run it,
-                you're not the target — and that's fine.
-              </p>
+              <div class="border-l-2 border-[var(--color-rule-strong)] pl-6">
+                <span class="annotation annotation-muted">Not for you</span>
+                <p class="mt-4 text-lg leading-relaxed text-[var(--color-ink-soft)]">
+                  If you've got a six-figure CMMS deployment with a dedicated GIS team to run it,
+                  you're not the target — and that's fine.
+                </p>
+              </div>
             </div>
           </div>
         </div>
@@ -540,29 +554,31 @@
     </section>
 
     <!-- Final CTA -->
-    <section class="mx-auto max-w-6xl px-6 pb-32 md:px-10">
-      <div class="grid grid-cols-12 gap-x-6">
-        <div class="col-span-12 md:col-span-2">
-          <span class="section-num" aria-hidden="true">§ 07 / Run it</span>
-        </div>
-        <div class="col-span-12 md:col-span-10">
-          <div
-            class="border border-[var(--color-rule-strong)] bg-[var(--color-paper-2)] p-10 md:p-16"
-          >
-            <h2 class="font-display text-3xl font-medium tracking-tight md:text-4xl">
-              Want to see it run?
-            </h2>
-            <p class="mt-4 max-w-xl text-[var(--color-ink-soft)]">
-              The demo is a populated tenant with twelve months of synthetic activity. Click around
-              for as long as you like.
-            </p>
-            <div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
-              <a href="https://app.citywater.ca/try-demo" class="btn-primary"
-                >Try the demo <span class="arrow" aria-hidden="true">→</span></a
-              >
-              <a href="mailto:contact@citywater.ca" class="btn-secondary"
-                >or email me directly: contact@citywater.ca</a
-              >
+    <section class="section-band">
+      <div class="mx-auto max-w-6xl px-6 py-20 md:px-10 md:py-28">
+        <div class="grid grid-cols-12 gap-x-6">
+          <div class="col-span-12 md:col-span-2">
+            <span class="section-num" aria-hidden="true">§ 07 / Run it</span>
+          </div>
+          <div class="col-span-12 md:col-span-10">
+            <div
+              class="border border-[var(--color-rule-strong)] bg-[var(--color-paper)] p-10 md:p-16"
+            >
+              <h2 class="font-display text-3xl font-medium tracking-tight md:text-4xl">
+                Want to see it run?
+              </h2>
+              <p class="mt-4 max-w-xl text-[var(--color-ink-soft)]">
+                The demo is a populated tenant with twelve months of synthetic activity. Click around
+                for as long as you like.
+              </p>
+              <div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
+                <a href="https://app.citywater.ca/try-demo" class="btn-primary"
+                  >Try the demo <span class="arrow" aria-hidden="true">→</span></a
+                >
+                <a href="mailto:contact@citywater.ca" class="btn-secondary"
+                  >or email me directly: contact@citywater.ca</a
+                >
+              </div>
             </div>
           </div>
         </div>

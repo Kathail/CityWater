@@ -71,7 +71,7 @@ def _payload(s: Schedule, *, asset_uid_map: dict[int, str] | None = None) -> dic
         if asset_uid_map is not None:
             asset_uid = asset_uid_map.get(s.asset_id)
         else:
-            a = db.session.get(Asset, s.asset_id)
+            a = db.session.scalar(select(Asset).where(Asset.id == s.asset_id))
             asset_uid = a.asset_uid if a else None
     return {
         "id": s.id,
@@ -94,22 +94,15 @@ def _payload(s: Schedule, *, asset_uid_map: dict[int, str] | None = None) -> dic
 @schedules_bp.get("")
 @login_required
 def list_schedules():
-    rows = db.session.scalars(
-        select(Schedule).order_by(Schedule.next_run_at.asc().nulls_last(), Schedule.name)
-    ).all()
+    rows = db.session.scalars(select(Schedule).order_by(Schedule.next_run_at.asc().nulls_last(), Schedule.name)).all()
     asset_ids = {r.asset_id for r in rows if r.asset_id is not None}
     asset_uid_map: dict[int, str] = {}
     if asset_ids:
-        for aid, auid in db.session.execute(
-            select(Asset.id, Asset.asset_uid).where(Asset.id.in_(asset_ids))
-        ).all():
+        for aid, auid in db.session.execute(select(Asset.id, Asset.asset_uid).where(Asset.id.in_(asset_ids))).all():
             asset_uid_map[aid] = auid
     return jsonify(
         ScheduleListResponse(
-            items=[
-                ScheduleRead.model_validate(_payload(r, asset_uid_map=asset_uid_map))
-                for r in rows
-            ]
+            items=[ScheduleRead.model_validate(_payload(r, asset_uid_map=asset_uid_map)) for r in rows]
         ).model_dump(mode="json")
     )
 
@@ -183,12 +176,13 @@ def update_schedule(schedule_id: int):
         raise NotFoundError(f"schedule {schedule_id} not found")
     data = _validate(ScheduleUpdate, request.get_json(silent=True) or {})
 
+    fields_set = data.model_fields_set
     if data.rrule is not None:
         parse_rrule(data.rrule)
         s.rrule = data.rrule
     if data.name is not None:
         s.name = data.name
-    if data.description is not None:
+    if "description" in fields_set:
         s.description = data.description
     if data.spec is not None:
         # INS-P1: post-merge spec validation against the schedule's
@@ -202,11 +196,11 @@ def update_schedule(schedule_id: int):
             raise ValidationError(str(e), code="bad_spec_kind") from e
         _validate_spec_refs(data.spec)
         s.spec = data.spec
-    if data.next_run_at is not None:
+    if "next_run_at" in fields_set:
         s.next_run_at = data.next_run_at
     if data.active is not None:
         s.active = data.active
-    if data.asset_uid is not None:
+    if "asset_uid" in fields_set:
         s.asset_id = _resolve_asset(data.asset_uid)
 
     try:

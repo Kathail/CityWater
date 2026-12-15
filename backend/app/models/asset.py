@@ -59,7 +59,9 @@ class Asset(Base, TenantScopedMixin, TimestampMixin, SoftDeleteMixin, AuditableM
         nullable=False,
         index=True,
     )
-    geom: Mapped[Any] = mapped_column(Geometry(geometry_type="GEOMETRY", srid=4326), nullable=False)
+    geom: Mapped[Any] = mapped_column(
+        Geometry(geometry_type="GEOMETRY", srid=4326, spatial_index=False), nullable=False
+    )
     install_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     decommission_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     material: Mapped[str | None] = mapped_column(String, nullable=True)

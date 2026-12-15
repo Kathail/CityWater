@@ -68,6 +68,7 @@ export function useDispatchServiceRequest(sr_number: string) {
       qc.invalidateQueries({ queryKey: ["work-orders"] });
       qc.invalidateQueries({ queryKey: ["map-overlays"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
+      qc.invalidateQueries({ queryKey: ["operator-load"] });
     },
   });
 }

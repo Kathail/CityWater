@@ -73,7 +73,10 @@ class Settings(BaseSettings):
     # Object storage for attachments. AGENTS.md: "Config via pydantic-settings
     # reading from env. No hardcoded values." Plumb the values that
     # services/storage.py used to read straight from os.environ here.
-    s3_endpoint: str = Field(default="")
+    s3_endpoint: str = Field(
+        default="",
+        validation_alias=AliasChoices("s3_endpoint", "s3_endpoint_url"),
+    )
     s3_region: str = Field(default="us-east-1")
     s3_bucket: str = Field(default="citywater-attachments")
     s3_access_key: str = Field(
@@ -104,7 +107,6 @@ class Settings(BaseSettings):
             self.secret_key == DEV_SECRET_KEY or len(self.secret_key) < 32
         ):
             raise ValueError(
-                f"SECRET_KEY must be at least 32 characters and not the dev default "
-                f"in environment={self.environment!r}"
+                f"SECRET_KEY must be at least 32 characters and not the dev default in environment={self.environment!r}"
             )
         return self

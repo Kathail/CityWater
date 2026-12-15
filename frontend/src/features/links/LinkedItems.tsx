@@ -1,10 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Alert } from "../../components/Alert";
+import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { StatusPill, type PillTone } from "../../components/StatusPill";
-import { ApiError } from "../../lib/apiClient";
+import { ApiError, apiJson, isOfflineQueuedError } from "../../lib/apiClient";
+import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
+import { useAuth } from "../auth/useAuth";
 import { useInspections } from "../inspections/hooks";
 import { useServiceRequests } from "../service-requests/hooks";
 import { useWorkOrders } from "../work-orders/hooks";
@@ -36,6 +39,9 @@ interface Props {
 }
 
 export function LinkedItems({ entityType, entityId }: Props) {
+  const { user } = useAuth();
+  const canEditLinks =
+    user?.roles.some((r) => ["admin", "supervisor", "tech", "intake"].includes(r.code)) ?? false;
   const links = useLinks(entityType, entityId);
   const remove = useDeleteLink(entityType, entityId);
   const [adding, setAdding] = useState(false);
@@ -46,16 +52,18 @@ export function LinkedItems({ entityType, entityId }: Props) {
     <section className="surface p-4">
       <div className="flex items-center justify-between">
         <h2 className="section-label">Linked items</h2>
-        <button
-          type="button"
-          onClick={() => setAdding((v) => !v)}
-          className="text-xs text-signal hover:text-cyan-100 hover:underline"
-        >
-          {adding ? "Cancel" : "+ Link an item"}
-        </button>
+        {canEditLinks && (
+          <button
+            type="button"
+            onClick={() => setAdding((v) => !v)}
+            className="text-xs text-signal hover:text-cyan-100 hover:underline"
+          >
+            {adding ? "Cancel" : "+ Link an item"}
+          </button>
+        )}
       </div>
 
-      {adding && (
+      {canEditLinks && adding && (
         <AddLinkForm sourceType={entityType} sourceId={entityId} onDone={() => setAdding(false)} />
       )}
 
@@ -71,6 +79,7 @@ export function LinkedItems({ entityType, entityId }: Props) {
             key={link.id}
             link={link}
             self={{ type: entityType, id: entityId }}
+            canUnlink={canEditLinks}
             onRequestRemove={(label) => {
               setUnlinkError(null);
               setUnlinkTarget({ id: link.id, label });
@@ -89,7 +98,14 @@ export function LinkedItems({ entityType, entityId }: Props) {
           onConfirm={() =>
             remove.mutate(unlinkTarget.id, {
               onSuccess: () => setUnlinkTarget(null),
-              onError: (err) => setUnlinkError(translateApiError(err)),
+              onError: (err) => {
+                if (isOfflineQueuedError(err)) {
+                  showToast({ tone: "info", message: err.message });
+                  setUnlinkTarget(null);
+                  return;
+                }
+                setUnlinkError(translateApiError(err));
+              },
             })
           }
           onCancel={() => {
@@ -105,13 +121,16 @@ export function LinkedItems({ entityType, entityId }: Props) {
 function LinkRow({
   link,
   self,
+  canUnlink,
   onRequestRemove,
 }: {
   link: LinkRead;
   self: { type: LinkEntityType; id: number };
+  canUnlink: boolean;
   onRequestRemove: (label: string) => void;
 }) {
   const { slug } = useParams<{ slug: string }>();
+  const encodedSlug = encodeURIComponent(slug ?? "");
   // Determine which side of the link is "the other" relative to `self`.
   const showingOther = link.source_type === self.type && link.source_id === self.id;
   const otherType = showingOther ? link.target_type : link.source_type;
@@ -122,10 +141,10 @@ function LinkRow({
 
   const path = otherRef
     ? otherType === "work_order"
-      ? `/${slug}/work-orders/${encodeURIComponent(otherRef)}`
+      ? `/${encodedSlug}/work-orders/${encodeURIComponent(otherRef)}`
       : otherType === "service_request"
-        ? `/${slug}/service-requests/${encodeURIComponent(otherRef)}`
-        : `/${slug}/inspections/${encodeURIComponent(otherRef)}`
+        ? `/${encodedSlug}/service-requests/${encodeURIComponent(otherRef)}`
+        : `/${encodedSlug}/inspections/${encodeURIComponent(otherRef)}`
     : null;
 
   return (
@@ -149,14 +168,16 @@ function LinkRow({
         </p>
         {link.note && <p className="mt-1 text-xs text-slate-400">{link.note}</p>}
       </div>
-      <button
-        type="button"
-        onClick={() => onRequestRemove(otherRef ?? ENTITY_LABELS[otherType])}
-        className="btn-ghost px-2 py-1 text-xs"
-        title="Remove link"
-      >
-        Unlink
-      </button>
+      {canUnlink && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => onRequestRemove(otherRef ?? ENTITY_LABELS[otherType])}
+          title="Remove link"
+        >
+          Unlink
+        </Button>
+      )}
     </li>
   );
 }
@@ -195,10 +216,12 @@ function AddLinkForm({
         : targetType === "service_request"
           ? `/api/v1/service-requests/${encodeURIComponent(ref)}`
           : `/api/v1/inspections/${encodeURIComponent(ref)}`;
-    const resp = await fetch(path, { credentials: "include" });
-    if (!resp.ok) return null;
-    const body = (await resp.json()) as { id?: number };
-    return body.id ?? null;
+    try {
+      const body = await apiJson<{ id?: number }>(path);
+      return body.id ?? null;
+    } catch {
+      return null;
+    }
   }
 
   async function onSubmit(e: FormEvent) {
@@ -220,7 +243,12 @@ function AddLinkForm({
       });
       onDone();
     } catch (err) {
-      setErrorMessage(err instanceof ApiError ? err.message : String(err));
+      if (isOfflineQueuedError(err)) {
+        showToast({ tone: "info", message: err.message });
+        onDone();
+        return;
+      }
+      setErrorMessage(err instanceof ApiError ? err.message : translateApiError(err));
     }
   }
 
@@ -301,16 +329,12 @@ function AddLinkForm({
       {errorMessage && <Alert>{errorMessage}</Alert>}
 
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onDone} className="btn-ghost px-3 py-1.5 text-xs">
+        <Button variant="ghost" size="sm" onClick={onDone}>
           Cancel
-        </button>
-        <button
-          type="submit"
-          disabled={create.isPending}
-          className="btn-primary px-3 py-1.5 text-xs"
-        >
+        </Button>
+        <Button type="submit" size="sm" disabled={create.isPending}>
           {create.isPending ? "Linking…" : "Link"}
-        </button>
+        </Button>
       </div>
     </form>
   );

@@ -67,9 +67,7 @@ class Inspection(Base, TenantScopedMixin, TimestampMixin, SoftDeleteMixin, Audit
     # has been recorded but not yet signed off; edits are allowed. An
     # admin/supervisor approves to lock further edits (terminal). Admins
     # can reopen approved → submitted to allow corrections.
-    status: Mapped[str] = mapped_column(
-        String(16), nullable=False, default="submitted", server_default="submitted"
-    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="submitted", server_default="submitted")
     asset_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("asset.id", ondelete="SET NULL"), nullable=True)
     work_order_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("work_order.id", ondelete="SET NULL"), nullable=True
@@ -97,5 +95,5 @@ class Inspection(Base, TenantScopedMixin, TimestampMixin, SoftDeleteMixin, Audit
         "Asset", foreign_keys=[asset_id], lazy="joined"
     )
     work_order_obj: Mapped[WorkOrder | None] = relationship(  # type: ignore[name-defined]  # noqa: F821
-        "WorkOrder", foreign_keys=[work_order_id], lazy="joined"
+        "WorkOrder", foreign_keys=[work_order_id], lazy="select"
     )

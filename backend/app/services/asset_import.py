@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import logging
+import math
 from typing import Any, BinaryIO, Literal
 
 from flask_login import current_user
@@ -130,6 +131,14 @@ def _process(
                 "code": "asset_uid_taken",
                 "message": f"asset_uid {existing.asset_uid} already exists; skipped",
             }
+        if existing.class_code != class_code:
+            return "failed", {
+                "code": "class_mismatch",
+                "message": (
+                    f"asset_uid {existing.asset_uid} belongs to class {existing.class_code}, "
+                    f"cannot update as {class_code}"
+                ),
+            }
         existing.deleted_at = None
         existing.geom = geojson_to_wkb(geom_dict)
         _apply_props(existing, props)
@@ -229,7 +238,8 @@ def import_csv(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_run: b
             summary["failed"] += 1
             continue
         try:
-            geom_dict = {"type": "Point", "coordinates": [float(lon), float(lat)]}
+            lon_f = float(lon)
+            lat_f = float(lat)
         except ValueError:
             _append_error(
                 errors,
@@ -242,13 +252,30 @@ def import_csv(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_run: b
             )
             summary["failed"] += 1
             continue
+        if not (math.isfinite(lon_f) and math.isfinite(lat_f)) or not (
+            -180.0 <= lon_f <= 180.0 and -90.0 <= lat_f <= 90.0
+        ):
+            _append_error(
+                errors,
+                {
+                    "row": row_num,
+                    "code": "bad_lon_lat",
+                    "message": f"lon/lat out of WGS84 bounds: lon={lon!r}, lat={lat!r}",
+                    "raw": row,
+                },
+            )
+            summary["failed"] += 1
+            continue
+        geom_dict = {"type": "Point", "coordinates": [lon_f, lat_f]}
 
         props = {f: row[f] for f in EDITABLE_FIELDS if f in row and row[f] != ""}
 
         # Per-row SAVEPOINT. The previous code called db.session.rollback()
         # on row failure, which discarded *every prior row in the batch* —
         # one bad row at line 4000 would silently undo 3999 successful
-        # creates. begin_nested() scopes the rollback to this row only.
+        # creates. begin_nested() scopes the rollback to this row only, and
+        # flushing inside the savepoint ensures DB constraint errors are
+        # caught per row.
         savepoint = db.session.begin_nested()
         try:
             outcome, err = _process(
@@ -258,12 +285,13 @@ def import_csv(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_run: b
                 props=props,
                 on_conflict=on_conflict,
             )
+            db.session.flush()
             savepoint.commit()
         except ValidationError as e:
             savepoint.rollback()
             _append_error(
                 errors,
-                {"row": row_num, "code": e.code, "message": e.message, "raw": row},
+                {"row": row_num, "code": e.code, "message": str(e), "raw": row},
             )
             summary["failed"] += 1
             continue
@@ -363,12 +391,13 @@ def import_geojson(stream: BinaryIO, *, on_conflict: OnConflict = "skip", dry_ru
                 props=props,
                 on_conflict=on_conflict,
             )
+            db.session.flush()
             savepoint.commit()
         except ValidationError as e:
             savepoint.rollback()
             _append_error(
                 errors,
-                {"row": row_num, "code": e.code, "message": e.message},
+                {"row": row_num, "code": e.code, "message": str(e)},
             )
             summary["failed"] += 1
             continue

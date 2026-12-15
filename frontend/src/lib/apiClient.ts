@@ -9,9 +9,15 @@ function readCsrfTokenCookie(): string | undefined {
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-// Asset list-style URLs we serve from IDB when the network fails (strictly
-// namespaced by active tenantSlug so shared devices never cross-leak).
-const ASSET_CACHE_PATTERNS = [/^\/api\/v1\/assets($|\?)/];
+// Offline tenant-scoped GET cache allowlist: JSON domain endpoints served from
+// IndexedDB (strictly namespaced by active `tenantSlug`) when offline so field
+// crews can read opened assets, work orders, and task procedures without signal.
+const OFFLINE_READ_CACHE_PATTERNS = [
+  /^\/api\/v1\/assets($|\?)/,
+  /^\/api\/v1\/assets\/(?!export(?:$|\?))[^/?#]+(?:\/history)?($|\?)/,
+  /^\/api\/v1\/work-orders($|\?|\/[^/?#]+($|\?))/,
+  /^\/api\/v1\/task-definitions($|\?|\/[^/?#]+($|\?))/,
+];
 
 // Explicit allowlist of domain write endpoints that may be persisted in the
 // IndexedDB offline queue. Credential/auth/invitation endpoints are NEVER
@@ -93,13 +99,21 @@ function queuedResponse(): Response {
   );
 }
 
+function offlineUploadError(): ApiError {
+  return new ApiError(
+    0,
+    "offline_upload_unsupported",
+    "File uploads require an internet connection — try again when back online.",
+  );
+}
+
 function isOnline(): boolean {
   return typeof navigator === "undefined" || navigator.onLine !== false;
 }
 
-function isCacheableAssetGet(method: string, path: string): boolean {
+function isCacheableOfflineGet(method: string, path: string): boolean {
   if (method !== "GET") return false;
-  return ASSET_CACHE_PATTERNS.some((re) => re.test(path));
+  return OFFLINE_READ_CACHE_PATTERNS.some((re) => re.test(path));
 }
 
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
@@ -114,21 +128,28 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     if (csrf) headers.set("X-CSRFToken", csrf);
   }
 
+  const isQueueableBody =
+    init.body === undefined || init.body === null || typeof init.body === "string";
+  const canQueueOffline =
+    MUTATING_METHODS.has(method) &&
+    !isFormData &&
+    isQueueableBody &&
+    isQueueablePath(path) &&
+    getActiveSessionOwner() !== null;
+
+  if (!isOnline() && isFormData) {
+    throw offlineUploadError();
+  }
+
   // Offline + allowlisted domain mutation → enqueue and return a synthetic 202.
   // Credentialed endpoints (/api/v1/auth/*, /api/v1/invitations/*) and FormData
   // attachments are deliberately excluded so plaintext secrets never hit IDB.
-  if (
-    !isOnline() &&
-    MUTATING_METHODS.has(method) &&
-    !isFormData &&
-    typeof init.body === "string" &&
-    isQueueablePath(path)
-  ) {
+  if (!isOnline() && canQueueOffline) {
     await enqueueMutation({
       method: method as "POST" | "PATCH" | "PUT" | "DELETE",
       url: path,
-      body: init.body,
-      contentType: headers.get("Content-Type"),
+      body: typeof init.body === "string" ? init.body : null,
+      contentType: typeof init.body === "string" ? headers.get("Content-Type") : null,
     });
     return queuedResponse();
   }
@@ -143,7 +164,7 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
       window.dispatchEvent(new CustomEvent("citywater:unauthorized"));
     }
     const tenantSlug = getActiveSessionOwner()?.tenantSlug;
-    if (response.ok && tenantSlug && isCacheableAssetGet(method, path)) {
+    if (response.ok && tenantSlug && isCacheableOfflineGet(method, path)) {
       // Fire-and-forget tenant-scoped cache write so we don't slow the happy path.
       response
         .clone()
@@ -155,9 +176,25 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     }
     return response;
   } catch (err) {
+    // Lie-fi network failure (navigator.onLine === true, but fetch threw TypeError).
+    if (err instanceof TypeError) {
+      if (isFormData) {
+        throw offlineUploadError();
+      }
+      if (canQueueOffline && getActiveSessionOwner() !== null) {
+        await enqueueMutation({
+          method: method as "POST" | "PATCH" | "PUT" | "DELETE",
+          url: path,
+          body: typeof init.body === "string" ? init.body : null,
+          contentType: typeof init.body === "string" ? headers.get("Content-Type") : null,
+        });
+        return queuedResponse();
+      }
+    }
+
     // Network error on a cacheable read → serve from tenant-scoped IDB if we have it.
     const tenantSlug = getActiveSessionOwner()?.tenantSlug;
-    if (tenantSlug && isCacheableAssetGet(method, path)) {
+    if (tenantSlug && isCacheableOfflineGet(method, path)) {
       const cached = await readAssetResponse(path, tenantSlug);
       if (cached !== null) {
         return new Response(JSON.stringify(cached), {

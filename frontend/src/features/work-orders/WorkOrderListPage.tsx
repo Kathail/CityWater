@@ -11,7 +11,10 @@ import { EmptyState, ErrorState } from "../../components/States";
 import { StatusPill } from "../../components/StatusPill";
 import { SummaryBar } from "../../components/SummaryBar";
 import { formatDate, formatRelative } from "../../lib/format";
+import { isOfflineQueuedError } from "../../lib/apiClient";
+import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
+import { useAuth } from "../auth/useAuth";
 import { CreateWorkOrderDialog } from "./CreateWorkOrderDialog";
 import { KanbanBoard } from "./KanbanBoard";
 import {
@@ -53,7 +56,12 @@ export function WorkOrderListPage() {
   const [search, setSearch] = useSearchParams();
   const [createOpen, setCreateOpen] = useState(false);
   const { slug } = useParams<{ slug: string }>();
+  const encSlug = encodeURIComponent(slug ?? "");
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const canWrite = !!user?.roles.some((r) =>
+    ["admin", "supervisor", "dispatcher", "tech"].includes(r.code),
+  );
 
   // Stash the current URL+query so the detail page's back link can
   // restore the operator's filters. Cheap to write on every render.
@@ -98,20 +106,20 @@ export function WorkOrderListPage() {
   // Default to Active so supervisors see today's work, not history.
   const scope = (search.get("scope") as "active" | "all" | "mine") ?? "active";
   const overdueOnly = search.get("overdue") === "1";
+  const staleOnly = search.get("stale") === "1";
+  const categoryFilter = (search.get("category") as WoCategory) || undefined;
+  const completedOnFilter = search.get("completed_on") || undefined;
 
-  // Hand the scope/overdue filters to the backend so the page's `total`
-  // matches the dashboard KPIs. Previous client-side filtering only
-  // operated on the visible 50-row page, so a tenant with hundreds of
-  // WOs saw "47 overdue" on the dashboard and 3 on this page.
-  // Explicit ?status= still wins because users can override the scope
-  // by picking a single status in the filter dropdown.
   const explicitStatus = (search.get("status") as WoStatus) || undefined;
-  const statusIn = !explicitStatus && scope === "active" ? ACTIVE_STATUSES.join(",") : undefined;
+  const statusIn =
+    !explicitStatus && scope === "active"
+      ? (view === "kanban" ? (["draft", ...ACTIVE_STATUSES] as WoStatus[]) : ACTIVE_STATUSES).join(
+          ",",
+        )
+      : undefined;
 
-  // Asset-scoped view comes from /assets/<uid>'s "View all" link. Only
-  // applied when ?new=1 isn't set (which is the create-WO prefill flow,
-  // where asset_uid is a *default* for the new WO, not a list filter).
-  const filterAssetUid = search.get("new") === "1" ? undefined : search.get("asset_uid") || undefined;
+  const filterAssetUid =
+    search.get("new") === "1" ? undefined : search.get("asset_uid") || undefined;
 
   const [assetUidInput, setAssetUidInput] = useState(filterAssetUid ?? "");
   const [searchInput, setSearchInput] = useState(search.get("q") ?? "");
@@ -122,26 +130,26 @@ export function WorkOrderListPage() {
     setSearchInput(search.get("q") ?? "");
   }, [search]);
 
+  const rawPage = Number.parseInt(search.get("page") ?? "1", 10);
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
+
   const params: WorkOrderListParams = {
     status: explicitStatus,
     status_in: statusIn,
     overdue: overdueOnly ? "1" : undefined,
+    category: categoryFilter,
+    stale: staleOnly ? "1" : undefined,
+    completed_on: completedOnFilter,
     assigned_to: scope === "mine" ? "me" : search.get("assigned_to") || undefined,
     asset_uid: filterAssetUid,
     q: search.get("q") || undefined,
-    page: Number(search.get("page") ?? 1),
+    page,
     page_size: view === "kanban" ? 200 : 50,
   };
   const woQuery = useWorkOrders(params);
 
-  // No more client-side scope/overdue filtering — the backend already
-  // applied them. visibleItems == server items.
   const visibleItems = useMemo(() => woQuery.data?.items ?? [], [woQuery.data]);
 
-  // Summary stats are scoped to the *current page's items*, which is
-  // misleading on tenants with more than `page_size` rows. Drop the
-  // client-derived overdue/dueToday/highOrEmergency — only `active`
-  // (which equals the page total when scope=active) survives.
   const summary = useMemo(() => {
     const items = woQuery.data?.items ?? [];
     return {
@@ -157,7 +165,16 @@ export function WorkOrderListPage() {
     setSearch(next);
   }
 
-  const hasFilters = !!(params.status || params.q || (scope !== "active" && scope !== "all"));
+  const hasFilters = !!(
+    params.status ||
+    params.q ||
+    params.category ||
+    params.stale ||
+    params.completed_on ||
+    params.overdue ||
+    params.asset_uid ||
+    (scope !== "active" && scope !== "all")
+  );
 
   // Quick-transition mutation — used by the row-actions menu so a
   // supervisor can mark a WO complete or in-progress without
@@ -165,13 +182,49 @@ export function WorkOrderListPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const transition = useMutation<unknown, Error, { wo: string; to: WoStatus }>({
     mutationFn: ({ wo, to }) => transitionWorkOrder(wo, to),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
       setErrorMessage(null);
+      queryClient.invalidateQueries({ queryKey: ["work-order", vars.wo] });
       queryClient.invalidateQueries({ queryKey: ["work-orders"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
+      queryClient.invalidateQueries({ queryKey: ["operator-load"] });
     },
-    onError: (e) => setErrorMessage(translateApiError(e)),
+    onError: (e) => {
+      if (isOfflineQueuedError(e)) {
+        setErrorMessage(null);
+        showToast({ tone: "info", message: e.message });
+        return;
+      }
+      setErrorMessage(translateApiError(e));
+    },
   });
+
+  const activeChips: { key: string; label: string; value: string; href?: string }[] = [];
+  if (filterAssetUid) {
+    activeChips.push({
+      key: "asset_uid",
+      label: "Asset",
+      value: filterAssetUid,
+      href: `/${encSlug}/assets/${encodeURIComponent(filterAssetUid)}`,
+    });
+  }
+  if (categoryFilter) {
+    activeChips.push({
+      key: "category",
+      label: "Category",
+      value: categoryFilter.replace(/_/g, " "),
+    });
+  }
+  if (overdueOnly) {
+    activeChips.push({ key: "overdue", label: "Filter", value: "Overdue" });
+  }
+  if (staleOnly) {
+    activeChips.push({ key: "stale", label: "Filter", value: "Stale 30d+" });
+  }
+  if (completedOnFilter) {
+    activeChips.push({ key: "completed_on", label: "Completed on", value: completedOnFilter });
+  }
 
   return (
     <div className="p-4 sm:p-8 space-y-4">
@@ -180,18 +233,15 @@ export function WorkOrderListPage() {
         title="Work orders"
         trailing={
           <>
-            <ViewToggle current={view} onChange={(v) => setParam("view", v === "list" ? null : v)} />
-            <Button onClick={() => setCreateOpen(true)}>New work order</Button>
+            <ViewToggle
+              current={view}
+              onChange={(v) => setParam("view", v === "list" ? null : v)}
+            />
+            {canWrite && <Button onClick={() => setCreateOpen(true)}>New work order</Button>}
           </>
         }
       />
 
-      {/* Summary bar: quick situational read. Counts are scoped to the
-          current filter — `Total in dataset` reflects the backend total
-          for whatever scope/status is applied, so the dashboard KPIs
-          and this view always agree. Per-page-only metrics (Due today,
-          High/emergency without a backend filter) were removed because
-          they lied on tenants with more rows than fit on one page. */}
       <SummaryBar>
         <SummaryBar.Stat
           label="Active"
@@ -204,22 +254,46 @@ export function WorkOrderListPage() {
         <SummaryBar.Stat label="Total in dataset" value={woQuery.data?.total ?? 0} tone="muted" />
       </SummaryBar>
 
-      {filterAssetUid && (
-        <div className="flex items-center gap-2 rounded border border-signal/30 bg-signal/5 px-3 py-2 text-xs">
-          <span className="section-label">Filtered by asset</span>
-          <Link
-            to={`/${slug}/assets/${filterAssetUid}`}
-            className="font-mono text-slate-100 hover:text-cyan-200 hover:underline"
-          >
-            {filterAssetUid}
-          </Link>
+      {activeChips.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded border border-signal/30 bg-signal/5 px-3 py-2 text-xs">
+          {activeChips.map((chip) => (
+            <span
+              key={chip.key}
+              className="inline-flex items-center gap-1.5 rounded border border-slate-700 bg-slate-900 px-2 py-0.5"
+            >
+              <span className="section-label">{chip.label}:</span>
+              {chip.href ? (
+                <Link
+                  to={chip.href}
+                  className="font-mono text-slate-100 hover:text-cyan-200 hover:underline"
+                >
+                  {chip.value}
+                </Link>
+              ) : (
+                <span className="font-mono text-slate-100">{chip.value}</span>
+              )}
+              <button
+                type="button"
+                aria-label={`Clear ${chip.label} filter`}
+                onClick={() => setParam(chip.key, null)}
+                className="ml-1 text-slate-400 hover:text-slate-100"
+              >
+                ✕
+              </button>
+            </span>
+          ))}
           <span className="flex-1" />
           <button
             type="button"
-            onClick={() => setParam("asset_uid", null)}
+            onClick={() => {
+              const next = new URLSearchParams(search);
+              for (const chip of activeChips) next.delete(chip.key);
+              next.set("page", "1");
+              setSearch(next);
+            }}
             className="rounded border border-slate-700 px-2 py-0.5 text-[11px] uppercase tracking-wider text-slate-400 hover:border-slate-500 hover:text-slate-200"
           >
-            Clear
+            Clear all
           </button>
         </div>
       )}
@@ -230,68 +304,67 @@ export function WorkOrderListPage() {
 
       {errorMessage && <Alert>{errorMessage}</Alert>}
 
+      {/* Scope tabs & filter bar stay visible in both List and Kanban views. */}
+      <ScopeTabs scope={scope} onChange={(s) => setParam("scope", s === "active" ? null : s)} />
+
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="block">
+          <span className="text-xs text-slate-300">Status</span>
+          <select
+            value={params.status ?? ""}
+            onChange={(e) => setParam("status", e.target.value || null)}
+            className="mt-1 rounded border border-slate-700 px-2 py-1 text-sm bg-slate-900"
+          >
+            <option value="">Any</option>
+            {STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {s.replace("_", " ")}
+              </option>
+            ))}
+          </select>
+        </label>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setParam("asset_uid", assetUidInput.trim() || null);
+          }}
+          className="block"
+        >
+          <label className="block">
+            <span className="text-xs text-slate-300">Asset UID</span>
+            <input
+              name="asset_uid_input"
+              value={assetUidInput}
+              onChange={(e) => setAssetUidInput(e.target.value)}
+              onBlur={() => setParam("asset_uid", assetUidInput.trim() || null)}
+              placeholder="e.g. HYD-00001"
+              className="mt-1 w-44 rounded border border-slate-700 px-2 py-1 text-sm"
+            />
+          </label>
+        </form>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setParam("q", searchInput.trim() || null);
+          }}
+          className="block w-full sm:w-auto"
+        >
+          <label className="block">
+            <span className="text-xs text-slate-300">Search</span>
+            <input
+              name="q"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              onBlur={() => setParam("q", searchInput.trim() || null)}
+              placeholder="WO number, title, asset…"
+              className="mt-1 w-full sm:w-72 rounded border border-slate-700 px-2 py-1 text-sm"
+            />
+          </label>
+        </form>
+      </div>
+
       {view === "list" && (
         <>
-          {/* Scope tabs — Active is default to keep the list focused on
-              what needs attention. "All" shows the full history. */}
-          <ScopeTabs scope={scope} onChange={(s) => setParam("scope", s === "active" ? null : s)} />
-
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="block">
-              <span className="text-xs text-slate-300">Status</span>
-              <select
-                value={params.status ?? ""}
-                onChange={(e) => setParam("status", e.target.value || null)}
-                className="mt-1 rounded border border-slate-700 px-2 py-1 text-sm bg-slate-900"
-              >
-                <option value="">Any</option>
-                {STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {s.replace("_", " ")}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setParam("asset_uid", assetUidInput.trim() || null);
-              }}
-              className="block"
-            >
-              <label className="block">
-                <span className="text-xs text-slate-300">Asset UID</span>
-                <input
-                  name="asset_uid_input"
-                  value={assetUidInput}
-                  onChange={(e) => setAssetUidInput(e.target.value)}
-                  onBlur={() => setParam("asset_uid", assetUidInput.trim() || null)}
-                  placeholder="e.g. HYD-00001"
-                  className="mt-1 w-44 rounded border border-slate-700 px-2 py-1 text-sm"
-                />
-              </label>
-            </form>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setParam("q", searchInput.trim() || null);
-              }}
-              className="block"
-            >
-              <label className="block">
-                <span className="text-xs text-slate-300">Search</span>
-                <input
-                  name="q"
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  onBlur={() => setParam("q", searchInput.trim() || null)}
-                  placeholder="WO number, title, asset…"
-                  className="mt-1 w-72 rounded border border-slate-700 px-2 py-1 text-sm"
-                />
-              </label>
-            </form>
-          </div>
-
           {woQuery.isError && (
             <ErrorState
               message={translateApiError(woQuery.error)}
@@ -303,12 +376,27 @@ export function WorkOrderListPage() {
             <table className="w-full text-sm">
               <thead className="bg-slate-800/50 text-slate-300">
                 <tr>
-                  <th scope="col" className="px-3 py-2 text-left">Number</th>
-                  <th scope="col" className="px-3 py-2 text-left">Title</th>
-                  <th scope="col" className="px-3 py-2 text-left">Status</th>
-                  <th scope="col" className="px-3 py-2 text-left">Priority</th>
-                  <th scope="col" className="px-3 py-2 text-left">Asset</th>
-                  <th scope="col" className="px-3 py-2 text-left">Due</th>
+                  <th scope="col" className="px-3 py-2 text-left">
+                    Number
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-left">
+                    Title
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-left">
+                    Status
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-left">
+                    Priority
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-left">
+                    Assignee
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-left">
+                    Asset
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-left">
+                    Due
+                  </th>
                   <th scope="col" className="px-3 py-2 text-right">
                     <span className="sr-only">Actions</span>
                   </th>
@@ -317,14 +405,14 @@ export function WorkOrderListPage() {
               <tbody>
                 {woQuery.isLoading && (
                   <tr>
-                    <td colSpan={7} className="px-3 py-6 text-center text-slate-400">
+                    <td colSpan={8} className="px-3 py-6 text-center text-slate-400">
                       Loading…
                     </td>
                   </tr>
                 )}
                 {visibleItems.length === 0 && !woQuery.isLoading && (
                   <tr>
-                    <td colSpan={7} className="p-0">
+                    <td colSpan={8} className="p-0">
                       <EmptyState
                         title={
                           scope === "active"
@@ -349,11 +437,11 @@ export function WorkOrderListPage() {
                             >
                               Show all
                             </Button>
-                          ) : (
+                          ) : canWrite ? (
                             <Button size="sm" onClick={() => setCreateOpen(true)}>
                               New work order
                             </Button>
-                          )
+                          ) : undefined
                         }
                       />
                     </td>
@@ -372,7 +460,10 @@ export function WorkOrderListPage() {
                       }`}
                     >
                       <td className="px-3 py-2 font-mono text-xs">
-                        <Link to={`./${w.wo_number}`} className="text-slate-100 hover:underline">
+                        <Link
+                          to={`./${encodeURIComponent(w.wo_number)}`}
+                          className="text-slate-100 hover:underline"
+                        >
                           {w.wo_number}
                         </Link>
                       </td>
@@ -390,10 +481,13 @@ export function WorkOrderListPage() {
                           {w.priority}
                         </StatusPill>
                       </td>
+                      <td className="px-3 py-2 text-xs text-slate-300">
+                        {w.assigned_to_name ?? <Dash />}
+                      </td>
                       <td className="px-3 py-2 font-mono text-xs">
                         {w.asset_uid ? (
                           <Link
-                            to={`/${slug}/assets/${w.asset_uid}`}
+                            to={`/${encSlug}/assets/${encodeURIComponent(w.asset_uid)}`}
                             className="text-slate-200 hover:text-cyan-200 hover:underline"
                           >
                             {w.asset_uid}
@@ -407,50 +501,56 @@ export function WorkOrderListPage() {
                       </td>
                       <td className="px-3 py-2 text-right">
                         <RowActions label={`${w.wo_number} actions`}>
-                          <RowActions.Link to={`./${w.wo_number}`}>View details</RowActions.Link>
+                          <RowActions.Link to={`./${encodeURIComponent(w.wo_number)}`}>
+                            View details
+                          </RowActions.Link>
                           {w.asset_uid && (
-                            <RowActions.Link to={`/${slug}/assets/${w.asset_uid}`}>
+                            <RowActions.Link
+                              to={`/${encSlug}/assets/${encodeURIComponent(w.asset_uid)}`}
+                            >
                               View asset
                             </RowActions.Link>
                           )}
-                          <RowActions.Separator />
-                          {/* Each row action is gated by the shared
-                              transition table so the menu never offers
-                              a move the backend would 409 (WO-P1-1).
-                              Open → assigned (one click), assigned →
-                              in_progress, in_progress → completed,
-                              every active state → on_hold. */}
-                          {canTransition(w.status, "assigned") && (
-                            <RowActions.Action
-                              onClick={() => transition.mutate({ wo: w.wo_number, to: "assigned" })}
-                            >
-                              Assign (advance)
-                            </RowActions.Action>
-                          )}
-                          {canTransition(w.status, "in_progress") && (
-                            <RowActions.Action
-                              onClick={() =>
-                                transition.mutate({ wo: w.wo_number, to: "in_progress" })
-                              }
-                            >
-                              Mark in progress
-                            </RowActions.Action>
-                          )}
-                          {canTransition(w.status, "completed") && (
-                            <RowActions.Action
-                              onClick={() =>
-                                transition.mutate({ wo: w.wo_number, to: "completed" })
-                              }
-                            >
-                              Mark complete
-                            </RowActions.Action>
-                          )}
-                          {canTransition(w.status, "on_hold") && (
-                            <RowActions.Action
-                              onClick={() => transition.mutate({ wo: w.wo_number, to: "on_hold" })}
-                            >
-                              Put on hold
-                            </RowActions.Action>
+                          {canWrite && (
+                            <>
+                              <RowActions.Separator />
+                              {canTransition(w.status, "assigned") && (
+                                <RowActions.Action
+                                  onClick={() =>
+                                    transition.mutate({ wo: w.wo_number, to: "assigned" })
+                                  }
+                                >
+                                  Assign (advance)
+                                </RowActions.Action>
+                              )}
+                              {canTransition(w.status, "in_progress") && (
+                                <RowActions.Action
+                                  onClick={() =>
+                                    transition.mutate({ wo: w.wo_number, to: "in_progress" })
+                                  }
+                                >
+                                  Mark in progress
+                                </RowActions.Action>
+                              )}
+                              {canTransition(w.status, "completed") && (
+                                <RowActions.Action
+                                  onClick={() =>
+                                    transition.mutate({ wo: w.wo_number, to: "completed" })
+                                  }
+                                >
+                                  Mark complete
+                                </RowActions.Action>
+                              )}
+                              {canTransition(w.status, "on_hold") && (
+                                <RowActions.Action
+                                  onClick={() =>
+                                    transition.mutate({ wo: w.wo_number, to: "on_hold" })
+                                  }
+                                >
+                                  Put on hold
+                                </RowActions.Action>
+                              )}
+                            </>
                           )}
                         </RowActions>
                       </td>
@@ -510,7 +610,9 @@ function DueCell({ iso, overdue }: { iso: string; overdue: boolean }) {
   }
   return (
     <div className="leading-tight">
-      <p className={`text-xs ${overdue ? "text-rose-300 font-medium" : "text-slate-200"}`}>{chip}</p>
+      <p className={`text-xs ${overdue ? "text-rose-300 font-medium" : "text-slate-200"}`}>
+        {chip}
+      </p>
       <p className="text-[11px] text-slate-400">{formatDate(iso)}</p>
     </div>
   );

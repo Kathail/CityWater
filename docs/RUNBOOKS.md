@@ -12,7 +12,7 @@ the moment you'll reach for it.
 **Mechanism:** `infra/backup.sh` runs `pg_dump --format=custom --compress=6`
 against the production database, encrypts the dump with `age` (recipient key
 in `BACKUP_AGE_RECIPIENT`), and uploads to the configured S3 bucket
-(`BACKUP_BUCKET`) under the key `daily/YYYY-MM-DD.dump.age`. After upload it
+(`BACKUP_BUCKET`) under the key `daily/YYYY-MM-DD-HHMMSS.dump.age`. After upload it
 purges objects older than 30 days under that prefix.
 
 **Required env (server side):**
@@ -29,9 +29,10 @@ purges objects older than 30 days under that prefix.
 aws s3 ls s3://$BACKUP_BUCKET/daily/ --endpoint-url $BACKUP_S3_ENDPOINT \
   | tail -3
 ```
-You should see today's date. If not, check the systemd timer logs
-(`journalctl -u citywater-backup.service --since today`) for the most recent
-exit code; non-zero means the dump or upload failed.
+You should see today's timestamp (`YYYY-MM-DD-HHMMSS.dump.age`). If not, check
+the Railway cron service logs in the Railway dashboard (or via
+`railway logs --service cron-backup`) for the most recent exit code; non-zero
+means the dump or upload failed.
 
 **Drift alarm:** the production deployment also writes a heartbeat to
 `s3://$BACKUP_BUCKET/last-success.txt` after each successful run. The
@@ -48,7 +49,7 @@ non-destructive verification of the last snapshot.
 ```sh
 # 1. Pick a snapshot.
 aws s3 ls s3://$BACKUP_BUCKET/daily/ --endpoint-url $BACKUP_S3_ENDPOINT
-SNAP=2026-05-05.dump.age
+SNAP=2026-05-05-023000.dump.age
 
 # 2. Pull + decrypt.
 aws s3 cp s3://$BACKUP_BUCKET/daily/$SNAP /tmp/$SNAP \
@@ -57,16 +58,19 @@ age --decrypt -i /path/to/your-private-key.txt /tmp/$SNAP > /tmp/restore.dump
 
 # 3. Restore into a *new* database, never overwrite the live one.
 createdb citywater_restore
-pg_restore --no-owner --dbname=citywater_restore --jobs=4 /tmp/restore.dump
+psql citywater_restore -c "CREATE EXTENSION IF NOT EXISTS postgis;"
+pg_restore --no-owner --no-acl --exit-on-error --dbname=citywater_restore --jobs=4 /tmp/restore.dump
 
 # 4. Sanity check.
 psql citywater_restore -c "SELECT count(*) FROM tenant;"
-psql citywater_restore -c "SELECT max(created_at) FROM audit_log;"
+psql citywater_restore -c "SELECT max(occurred_at) FROM audit_log;"
 
 # 5. Promote (only if the live DB is genuinely lost):
-#    a. Stop the app: `systemctl stop citywater-backend`
-#    b. Rename databases: live → corrupt, restore → live
-#    c. Start the app, verify /healthz
+#    a. Pause traffic to the backend in the Railway dashboard (or scale replicas to 0)
+#       and pause the cron-schedules / cron-geocode services.
+#    b. Rename databases: live → corrupt, restore → live (or point DATABASE_URL at the restored DB).
+#    c. Resume backend + cron services (redeploy / restore replicas) and verify
+#       `https://app.citywater.ca/healthz/deep`.
 ```
 
 **Tested restore frequency:** quarterly. The runbook is exercised end-to-end
@@ -102,7 +106,7 @@ Enforce the 7-year retention policy from SPEC §8.
 curl -X POST \
   -b cookies.txt \
   -H "X-CSRFToken: $(awk '/XSRF-TOKEN/{print $7}' cookies.txt)" \
-  "https://citywater.example.com/api/v1/admin/audit-log/cleanup?older_than_days=2555"
+  "https://app.citywater.ca/api/v1/admin/audit-log/cleanup?older_than_days=2555"
 ```
 
 The endpoint refuses windows shorter than 30 days. The deletion itself is
@@ -132,9 +136,13 @@ When a user reports a 429 they didn't deserve:
 2. If it's a NAT'd office hitting the limit collectively, raise the
    ceiling for that endpoint by setting
    `RATE_LIMIT_LOGIN="30 per minute"` (or similar) and rolling restart.
-3. If the limiter storage is Redis (`REDIS_URL` set), you can purge a
-   specific IP's counter with
-   `redis-cli DEL "LIMITER/login/<their-ip>"`.
+3. If the limiter storage is Redis (`REDIS_URL` set), Flask-Limiter stores
+   keys under the `LIMITER/LIMITER/<ip>/...` prefix. Inspect and delete the
+   matching keys with:
+   ```sh
+   redis-cli --scan --pattern "LIMITER/LIMITER/<their-ip>/*"
+   redis-cli DEL "LIMITER/LIMITER/<their-ip>/<endpoint>/<limit>/<period>"
+   ```
 
 If the same user is hitting the limit repeatedly, it's almost always a
 client-side retry loop — check the frontend network panel before raising
@@ -152,7 +160,7 @@ instead of sending email. To turn on real email delivery:
 # 2. Set on the deploy:
 RESEND_API_KEY="rs_xxx"
 EMAIL_PROVIDER="resend"
-EMAIL_FROM="CityWater <noreply@your-domain.com>"
+EMAIL_FROM="CityWater <noreply@citywater.ca>"
 
 # 3. Restart. From the next invitation create, the recipient should receive
 #    mail and the server log should contain a single "email[resend]" line

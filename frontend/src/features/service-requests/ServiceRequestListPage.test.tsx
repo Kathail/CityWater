@@ -1,8 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ServiceRequestListPage } from "./ServiceRequestListPage";
+
+function LocationDisplay() {
+  const loc = useLocation();
+  return <output data-testid="location-search">{loc.search}</output>;
+}
 
 function renderList(initialUrl: string = "/acme/service-requests") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -10,7 +15,15 @@ function renderList(initialUrl: string = "/acme/service-requests") {
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[initialUrl]}>
         <Routes>
-          <Route path="/:slug/service-requests" element={<ServiceRequestListPage />} />
+          <Route
+            path="/:slug/service-requests"
+            element={
+              <>
+                <ServiceRequestListPage />
+                <LocationDisplay />
+              </>
+            }
+          />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -27,7 +40,7 @@ const FAKE_SRS = {
       priority: "high",
       reported_at: "2026-05-06T10:00:00Z",
       caller_name: "Jane Doe",
-      address: "123 Main St",
+      reported_address: "123 Main St",
       work_order_number: null,
       created_at: "2026-05-06T10:00:00Z",
     },
@@ -39,7 +52,7 @@ const FAKE_SRS = {
       priority: "normal",
       reported_at: "2026-05-06T11:00:00Z",
       caller_name: null,
-      address: null,
+      reported_address: null,
       work_order_number: "WO-2026-00010",
       created_at: "2026-05-06T11:00:00Z",
     },
@@ -80,11 +93,22 @@ describe("ServiceRequestListPage", () => {
   });
 
   it("filters update the URL params", async () => {
-    const { container } = renderList();
+    renderList();
     await waitFor(() => {
       expect(screen.getByText("SR-2026-00042")).toBeInTheDocument();
     });
-    const statusSelect = container.querySelector("select") as HTMLSelectElement | null;
-    expect(statusSelect).not.toBeNull();
+    const statusSelect = screen.getByLabelText("Status") as HTMLSelectElement;
+    fireEvent.change(statusSelect, { target: { value: "triaged" } });
+    await waitFor(() => {
+      expect(screen.getByTestId("location-search").textContent).toContain("status=triaged");
+    });
+
+    const prioritySelect = screen.getByLabelText("Priority") as HTMLSelectElement;
+    fireEvent.change(prioritySelect, { target: { value: "emergency" } });
+    await waitFor(() => {
+      const qs = screen.getByTestId("location-search").textContent ?? "";
+      expect(qs).toContain("status=triaged");
+      expect(qs).toContain("priority=emergency");
+    });
   });
 });

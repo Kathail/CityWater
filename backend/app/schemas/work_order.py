@@ -4,6 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
 
+from geojson_pydantic import Point
 from pydantic import BaseModel, ConfigDict, Field
 
 WoType = Literal["planned", "reactive"]
@@ -74,6 +75,7 @@ class AttachmentRead(BaseModel):
     original_filename: str
     size_bytes: int
     taken_at: datetime | None = None
+    geo: dict[str, Any] | None = None
 
 
 class WorkOrderRead(BaseModel):
@@ -118,6 +120,7 @@ class WorkOrderListItem(BaseModel):
     title: str
     asset_uid: str | None = None
     assigned_to: int | None = None
+    assigned_to_name: str | None = None
     crew_id: int | None = None
     due_by: datetime | None = None
     created_at: datetime
@@ -141,6 +144,7 @@ class WorkOrderCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     description: str | None = None
     asset_uid: str | None = None
+    location: Point | None = None
     from_template_id: int | None = None
     scheduled_for: datetime | None = None
     due_by: datetime | None = None
@@ -229,10 +233,10 @@ class TimeLogCreate(BaseModel):
 
 class MaterialCreate(BaseModel):
     description: str = Field(min_length=1, max_length=200)
-    quantity: Decimal = Field(ge=0)
+    quantity: Decimal = Field(ge=0, le=Decimal("10000"))
     material_code: str | None = Field(default=None, max_length=64)
     unit: str | None = Field(default=None, max_length=16)
-    unit_cost: Decimal | None = Field(default=None, ge=0)
+    unit_cost: Decimal | None = Field(default=None, ge=0, le=Decimal("10000000"))
 
 
 class CrewRead(BaseModel):

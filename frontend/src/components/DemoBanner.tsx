@@ -30,19 +30,13 @@ export function DemoBanner() {
       </p>
       <p className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.18em]">
         <span className="text-emerald-300/60">Questions</span>
-        <a
-          href="mailto:contact@citywater.ca"
-          className="text-emerald-200 hover:text-emerald-100"
-        >
+        <a href="mailto:contact@citywater.ca" className="text-emerald-200 hover:text-emerald-100">
           contact@citywater.ca
         </a>
         <span aria-hidden="true" className="text-emerald-500/40">
           ·
         </span>
-        <a
-          href="https://citywater.ca"
-          className="text-emerald-200 hover:text-emerald-100"
-        >
+        <a href="https://citywater.ca" className="text-emerald-200 hover:text-emerald-100">
           ← citywater.ca
         </a>
       </p>

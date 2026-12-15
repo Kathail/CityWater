@@ -52,7 +52,9 @@ function Stat({ label, value, to, tone = "default", sub, active = false }: StatP
   const ring = active ? "ring-1 ring-signal/40 bg-signal/5" : "";
   const inner = (
     <>
-      <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{label}</p>
+      <p className="font-mono text-[11px] font-medium uppercase tracking-wider text-slate-400">
+        {label}
+      </p>
       <p className={`text-lg font-semibold tabular-nums leading-tight ${cls}`}>{value}</p>
       {sub && <p className="text-[11px] text-slate-400">{sub}</p>}
     </>
@@ -61,6 +63,7 @@ function Stat({ label, value, to, tone = "default", sub, active = false }: StatP
     return (
       <Link
         to={to}
+        aria-current={active ? "page" : undefined}
         className={`block rounded px-1 -mx-1 transition-colors hover:bg-slate-800/50 ${ring}`}
       >
         {inner}

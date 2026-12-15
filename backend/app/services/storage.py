@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import re
 import uuid
+from functools import lru_cache
 from typing import BinaryIO
 
 import boto3
-from botocore.client import Config
+from botocore.config import Config
 from botocore.exceptions import ClientError
 from flask import current_app
 
@@ -16,23 +17,43 @@ def _settings() -> Settings:
     return current_app.config["SETTINGS"]
 
 
-def _client():
-    """Build a boto3 S3 client for MinIO (dev) / B2 / R2 / AWS S3 (prod).
+@lru_cache(maxsize=8)
+def _cached_client(
+    endpoint_url: str,
+    region_name: str,
+    access_key: str,
+    secret_key: str,
+    force_path_style: bool,
+):
+    return boto3.client(
+        "s3",
+        endpoint_url=endpoint_url or None,
+        region_name=region_name,
+        aws_access_key_id=access_key or None,
+        aws_secret_access_key=secret_key or None,
+        config=Config(
+            signature_version="s3v4",
+            s3={"addressing_style": "path" if force_path_style else "auto"},
+            connect_timeout=5,
+            read_timeout=30,
+            retries={"max_attempts": 2},
+        ),
+    )
 
-    All values come from `Settings` (pydantic-settings) per CLAUDE.md.
+
+def _client():
+    """Return a cached boto3 S3 client for MinIO (dev) / B2 / R2 / AWS S3 (prod).
+
+    All values come from `Settings` (pydantic-settings) per AGENTS.md.
     Path-style addressing is the default for MinIO/B2 compat.
     """
     s = _settings()
-    return boto3.client(
-        "s3",
-        endpoint_url=s.s3_endpoint or None,
-        region_name=s.s3_region,
-        aws_access_key_id=s.s3_access_key or None,
-        aws_secret_access_key=s.s3_secret_key or None,
-        config=Config(
-            signature_version="s3v4",
-            s3={"addressing_style": "path" if s.s3_force_path_style else "auto"},
-        ),
+    return _cached_client(
+        s.s3_endpoint,
+        s.s3_region,
+        s.s3_access_key,
+        s.s3_secret_key,
+        s.s3_force_path_style,
     )
 
 
@@ -103,6 +124,12 @@ def presigned_download_url(
         Params=params,
         ExpiresIn=expires_in if expires_in is not None else _settings().s3_presign_expiry_seconds,
     )
+
+
+def delete_attachment(s3_key: str) -> None:
+    """Delete an attachment object from S3."""
+    s3 = _client()
+    s3.delete_object(Bucket=_bucket(), Key=s3_key)
 
 
 def ensure_bucket() -> None:

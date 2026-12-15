@@ -23,10 +23,7 @@ interface Props {
 
 export function SystemPulseStrip({ data, slug, tab }: Props) {
   return (
-    <section
-      aria-label="System pulse"
-      className="grid grid-cols-1 gap-4 console-panel lg:grid-cols-[1fr_1fr_1fr]"
-    >
+    <section aria-label="System pulse" className="grid grid-cols-1 console-panel lg:grid-cols-3">
       <Spark
         throughput={data.throughput_14d}
         closedThisWeek={data.wo_kpis.completed_this_week}
@@ -54,27 +51,24 @@ function Spark({
   const thisWeek = throughput.slice(-7);
   const lastWeekTotal = lastWeek.reduce((s, d) => s + d.completed, 0);
   const delta = closedThisWeek - lastWeekTotal;
-  const max = Math.max(
-    1,
-    ...thisWeek.map((d) => d.completed),
-    ...lastWeek.map((d) => d.completed),
-  );
+  const max = Math.max(1, ...thisWeek.map((d) => d.completed), ...lastWeek.map((d) => d.completed));
   return (
     <div className="border-b border-dashed border-slate-800 p-4 lg:border-b-0 lg:border-r">
       <div className="mb-2 flex items-baseline justify-between">
         <h3 className="section-label-strong">Throughput</h3>
         <span className="section-label">
-          7d ·{" "}
-          <span className="tabular-nums text-slate-200">{closedThisWeek}</span> this wk
+          7d · <span className="tabular-nums text-slate-200">{closedThisWeek}</span> this wk
         </span>
       </div>
       {/* Week-over-week caption — operator's first read of this panel.
           A bare "6 this week" doesn't tell them whether the team is
           ahead, behind, or holding steady; the comparison does. */}
       <div className="mb-2 flex items-baseline gap-1.5 font-mono text-[11px] uppercase tracking-wider">
-        <span className={`tabular-nums ${
-          delta > 0 ? "text-emerald-300" : delta < 0 ? "text-rose-300" : "text-slate-400"
-        }`}>
+        <span
+          className={`tabular-nums ${
+            delta > 0 ? "text-emerald-300" : delta < 0 ? "text-rose-300" : "text-slate-400"
+          }`}
+        >
           {delta > 0 ? "▲" : delta < 0 ? "▼" : "·"} {Math.abs(delta)}
         </span>
         <span className="text-slate-400">vs last wk ({lastWeekTotal})</span>
@@ -91,7 +85,7 @@ function Spark({
           <div
             aria-hidden
             className="pointer-events-none absolute inset-x-0 border-t border-dashed border-slate-700/70"
-            style={{ bottom: `${((lastWeekTotal / 7) / max) * 100}%` }}
+            style={{ bottom: `${(lastWeekTotal / 7 / max) * 100}%` }}
             title={`Last week's daily average: ${(lastWeekTotal / 7).toFixed(1)}`}
           />
         )}
@@ -107,7 +101,7 @@ function Spark({
           return (
             <Link
               key={d.date}
-              to={`/${slug}/work-orders?status=completed&completed_on=${d.date}`}
+              to={`/${encodeURIComponent(slug)}/work-orders?status=completed&completed_on=${encodeURIComponent(d.date)}`}
               className="group/bar relative flex flex-1 flex-col items-stretch gap-1"
               title={`${dayLabel}: ${d.completed} completed`}
               aria-label={`${dayLabel}: ${d.completed} completed work orders — open list`}
@@ -133,19 +127,11 @@ function Spark({
   );
 }
 
-function AreaChips({
-  areas,
-  slug,
-}: {
-  areas: DashboardResponse["by_area"];
-  slug: string;
-}) {
+function AreaChips({ areas, slug }: { areas: DashboardResponse["by_area"]; slug: string }) {
   if (areas.length === 0) {
     return (
       <div className="border-b border-dashed border-slate-800 p-4 lg:border-b-0 lg:border-r">
-        <h3 className="mb-2 section-label-strong">
-          Service areas
-        </h3>
+        <h3 className="mb-2 section-label-strong">Service areas</h3>
         <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-slate-400">
           None configured
         </p>
@@ -162,13 +148,8 @@ function AreaChips({
   return (
     <div className="border-b border-dashed border-slate-800 p-4 lg:border-b-0 lg:border-r">
       <div className="mb-2 flex items-baseline justify-between">
-        <h3 className="section-label-strong">
-          Areas
-        </h3>
-        <Link
-          to={`/${slug}/map`}
-          className="section-label hover:text-signal"
-        >
+        <h3 className="section-label-strong">Areas</h3>
+        <Link to={`/${encodeURIComponent(slug)}/map`} className="section-label hover:text-signal">
           Open map →
         </Link>
       </div>
@@ -180,7 +161,7 @@ function AreaChips({
             return (
               <li key={a.id}>
                 <Link
-                  to={`/${slug}/map?area=${encodeURIComponent(a.code)}`}
+                  to={`/${encodeURIComponent(slug)}/map?area=${encodeURIComponent(a.code)}`}
                   className={`group/chip inline-flex items-baseline gap-2 rounded-full border px-2.5 py-1 transition-colors ${
                     isHot
                       ? "border-rose-500/40 bg-rose-500/5 hover:bg-rose-500/10"
@@ -198,13 +179,17 @@ function AreaChips({
                   <span className="text-[12px] text-slate-200 truncate max-w-[12rem]">
                     {a.name}
                   </span>
-                  <span className="font-mono text-[11px] tabular-nums text-slate-400">
-                    {total}
-                  </span>
+                  <span className="font-mono text-[11px] tabular-nums text-slate-400">{total}</span>
                   {isHot && (
-                    <span className="font-mono text-[9px] uppercase tracking-wider text-rose-300">
-                      ●
-                    </span>
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="font-mono text-[9px] uppercase tracking-wider text-rose-300"
+                      >
+                        ●
+                      </span>
+                      <span className="sr-only">has overdue work orders</span>
+                    </>
                   )}
                 </Link>
               </li>
@@ -230,9 +215,7 @@ function CategoryMix({
   return (
     <div className="p-4">
       <div className="mb-2 flex items-baseline justify-between">
-        <h3 className="section-label-strong">
-          {tab === "manager" ? "Mix · 30d" : "Category"}
-        </h3>
+        <h3 className="section-label-strong">{tab === "manager" ? "Mix · 30d" : "Category"}</h3>
         <span className="section-label">
           <span className="tabular-nums text-slate-200">{total}</span> wo
         </span>
@@ -248,7 +231,7 @@ function CategoryMix({
             return (
               <li key={b.category}>
                 <Link
-                  to={`/${slug}/work-orders?category=${encodeURIComponent(b.category)}`}
+                  to={`/${encodeURIComponent(slug)}/work-orders?category=${encodeURIComponent(b.category)}`}
                   className="block group/cat"
                 >
                   <div className="flex items-baseline justify-between text-[12px]">

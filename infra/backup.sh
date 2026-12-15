@@ -125,6 +125,11 @@ echo "[backup] dumping and encrypting $stamp"
 pg_dump --format=custom --compress=6 --no-owner --no-acl \
   | age --recipient "$BACKUP_AGE_RECIPIENT" --output "$work/dump.age"
 
+if [[ ! -s "$work/dump.age" ]]; then
+  echo "[backup] ERROR: encrypted dump $work/dump.age is missing or empty; aborting upload" >&2
+  exit 1
+fi
+
 echo "[backup] uploading to s3://$BACKUP_BUCKET/daily/$stamp.dump.age"
 aws s3 cp "$work/dump.age" "s3://$BACKUP_BUCKET/daily/$stamp.dump.age" \
   --region "$REGION" ${ENDPOINT_ARGS[@]+"${ENDPOINT_ARGS[@]}"}
@@ -146,7 +151,10 @@ else
 fi
 
 echo "[backup] purging older than $RETENTION_DAYS days (before $cutoff)"
-listing="$(aws s3 ls "s3://$BACKUP_BUCKET/daily/" --region "$REGION" ${ENDPOINT_ARGS[@]+"${ENDPOINT_ARGS[@]}"} || true)"
+if ! listing="$(aws s3 ls "s3://$BACKUP_BUCKET/daily/" --region "$REGION" ${ENDPOINT_ARGS[@]+"${ENDPOINT_ARGS[@]}"})"; then
+  echo "[backup] WARNING: failed to list s3://$BACKUP_BUCKET/daily/ for retention pruning; skipping purge" >&2
+  listing=""
+fi
 while IFS= read -r line; do
   [[ -z "$line" ]] && continue
   key="$(awk '{print $4}' <<< "$line")"

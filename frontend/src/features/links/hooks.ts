@@ -44,6 +44,8 @@ export function useDeleteLink(type: LinkEntityType, id: number | undefined) {
       if (id !== undefined) {
         qc.invalidateQueries({ queryKey: linkQueryKey(type, id) });
       }
+      // Refresh the opposite side of the link too so any open detail page updates.
+      qc.invalidateQueries({ queryKey: ["links"] });
     },
   });
 }

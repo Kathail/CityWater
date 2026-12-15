@@ -36,9 +36,7 @@ def _recipients(rec: _RecordingDriver) -> list[str]:
     return [m["to"] for m in rec.sent]
 
 
-def test_create_wo_with_explicit_assignee_emails_them(
-    admin_client, tech_user, recording_driver
-):
+def test_create_wo_with_explicit_assignee_emails_them(admin_client, tech_user, recording_driver):
     resp = admin_client.post(
         "/api/v1/work-orders",
         json={
@@ -56,9 +54,7 @@ def test_create_wo_with_explicit_assignee_emails_them(
     assert "Check valve" in body["text"]
 
 
-def test_create_wo_without_assignee_does_not_email(
-    admin_client, tech_user, recording_driver
-):
+def test_create_wo_without_assignee_does_not_email(admin_client, tech_user, recording_driver):
     """No assigned_to and no roster — no email."""
     resp = admin_client.post(
         "/api/v1/work-orders",
@@ -73,9 +69,7 @@ def test_create_wo_without_assignee_does_not_email(
     assert recording_driver.sent == []
 
 
-def test_patch_wo_assigning_a_new_user_emails_them(
-    admin_client, tech_user, recording_driver
-):
+def test_patch_wo_assigning_a_new_user_emails_them(admin_client, tech_user, recording_driver):
     create = admin_client.post(
         "/api/v1/work-orders",
         json={
@@ -96,9 +90,7 @@ def test_patch_wo_assigning_a_new_user_emails_them(
     assert "tech@acme.io" in _recipients(recording_driver)
 
 
-def test_patch_wo_with_unchanged_assignee_does_not_re_email(
-    admin_client, tech_user, recording_driver
-):
+def test_patch_wo_with_unchanged_assignee_does_not_re_email(admin_client, tech_user, recording_driver):
     """Re-saving the WO with the same assignee must not spam the operator."""
     create = admin_client.post(
         "/api/v1/work-orders",
@@ -121,9 +113,7 @@ def test_patch_wo_with_unchanged_assignee_does_not_re_email(
     assert recording_driver.sent == []
 
 
-def test_opted_out_user_is_not_emailed(
-    admin_client, tech_user, recording_driver
-):
+def test_opted_out_user_is_not_emailed(admin_client, tech_user, recording_driver):
     """notify_on_assignment=False → the email is suppressed."""
     resp = admin_client.patch(
         f"/api/v1/users/{tech_user.user_uid}",
@@ -146,9 +136,7 @@ def test_opted_out_user_is_not_emailed(
     assert recording_driver.sent == []
 
 
-def test_inactive_user_is_not_emailed(
-    admin_client, tech_user, recording_driver
-):
+def test_inactive_user_is_not_emailed(admin_client, tech_user, recording_driver):
     admin_client.patch(
         f"/api/v1/users/{tech_user.user_uid}",
         json={"is_active": False},
@@ -175,6 +163,7 @@ def test_create_wo_rejects_cross_tenant_assignee(admin_client, app, recording_dr
     another tenant. The notification service would then email them
     with the WO number + title + tenant name. Now it 400s instead."""
     from flask import g
+
     from app.extensions import db
     from app.models import Tenant, User
     from app.services.auth import hash_password

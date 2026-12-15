@@ -11,6 +11,7 @@ import { StatusPill, type PillTone } from "../../components/StatusPill";
 import { SummaryBar } from "../../components/SummaryBar";
 import { formatDate } from "../../lib/format";
 import { translateApiError } from "../../lib/translateApiError";
+import { useAuth } from "../auth/useAuth";
 import { ExportButton } from "./ExportButton";
 import { ImportDialog } from "./ImportDialog";
 import { useAssetClasses, useAssets } from "./hooks";
@@ -30,9 +31,15 @@ type SortDir = "asc" | "desc";
 
 export function AssetListPage() {
   const { slug } = useParams<{ slug: string }>();
+  const encSlug = encodeURIComponent(slug ?? "");
   const [search, setSearch] = useSearchParams();
   const [pendingQ, setPendingQ] = useState(search.get("q") ?? "");
   const [importOpen, setImportOpen] = useState(false);
+  const { user } = useAuth();
+  const canWrite = !!user?.roles.some((r) =>
+    ["admin", "supervisor", "dispatcher", "tech"].includes(r.code),
+  );
+  const canImport = !!user?.roles.some((r) => r.code === "admin" || r.code === "supervisor");
   // Persist the "show optional columns" toggle and the sort choice so
   // returning users see the same view they left.
   const [showOptional, setShowOptional] = usePersistedState("assets.showOptional", false);
@@ -41,12 +48,14 @@ export function AssetListPage() {
     dir: "asc",
   });
 
+  const rawPage = Number.parseInt(search.get("page") ?? "1", 10);
+  const rawPageSize = Number.parseInt(search.get("page_size") ?? "50", 10);
   const params: AssetListParams = {
     class: search.get("class") ?? undefined,
     status: (search.get("status") as AssetListParams["status"]) ?? undefined,
     q: search.get("q") ?? undefined,
-    page: Number(search.get("page") ?? 1),
-    page_size: Number(search.get("page_size") ?? 50),
+    page: Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1,
+    page_size: Number.isFinite(rawPageSize) && rawPageSize >= 1 ? rawPageSize : 50,
   };
 
   const classesQuery = useAssetClasses();
@@ -111,9 +120,11 @@ export function AssetListPage() {
         title="Assets"
         trailing={
           <>
-            <Button variant="ghost" onClick={() => setImportOpen(true)}>
-              Import…
-            </Button>
+            {canImport && (
+              <Button variant="ghost" onClick={() => setImportOpen(true)}>
+                Import…
+              </Button>
+            )}
             <ExportButton />
           </>
         }
@@ -132,7 +143,7 @@ export function AssetListPage() {
         <SummaryBar.Stat
           label="Class catalogue"
           value={classesQuery.data?.length ?? "—"}
-          to={`/${slug}/admin/asset-classes`}
+          to={`/${encSlug}/admin/asset-classes`}
         />
       </SummaryBar>
 
@@ -174,15 +185,15 @@ export function AssetListPage() {
             e.preventDefault();
             setParam("q", pendingQ || null);
           }}
-          className="flex items-end gap-2"
+          className="flex w-full items-end gap-2 sm:w-auto"
         >
-          <label className="block">
+          <label className="block flex-1 sm:flex-none">
             <span className="text-xs text-slate-300">Search</span>
             <input
               value={pendingQ}
               onChange={(e) => setPendingQ(e.target.value)}
               placeholder="UID, material, manufacturer, model…"
-              className="mt-1 w-72 rounded border border-slate-700 px-2 py-1 text-sm"
+              className="mt-1 w-full sm:w-72 rounded border border-slate-700 px-2 py-1 text-sm"
             />
           </label>
           <Button type="submit" size="sm">
@@ -260,77 +271,81 @@ export function AssetListPage() {
                         <Button variant="ghost" size="sm" onClick={clearFilters}>
                           Clear filters
                         </Button>
-                      ) : (
+                      ) : canImport ? (
                         <Button size="sm" onClick={() => setImportOpen(true)}>
                           Import assets
                         </Button>
-                      )
+                      ) : undefined
                     }
                   />
                 </td>
               </tr>
             )}
-            {sortedItems.map((a) => (
-              <tr
-                key={a.asset_uid}
-                className="border-t border-slate-800 transition-colors hover:bg-slate-800/30"
-              >
-                <td className="px-3 py-2 font-mono text-xs">
-                  <Link to={`./${a.asset_uid}`} className="text-slate-100 hover:underline">
-                    {a.asset_uid}
-                  </Link>
-                </td>
-                <td className="px-3 py-2">
-                  {/* Human-readable name + small mono code beneath. The
-                      code is still useful (CSV imports, search) but
-                      shouldn't be the primary thing the eye lands on. */}
-                  <div className="leading-tight">
-                    <p className="text-slate-100">
-                      {classNameByCode.get(a.class_code) ?? a.class_code}
-                    </p>
-                    <p className="font-mono text-[11px] text-slate-400">{a.class_code}</p>
-                  </div>
-                </td>
-                <td className="px-3 py-2">
-                  <StatusPill tone={STATUS_TONE[a.status]} dot>
-                    {a.status}
-                  </StatusPill>
-                </td>
-                <td className="px-3 py-2">
-                  {a.condition === null ? <Dash /> : <ConditionBadge value={a.condition} />}
-                </td>
-                {showOptional && (
-                  <>
-                    <td className="px-3 py-2">
-                      {a.install_date ? formatDate(a.install_date) : <Dash />}
-                    </td>
-                    <td className="px-3 py-2">{a.material ?? <Dash />}</td>
-                  </>
-                )}
-                <td className="px-3 py-2 text-right">
-                  <RowActions label={`${a.asset_uid} actions`}>
-                    <RowActions.Link to={`./${a.asset_uid}`}>View details</RowActions.Link>
-                    <RowActions.Separator />
-                    <RowActions.Link to={`/${slug}/work-orders?new=1&asset_uid=${a.asset_uid}`}>
-                      Create work order
-                    </RowActions.Link>
-                    <RowActions.Link to={`/${slug}/inspections?new=1&asset_uid=${a.asset_uid}`}>
-                      Create inspection
-                    </RowActions.Link>
-                    <RowActions.Separator />
-                    <RowActions.Link to={`/${slug}/work-orders?asset_uid=${a.asset_uid}`}>
-                      View work orders
-                    </RowActions.Link>
-                    <RowActions.Link to={`/${slug}/inspections?asset_uid=${a.asset_uid}`}>
-                      View inspections
-                    </RowActions.Link>
-                    <RowActions.Link to={`/${slug}/map?focus=${a.asset_uid}`}>
-                      Locate on map
-                    </RowActions.Link>
-                  </RowActions>
-                </td>
-              </tr>
-            ))}
+            {sortedItems.map((a) => {
+              const encUid = encodeURIComponent(a.asset_uid);
+              return (
+                <tr
+                  key={a.asset_uid}
+                  className="border-t border-slate-800 transition-colors hover:bg-slate-800/30"
+                >
+                  <td className="px-3 py-2 font-mono text-xs">
+                    <Link to={`./${encUid}`} className="text-slate-100 hover:underline">
+                      {a.asset_uid}
+                    </Link>
+                  </td>
+                  <td className="px-3 py-2">
+                    <div className="leading-tight">
+                      <p className="text-slate-100">
+                        {classNameByCode.get(a.class_code) ?? a.class_code}
+                      </p>
+                      <p className="font-mono text-[11px] text-slate-400">{a.class_code}</p>
+                    </div>
+                  </td>
+                  <td className="px-3 py-2">
+                    <StatusPill tone={STATUS_TONE[a.status]} dot>
+                      {a.status}
+                    </StatusPill>
+                  </td>
+                  <td className="px-3 py-2">
+                    {a.condition === null ? <Dash /> : <ConditionBadge value={a.condition} />}
+                  </td>
+                  {showOptional && (
+                    <>
+                      <td className="px-3 py-2">
+                        {a.install_date ? formatDate(a.install_date) : <Dash />}
+                      </td>
+                      <td className="px-3 py-2">{a.material ?? <Dash />}</td>
+                    </>
+                  )}
+                  <td className="px-3 py-2 text-right">
+                    <RowActions label={`${a.asset_uid} actions`}>
+                      <RowActions.Link to={`./${encUid}`}>View details</RowActions.Link>
+                      {canWrite && (
+                        <>
+                          <RowActions.Separator />
+                          <RowActions.Link to={`/${encSlug}/work-orders?new=1&asset_uid=${encUid}`}>
+                            Create work order
+                          </RowActions.Link>
+                          <RowActions.Link to={`/${encSlug}/inspections?new=1&asset_uid=${encUid}`}>
+                            Create inspection
+                          </RowActions.Link>
+                        </>
+                      )}
+                      <RowActions.Separator />
+                      <RowActions.Link to={`/${encSlug}/work-orders?asset_uid=${encUid}`}>
+                        View work orders
+                      </RowActions.Link>
+                      <RowActions.Link to={`/${encSlug}/inspections?asset_uid=${encUid}`}>
+                        View inspections
+                      </RowActions.Link>
+                      <RowActions.Link to={`/${encSlug}/map?focus=${encUid}`}>
+                        Locate on map
+                      </RowActions.Link>
+                    </RowActions>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

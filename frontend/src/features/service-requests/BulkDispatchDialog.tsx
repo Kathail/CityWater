@@ -52,9 +52,8 @@ interface Props {
 export function BulkDispatchDialog({ srNumbers, onClose, onComplete }: Props) {
   const queryClient = useQueryClient();
 
-  const [category, setCategory] = useState<NonNullable<BulkDispatchDefaults["category"]>>(
-    "investigation",
-  );
+  const [category, setCategory] =
+    useState<NonNullable<BulkDispatchDefaults["category"]>>("investigation");
   const [priority, setPriority] = useState<SrPriority | "">(""); // "" = respect each SR's own
   const [employeeNumber, setEmployeeNumber] = useState("");
   const [resolvedAssignee, setResolvedAssignee] = useState<{ id: number; name: string } | null>(
@@ -64,34 +63,41 @@ export function BulkDispatchDialog({ srNumbers, onClose, onComplete }: Props) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [result, setResult] = useState<BulkDispatchResponse | null>(null);
 
-  // Live employee-number resolution. We resolve on blur (not per
-  // keystroke) so a typing operator doesn't fire a fetch per
-  // character, but they get immediate feedback once they leave the
-  // field.
-  async function resolveEmployee() {
+  const [resolving, setResolving] = useState(false);
+
+  // Live employee-number resolution. Returns the resolved user id (or null if
+  // blank), or `false` if the lookup failed so `onSubmit` can abort instead of
+  // silently submitting `assigned_to: undefined` when the user presses Enter.
+  async function resolveEmployee(): Promise<number | null | false> {
     const code = employeeNumber.trim();
     if (!code) {
       setResolvedAssignee(null);
       setEmployeeError(null);
-      return;
+      return null;
     }
+    if (resolvedAssignee) return resolvedAssignee.id;
+    setResolving(true);
     try {
       const list = await lookupUserByEmployeeNumber(code);
       if (list.items.length === 0) {
         setResolvedAssignee(null);
         setEmployeeError(`No active operator with employee #${code}`);
-        return;
+        return false;
       }
       const u = list.items[0];
       if (!u.is_active) {
         setResolvedAssignee(null);
         setEmployeeError(`Operator #${code} (${u.full_name}) is inactive`);
-        return;
+        return false;
       }
       setResolvedAssignee({ id: u.id, name: u.full_name });
       setEmployeeError(null);
+      return u.id;
     } catch (e) {
       setEmployeeError(translateApiError(e as Error));
+      return false;
+    } finally {
+      setResolving(false);
     }
   }
 
@@ -99,33 +105,34 @@ export function BulkDispatchDialog({ srNumbers, onClose, onComplete }: Props) {
   const employeeErrorId = useId();
   const employeeHintId = useId();
 
-  const dispatch = useMutation<BulkDispatchResponse, Error>({
-    mutationFn: () =>
+  const dispatch = useMutation<BulkDispatchResponse, Error, number | undefined>({
+    mutationFn: (assignedToId) =>
       bulkDispatchServiceRequests({
         sr_numbers: srNumbers,
         defaults: {
           category,
           priority: priority || undefined,
-          assigned_to: resolvedAssignee?.id ?? undefined,
+          assigned_to: assignedToId,
         },
       }),
     onSuccess: (resp) => {
       setResult(resp);
-      // Refresh the SR list so dispatched rows update; refresh WO list
-      // and map overlays so the new WOs appear immediately.
       queryClient.invalidateQueries({ queryKey: ["service-requests"] });
       queryClient.invalidateQueries({ queryKey: ["work-orders"] });
       queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["operator-load"] });
       onComplete(resp);
     },
     onError: (e) => setErrorMessage(translateApiError(e)),
   });
 
-  function onSubmit(e: FormEvent<HTMLFormElement>) {
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setErrorMessage(null);
-    dispatch.mutate();
+    const resolvedId = await resolveEmployee();
+    if (resolvedId === false) return;
+    dispatch.mutate(resolvedId ?? undefined);
   }
 
   const modalTitle = result
@@ -230,16 +237,11 @@ export function BulkDispatchDialog({ srNumbers, onClose, onComplete }: Props) {
             </div>
 
             <footer className="flex justify-end gap-2 pt-2">
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={onClose}
-                disabled={dispatch.isPending}
-              >
+              <Button type="button" variant="ghost" onClick={onClose} disabled={dispatch.isPending}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={dispatch.isPending}>
-                {dispatch.isPending ? "Dispatching…" : `Dispatch ${srNumbers.length}`}
+              <Button type="submit" disabled={dispatch.isPending || resolving}>
+                {dispatch.isPending || resolving ? "Dispatching…" : `Dispatch ${srNumbers.length}`}
               </Button>
             </footer>
           </form>

@@ -62,6 +62,7 @@ export function AdminTenantPage() {
       }),
     onSuccess: (t) => {
       qc.setQueryData(["admin", "tenant"], t);
+      qc.invalidateQueries({ queryKey: ["me"] });
       setSavedAt(new Date().toLocaleTimeString());
       setErrorMessage(null);
     },

@@ -41,9 +41,13 @@ export function AppFooter({ user, tenant }: Props) {
         {/* Left — operator context. */}
         <div className="flex items-baseline gap-2 text-slate-400">
           <span className="text-slate-200">{user.full_name}</span>
-          <span aria-hidden="true" className="text-slate-600">·</span>
+          <span aria-hidden="true" className="text-slate-600">
+            ·
+          </span>
           <span>/{tenant.slug}</span>
-          <span aria-hidden="true" className="text-slate-600">·</span>
+          <span aria-hidden="true" className="text-slate-600">
+            ·
+          </span>
           <span>{role}</span>
         </div>
 
@@ -57,7 +61,9 @@ export function AppFooter({ user, tenant }: Props) {
           >
             Privacy
           </a>
-          <span aria-hidden="true" className="text-slate-600">·</span>
+          <span aria-hidden="true" className="text-slate-600">
+            ·
+          </span>
           <a
             href="https://citywater.ca/terms"
             className="hover:text-signal"
@@ -66,7 +72,9 @@ export function AppFooter({ user, tenant }: Props) {
           >
             Terms
           </a>
-          <span aria-hidden="true" className="text-slate-600">·</span>
+          <span aria-hidden="true" className="text-slate-600">
+            ·
+          </span>
           <span>© {year} CityWater</span>
         </div>
 
@@ -75,9 +83,13 @@ export function AppFooter({ user, tenant }: Props) {
           {health && (
             <>
               <span>{health.environment}</span>
-              <span aria-hidden="true" className="text-slate-600">·</span>
+              <span aria-hidden="true" className="text-slate-600">
+                ·
+              </span>
               <span className="text-slate-300">{health.version}</span>
-              <span aria-hidden="true" className="text-slate-600">·</span>
+              <span aria-hidden="true" className="text-slate-600">
+                ·
+              </span>
             </>
           )}
           <HealthPulse status={health?.db ?? "loading"} />
@@ -97,7 +109,10 @@ function HealthPulse({ status }: { status: "ok" | "error" | "loading" }) {
   const label = status === "ok" ? "Healthy" : status === "error" ? "Down" : "Probing";
   return (
     <span className="flex items-baseline gap-1.5">
-      <span aria-hidden className={`inline-block h-1.5 w-1.5 animate-pulse-soft rounded-full ${tone.split(" ")[0]}`} />
+      <span
+        aria-hidden
+        className={`inline-block h-1.5 w-1.5 animate-pulse-soft rounded-full ${tone.split(" ")[0]}`}
+      />
       <span className={tone.split(" ")[1]}>{label}</span>
     </span>
   );

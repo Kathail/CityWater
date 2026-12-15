@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from flask import Blueprint, current_app, g, jsonify, request, session
 from flask_login import current_user, login_required, login_user, logout_user
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.api import validate_request as _validate
 from app.errors import AuthError, ConflictError
@@ -36,6 +37,7 @@ def _dummy_verify(password: str) -> None:
     if _DUMMY_PASSWORD_HASH is None:
         _DUMMY_PASSWORD_HASH = hash_password("citywater-timing-oracle-dummy-secret")
     verify_password(_DUMMY_PASSWORD_HASH, password)
+
 
 DEFAULT_ROLES: list[tuple[str, str]] = [
     ("admin", "Administrator"),
@@ -77,7 +79,11 @@ def register_tenant():
 
     tenant = Tenant(name=data.tenant_name, slug=data.slug, settings={})
     db.session.add(tenant)
-    db.session.flush()
+    try:
+        db.session.flush()
+    except IntegrityError as e:
+        db.session.rollback()
+        raise ConflictError("tenant slug already in use", code="slug_taken") from e
 
     roles = [Role(tenant_id=tenant.id, code=code, name=name) for code, name in DEFAULT_ROLES]
     db.session.add_all(roles)
@@ -112,7 +118,11 @@ def register_tenant():
         },
     )
 
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError as e:
+        db.session.rollback()
+        raise ConflictError("tenant slug already in use", code="slug_taken") from e
     db.session.refresh(user)
 
     session.clear()
@@ -242,5 +252,14 @@ def change_password():
     if not verify_password(user.password_hash, data.current):
         raise AuthError("current password is incorrect", code="bad_credentials")
     user.password_hash = hash_password(data.new)
+    emit_event(
+        action="password_change",
+        entity_type="User",
+        entity_id=str(user.id),
+        tenant_id=user.tenant_id,
+        user_id=user.id,
+    )
     db.session.commit()
+    session.clear()
+    login_user(user)
     return "", 204

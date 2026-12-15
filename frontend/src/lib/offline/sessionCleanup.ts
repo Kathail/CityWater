@@ -1,14 +1,18 @@
 import { clearAssetCache } from "./assetCache";
 import { clearMutations } from "./queue";
-import {
-  getActiveSessionOwner,
-  setActiveSessionOwner,
-  type SessionOwner,
-} from "./sessionOwner";
+import { getActiveSessionOwner, setActiveSessionOwner, type SessionOwner } from "./sessionOwner";
 
 export { getActiveSessionOwner, setActiveSessionOwner, type SessionOwner };
 
-const API_CACHE_PREFIXES = ["citywater-", "flowops-"];
+const LEGACY_RUNTIME_CACHE_PREFIXES = ["citywater-", "flowops-"];
+
+function isEvictableRuntimeCache(name: string): boolean {
+  // Never delete Workbox static asset precache buckets (e.g.
+  // `citywater-precache-v2-...`), otherwise the offline PWA shell cannot load
+  // after logout/login/401 cycles.
+  if (name.toLowerCase().includes("precache")) return false;
+  return LEGACY_RUNTIME_CACHE_PREFIXES.some((prefix) => name.startsWith(prefix));
+}
 
 /**
  * Purge client-side tenant-scoped caches on logout or tenant switch so shared
@@ -34,11 +38,7 @@ export async function clearSessionCaches(options?: { keepMutations?: boolean }):
   if (typeof window !== "undefined" && "caches" in window) {
     try {
       const names = await window.caches.keys();
-      await Promise.all(
-        names
-          .filter((n) => API_CACHE_PREFIXES.some((p) => n.startsWith(p)))
-          .map((n) => window.caches.delete(n)),
-      );
+      await Promise.all(names.filter(isEvictableRuntimeCache).map((n) => window.caches.delete(n)));
     } catch {
       // Ignore CacheStorage errors.
     }

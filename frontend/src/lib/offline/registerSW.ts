@@ -7,6 +7,7 @@
  */
 import { Workbox } from "workbox-window";
 import { drainQueue } from "./queue";
+import { getActiveSessionOwner } from "./sessionOwner";
 
 export function registerServiceWorker(onUpdate: (apply: () => void) => void): void {
   if (typeof window === "undefined") return;
@@ -25,6 +26,12 @@ export function registerServiceWorker(onUpdate: (apply: () => void) => void): vo
     void wb.register().catch(() => {
       /* no SW in this environment — fine */
     });
+  }
+
+  // Drain any persisted offline mutations on cold start if already online and
+  // authenticated (RequireAuth also triggers drainQueue once /auth/me resolves).
+  if (navigator.onLine && getActiveSessionOwner()) {
+    void drainQueue();
   }
 
   // Drain the queue when the network comes back.

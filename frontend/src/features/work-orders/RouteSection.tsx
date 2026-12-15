@@ -4,9 +4,11 @@ import { Link } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
+import { isOfflineQueuedError } from "../../lib/apiClient";
 import { interpolate, safeEvaluate } from "../../lib/expr";
+import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
-import { useAssets } from "../assets/hooks";
+import { useAssetClasses, useAssets } from "../assets/hooks";
 import { TaskFormRenderer } from "../tasks/TaskFormRenderer";
 import type { TaskDefinitionRead } from "../tasks/api";
 import {
@@ -69,6 +71,7 @@ export function RouteSection({
   wo,
   slug,
   task,
+  readOnly = false,
   onAssetCompleted,
 }: {
   wo: WorkOrderDetail;
@@ -78,6 +81,7 @@ export function RouteSection({
    * to the parent via onAssetCompleted so the comment composer can
    * surface ready-to-post text. */
   task?: TaskDefinitionRead;
+  readOnly?: boolean;
   /** Called when the operator ticks an asset complete. The second arg
    * is the rendered smart-comment text (if the task definition + this
    * stop's task_data produced one) — null otherwise so the parent can
@@ -97,38 +101,63 @@ export function RouteSection({
   const total = wo.assets.length;
   const visibleAssets = showCompleted ? wo.assets : wo.assets.filter((a) => !a.completed_at);
 
+  const invalidateRelated = () => {
+    queryClient.invalidateQueries({ queryKey: ["work-orders"] });
+    queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
+    queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+  };
+
   const update = useMutation({
     mutationFn: (vars: { uid: string; patch: Parameters<typeof updateWoAsset>[2] }) =>
       updateWoAsset(wo.wo_number, vars.uid, vars.patch),
-    onSuccess: (next) => queryClient.setQueryData(["work-order", wo.wo_number], next),
+    onSuccess: (next) => {
+      queryClient.setQueryData(["work-order", wo.wo_number], next);
+      invalidateRelated();
+    },
+    onError: (err) => {
+      if (isOfflineQueuedError(err)) {
+        showToast({ tone: "info", message: err.message });
+      }
+    },
   });
   const remove = useMutation({
     mutationFn: (uid: string) => removeWoAsset(wo.wo_number, uid),
     onSuccess: (next) => {
       queryClient.setQueryData(["work-order", wo.wo_number], next);
+      invalidateRelated();
       setRemoveTarget(null);
     },
-    onError: (err) => setRemoveError(translateApiError(err)),
+    onError: (err) => {
+      if (isOfflineQueuedError(err)) {
+        showToast({ tone: "info", message: err.message });
+        setRemoveTarget(null);
+        return;
+      }
+      setRemoveError(translateApiError(err));
+    },
   });
   const add = useMutation({
     mutationFn: (uids: string[]) => addWoAssets(wo.wo_number, uids),
     onSuccess: (next) => {
       queryClient.setQueryData(["work-order", wo.wo_number], next);
+      invalidateRelated();
       setPickerOpen(false);
+    },
+    onError: (err) => {
+      if (isOfflineQueuedError(err)) {
+        showToast({ tone: "info", message: err.message });
+        setPickerOpen(false);
+      }
     },
   });
 
   return (
     <section className="rounded-md border border-slate-800 bg-slate-900 p-4">
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h2 className="section-label-strong">
           Assets ({completed}/{total})
         </h2>
         <div className="flex items-center gap-2">
-          {/* Always-rendered so the affordance is discoverable on the
-              first ticked stop. Disabled when no stops are completed
-              yet — clicking would do nothing, so don't pretend it's
-              live. */}
           <button
             type="button"
             onClick={() => setShowCompleted((v) => !v)}
@@ -137,13 +166,19 @@ export function RouteSection({
           >
             {showCompleted ? "Hide completed" : `Show ${completed} completed`}
           </button>
-          <Button onClick={() => setPickerOpen(true)}>+ Add assets</Button>
+          {!readOnly && <Button onClick={() => setPickerOpen(true)}>+ Add assets</Button>}
         </div>
       </div>
 
       {wo.assets.length === 0 ? (
         <p className="mt-3 text-sm text-slate-400">
-          No assets attached. Tap <em>Add assets</em> to build the route.
+          {readOnly ? (
+            "No assets attached."
+          ) : (
+            <>
+              No assets attached. Tap <em>Add assets</em> to build the route.
+            </>
+          )}
         </p>
       ) : visibleAssets.length === 0 ? (
         <p className="mt-3 text-sm text-emerald-400">All {total} stops complete. ✓</p>
@@ -155,16 +190,24 @@ export function RouteSection({
               asset={a}
               slug={slug}
               task={task}
+              readOnly={readOnly}
               onToggle={(complete) => {
+                if (readOnly) return;
                 update.mutate({ uid: a.asset_uid, patch: { mark_complete: complete } });
                 if (complete) {
                   onAssetCompleted?.(a.asset_uid, renderSmartComment(task, a.task_data ?? {}));
                 }
               }}
               onSaveTaskData={(taskData) =>
-                update.mutate({
+                update.mutateAsync({
                   uid: a.asset_uid,
                   patch: { task_data: taskData },
+                })
+              }
+              onSaveCompletionNotes={(notes) =>
+                update.mutateAsync({
+                  uid: a.asset_uid,
+                  patch: { completion_notes: notes || null },
                 })
               }
               onRemove={() => {
@@ -205,15 +248,19 @@ function RouteRow({
   asset,
   slug,
   task,
+  readOnly,
   onToggle,
   onSaveTaskData,
+  onSaveCompletionNotes,
   onRemove,
 }: {
   asset: WoAsset;
   slug: string | undefined;
   task?: TaskDefinitionRead;
+  readOnly: boolean;
   onToggle: (complete: boolean) => void;
-  onSaveTaskData: (taskData: Record<string, unknown>) => void;
+  onSaveTaskData: (taskData: Record<string, unknown>) => Promise<unknown>;
+  onSaveCompletionNotes: (notes: string) => Promise<unknown>;
   onRemove: () => void;
 }) {
   const [notesOpen, setNotesOpen] = useState(false);
@@ -224,6 +271,7 @@ function RouteRow({
     [task, asset.task_data],
   );
   const hasFormFields = !!task?.form?.length;
+  const encSlug = encodeURIComponent(slug ?? "");
 
   return (
     <li
@@ -235,11 +283,10 @@ function RouteRow({
         <button
           type="button"
           onClick={() => onToggle(!checked)}
+          disabled={readOnly}
           aria-pressed={checked}
-          aria-label={
-            checked ? `Mark ${asset.asset_uid} not done` : `Mark ${asset.asset_uid} done`
-          }
-          className={`inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded border transition-colors ${
+          aria-label={checked ? `Mark ${asset.asset_uid} not done` : `Mark ${asset.asset_uid} done`}
+          className={`inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded border transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
             checked
               ? "border-emerald-500 bg-emerald-500 text-slate-950 font-semibold"
               : "border-slate-600 bg-slate-900 text-slate-300 hover:border-slate-400"
@@ -252,7 +299,7 @@ function RouteRow({
             <p className="text-sm">
               <span className="text-slate-400 mr-2">{asset.sequence ?? "—"}.</span>
               <Link
-                to={`/${slug}/assets/${asset.asset_uid}`}
+                to={`/${encSlug}/assets/${encodeURIComponent(asset.asset_uid)}`}
                 className="font-mono text-slate-100 hover:text-cyan-100 hover:underline"
               >
                 {asset.asset_uid}
@@ -265,36 +312,42 @@ function RouteRow({
               )}
             </p>
             <div className="flex gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => setNotesOpen((v) => !v)}
-                className="text-slate-400 hover:text-cyan-100"
-              >
-                {notesOpen
-                  ? "Hide"
-                  : Object.keys(asset.task_data ?? {}).length > 0
-                    ? "Observations ✎"
+              {(!readOnly || hasFormFields || asset.completion_notes) && (
+                <button
+                  type="button"
+                  onClick={() => setNotesOpen((v) => !v)}
+                  className="text-slate-400 hover:text-cyan-100"
+                >
+                  {notesOpen
+                    ? "Hide"
                     : hasFormFields
-                      ? "+ Observations"
-                      : "+ Note"}
-              </button>
-              <button
-                type="button"
-                onClick={onRemove}
-                className="text-slate-400 hover:text-rose-300"
-              >
-                Remove
-              </button>
+                      ? Object.keys(asset.task_data ?? {}).length > 0
+                        ? "Observations ✎"
+                        : "+ Observations"
+                      : asset.completion_notes
+                        ? "Note ✎"
+                        : "+ Note"}
+                </button>
+              )}
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={onRemove}
+                  className="text-slate-400 hover:text-rose-300"
+                >
+                  Remove
+                </button>
+              )}
             </div>
           </div>
           {asset.address_cached && (
             <p className="mt-0.5 text-xs text-slate-400">{asset.address_cached}</p>
           )}
-          {/* Rendered narrative for this stop — what the operator's
-              observations would look like as a comment. Auto-collapses
-              when the form is open. */}
           {!notesOpen && renderedComment && (
             <p className="mt-1 text-xs italic text-emerald-300">— {renderedComment}</p>
+          )}
+          {!notesOpen && !hasFormFields && asset.completion_notes && (
+            <p className="mt-1 text-xs text-slate-300">{asset.completion_notes}</p>
           )}
           {notesOpen && hasFormFields && task && (
             <ObservationsPanel
@@ -302,21 +355,17 @@ function RouteRow({
               draft={draft}
               setDraft={setDraft}
               initial={asset.task_data ?? {}}
+              readOnly={readOnly}
               onSave={onSaveTaskData}
               onClose={() => setNotesOpen(false)}
             />
           )}
-          {/* Fallback: WOs without a task definition fall back to a
-              single free-text note. Same UX the page had before per-
-              asset task_data was added. */}
           {notesOpen && !hasFormFields && (
             <FreeTextNote
               initial={asset.completion_notes ?? ""}
-              onSave={(notes) => {
-                // Store free-text notes under task_data.notes so the
-                // chip strip sees something it can render. The WO
-                // task_data shape is per-task so this key is fine here.
-                onSaveTaskData({ ...(asset.task_data ?? {}), notes });
+              readOnly={readOnly}
+              onSave={async (notes) => {
+                await onSaveCompletionNotes(notes);
                 setNotesOpen(false);
               }}
               onCancel={() => setNotesOpen(false)}
@@ -328,16 +377,14 @@ function RouteRow({
   );
 }
 
-/** Per-stop observation panel with debounced autosave. The operator
- * fills the form, doesn't have to click Save — values flush 800ms
- * after the last edit. A small "Saving…/Saved" indicator confirms the
- * commit so the field crew knows their work isn't going to evaporate
- * if they navigate away. "Done" just collapses the panel. */
+/** Per-stop observation panel with debounced autosave that awaits the
+ * server response before showing "Saved" and keeps a stable callback ref. */
 function ObservationsPanel({
   task,
   draft,
   setDraft,
   initial,
+  readOnly,
   onSave,
   onClose,
 }: {
@@ -345,94 +392,128 @@ function ObservationsPanel({
   draft: Record<string, unknown>;
   setDraft: (next: Record<string, unknown>) => void;
   initial: Record<string, unknown>;
-  onSave: (taskData: Record<string, unknown>) => void;
+  readOnly: boolean;
+  onSave: (taskData: Record<string, unknown>) => Promise<unknown>;
   onClose: () => void;
 }) {
-  const [status, setStatus] = useState<"idle" | "pending" | "saved">("idle");
-  // Skip the initial mount — `draft === initial` so there's nothing to
-  // autosave. Without this guard we'd fire one POST per asset on first
-  // expand of the panel.
+  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "queued" | "error">("idle");
   const isFirst = useRef(true);
   const timer = useRef<number | null>(null);
   const fadeTimer = useRef<number | null>(null);
-  // Stable JSON snapshot for shallow equality check across renders. We
-  // serialize anyway when sending to the API, so the cost is identical.
+  const revRef = useRef(0);
+  const mountedRef = useRef(true);
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
+
   const draftKey = JSON.stringify(draft);
   const initialKey = JSON.stringify(initial);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      if (timer.current !== null) window.clearTimeout(timer.current);
       if (fadeTimer.current !== null) window.clearTimeout(fadeTimer.current);
     };
   }, []);
 
   useEffect(() => {
+    if (readOnly) return;
     if (isFirst.current) {
       isFirst.current = false;
       return;
     }
     if (draftKey === initialKey) return;
-    setStatus("pending");
+    const rev = ++revRef.current;
+    setStatus("saving");
     if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      onSave(draft);
-      setStatus("saved");
-      // Fade the "Saved" pill back to idle after a beat so it doesn't
-      // stick around forever — feedback, not chrome.
-      if (fadeTimer.current !== null) window.clearTimeout(fadeTimer.current);
-      fadeTimer.current = window.setTimeout(() => setStatus("idle"), 1500);
+    timer.current = window.setTimeout(async () => {
+      timer.current = null;
+      try {
+        await onSaveRef.current(draft);
+        if (!mountedRef.current || rev !== revRef.current) return;
+        setStatus("saved");
+        if (fadeTimer.current !== null) window.clearTimeout(fadeTimer.current);
+        fadeTimer.current = window.setTimeout(() => {
+          if (mountedRef.current) setStatus("idle");
+        }, 1500);
+      } catch (err) {
+        if (!mountedRef.current || rev !== revRef.current) return;
+        if (isOfflineQueuedError(err)) {
+          setStatus("queued");
+        } else {
+          setStatus("error");
+        }
+      }
     }, 800);
     return () => {
       if (timer.current !== null) window.clearTimeout(timer.current);
     };
-    // initialKey is intentionally excluded — when the parent's mutation
-    // resolves and asset.task_data updates, we don't want to re-fire
-    // the autosave loop.
+    // initialKey is intentionally excluded so server acks don't re-trigger autosave.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftKey, onSave]);
+  }, [draftKey, readOnly]);
 
   return (
     <div className="mt-3 space-y-3 rounded border border-slate-800 bg-slate-950/40 p-3">
       <div className="flex items-center justify-between gap-2 text-xs">
         <span className="font-medium uppercase tracking-wider text-slate-400">Observations</span>
         <span className="flex items-center gap-2">
-          {status === "pending" && <span className="text-slate-400">Saving…</span>}
+          {status === "saving" && <span className="text-slate-400">Saving…</span>}
           {status === "saved" && <span className="text-emerald-300">Saved</span>}
+          {status === "queued" && <span className="text-signal">Queued offline</span>}
+          {status === "error" && <span className="text-rose-300">Save failed</span>}
           <Button variant="ghost" size="sm" onClick={onClose}>
             Done
           </Button>
         </span>
       </div>
-      <TaskFormRenderer task={task} value={draft} onChange={setDraft} />
+      <TaskFormRenderer task={task} value={draft} onChange={setDraft} readOnly={readOnly} />
     </div>
   );
 }
 
 function FreeTextNote({
   initial,
+  readOnly,
   onSave,
   onCancel,
 }: {
   initial: string;
-  onSave: (notes: string) => void;
+  readOnly: boolean;
+  onSave: (notes: string) => Promise<void>;
   onCancel: () => void;
 }) {
   const [text, setText] = useState(initial);
+  const [saving, setSaving] = useState(false);
   return (
     <div className="mt-2 flex gap-2">
       <input
         aria-label="Per-stop note"
         value={text}
         onChange={(e) => setText(e.target.value)}
+        disabled={readOnly || saving}
         placeholder="Per-stop note"
-        className="flex-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-sm text-slate-100"
+        className="flex-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-sm text-slate-100 disabled:opacity-60"
       />
       <Button variant="ghost" size="sm" onClick={onCancel}>
-        Cancel
+        {readOnly ? "Close" : "Cancel"}
       </Button>
-      <Button size="sm" onClick={() => onSave(text)}>
-        Save
-      </Button>
+      {!readOnly && (
+        <Button
+          size="sm"
+          disabled={saving}
+          onClick={async () => {
+            setSaving(true);
+            try {
+              await onSave(text);
+            } finally {
+              setSaving(false);
+            }
+          }}
+        >
+          {saving ? "Saving…" : "Save"}
+        </Button>
+      )}
     </div>
   );
 }
@@ -456,6 +537,7 @@ function AssetPicker({
   const [q, setQ] = useState("");
   const [classCode, setClassCode] = useState(defaultClass ?? "");
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const classesQuery = useAssetClasses();
 
   const assetsQuery = useAssets(
     { q, class: classCode || undefined, page_size: 50 },
@@ -494,16 +576,11 @@ function AssetPicker({
             className="rounded border border-slate-700 bg-slate-950/60 px-2 py-1.5 text-sm text-slate-100"
           >
             <option value="">Any class</option>
-            <option value="WAT_HYD">WAT_HYD</option>
-            <option value="WAT_VLV">WAT_VLV</option>
-            <option value="WAT_MAIN">WAT_MAIN</option>
-            <option value="WAT_SVC">WAT_SVC</option>
-            <option value="SAN_MAIN">SAN_MAIN</option>
-            <option value="SAN_MH">SAN_MH</option>
-            <option value="SAN_LFT">SAN_LFT</option>
-            <option value="STM_CB">STM_CB</option>
-            <option value="STM_MH">STM_MH</option>
-            <option value="STM_DTCH">STM_DTCH</option>
+            {(classesQuery.data ?? []).map((cls) => (
+              <option key={cls.code} value={cls.code}>
+                {cls.code} — {cls.name}
+              </option>
+            ))}
           </select>
         </div>
 

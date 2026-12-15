@@ -1,46 +1,60 @@
-import { useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { Dash } from "../../components/Dash";
 import { DetailHeader } from "../../components/DetailHeader";
+import { Modal } from "../../components/Modal";
 import { ErrorState, LoadingState } from "../../components/States";
 import { StatusPill } from "../../components/StatusPill";
 import { UnsavedChangesGuard } from "../../components/UnsavedChangesGuard";
+import { isOfflineQueuedError } from "../../lib/apiClient";
 import { formatDateTime } from "../../lib/format";
+import { showToast } from "../../lib/toast";
+import { translateApiError } from "../../lib/translateApiError";
+import { useDebouncedTaskDataSave } from "../../lib/useDebouncedTaskDataSave";
 import { ActivityTimeline } from "../activity/ActivityTimeline";
 import { LinkedItems } from "../links/LinkedItems";
 import { ProcedureRunner } from "../tasks/ProcedureRunner";
 import { getTaskDefinition, type TaskDefinitionRead } from "../tasks/api";
-import { TaskFormRenderer, type TaskData } from "../tasks/TaskFormRenderer";
+import { TaskFormRenderer } from "../tasks/TaskFormRenderer";
 import { useAuth } from "../auth/useAuth";
-import { translateApiError } from "../../lib/translateApiError";
-import { transitionInspection, type InspectionRead } from "./api";
+import { transitionInspection, updateInspection, type InspectionRead } from "./api";
 import { useInspection, useUpdateInspection } from "./hooks";
-import { useMutation } from "@tanstack/react-query";
 
 export function InspectionDetailPage() {
   const { slug, n } = useParams<{ slug: string; n: string }>();
+  const encSlug = encodeURIComponent(slug ?? "");
   const { user } = useAuth();
   const insQuery = useInspection(n);
-  const update = useUpdateInspection(n ?? "");
   const queryClient = useQueryClient();
 
   const isAdmin = !!user?.roles.some((r) => r.code === "admin");
   const isSupervisor = !!user?.roles.some((r) => r.code === "supervisor");
   const canSignOff = isAdmin || isSupervisor;
+  const canWrite = !!user?.roles.some((r) =>
+    ["admin", "supervisor", "dispatcher", "tech"].includes(r.code),
+  );
 
+  const [editOpen, setEditOpen] = useState(false);
   const [transitionError, setTransitionError] = useState<string | null>(null);
   const transition = useMutation({
-    mutationFn: ({ to }: { to: "submitted" | "approved" }) =>
-      transitionInspection(n ?? "", to),
+    mutationFn: ({ to }: { to: "submitted" | "approved" }) => transitionInspection(n ?? "", to),
     onSuccess: (updated) => {
       setTransitionError(null);
       queryClient.setQueryData(["inspection", n], updated);
       queryClient.invalidateQueries({ queryKey: ["inspections"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
-    onError: (e: Error) => setTransitionError(translateApiError(e)),
+    onError: (e: Error) => {
+      if (isOfflineQueuedError(e)) {
+        setTransitionError(null);
+        showToast({ tone: "info", message: e.message });
+        return;
+      }
+      setTransitionError(translateApiError(e));
+    },
   });
 
   const taskCode = insQuery.data?.task_definition_code ?? null;
@@ -50,59 +64,34 @@ export function InspectionDetailPage() {
     enabled: !!taskCode,
   });
 
-  const [savedAt, setSavedAt] = useState<Date | null>(null);
-  // Tracks "user edited but server hasn't acknowledged yet" — covers
-  // both the 600 ms debounce window and the in-flight PATCH.
-  const [pendingSave, setPendingSave] = useState(false);
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Clear any pending debounce on unmount so a fast navigation doesn't
-  // setState on a freed component (WO-P1-7).
-  useEffect(() => {
-    return () => {
-      if (saveTimer.current) {
-        clearTimeout(saveTimer.current);
-        saveTimer.current = null;
-      }
-    };
-  }, []);
+  const {
+    handleTaskChange,
+    status: taskSaveStatus,
+    savedAt,
+    errorMessage: taskErrorMessage,
+    isDirty: taskDirty,
+  } = useDebouncedTaskDataSave<InspectionRead>({
+    queryKey: ["inspection", n],
+    save: (task_data) => updateInspection(n ?? "", { task_data }),
+    invalidateKeys: [["inspections"]],
+  });
 
   if (insQuery.isLoading) return <LoadingState />;
   if (insQuery.error)
     return <ErrorState message={insQuery.error.message} retry={() => insQuery.refetch()} />;
   const ins = insQuery.data!;
   const taskData = ins.task_data;
-
-  function handleTaskChange(next: TaskData) {
-    // Optimistic cache write — instant UI update; debounced PATCH persists.
-    queryClient.setQueryData<InspectionRead>(["inspection", n], (prev) =>
-      prev ? { ...prev, task_data: next } : prev,
-    );
-    setPendingSave(true);
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => {
-      update.mutate(
-        { task_data: next },
-        {
-          onSuccess: () => {
-            setSavedAt(new Date());
-            setPendingSave(false);
-          },
-          onError: () => setPendingSave(false),
-        },
-      );
-    }, 600);
-  }
+  const canEdit = canWrite && ins.status === "submitted";
 
   return (
     <div className="p-4 sm:p-8 max-w-3xl space-y-6">
       <UnsavedChangesGuard
-        dirty={pendingSave || update.isPending}
+        dirty={taskDirty}
         title="Leave with unsaved inspection edits?"
         message="Your last edit hasn't synced to the server yet. Leave anyway and lose it?"
       />
       <DetailHeader
-        backTo={`/${slug}/inspections`}
+        backTo={`/${encSlug}/inspections`}
         backLabel="Back to inspections"
         title={ins.inspection_number}
         subtitle={
@@ -112,7 +101,7 @@ export function InspectionDetailPage() {
               <>
                 {" · "}
                 <Link
-                  to={`/${slug}/assets/${ins.asset_uid}`}
+                  to={`/${encSlug}/assets/${encodeURIComponent(ins.asset_uid)}`}
                   className="font-mono text-slate-200 hover:text-cyan-200 hover:underline"
                 >
                   {ins.asset_uid}
@@ -123,7 +112,7 @@ export function InspectionDetailPage() {
               <>
                 {" · "}
                 <Link
-                  to={`/${slug}/work-orders/${ins.work_order_number}`}
+                  to={`/${encSlug}/work-orders/${encodeURIComponent(ins.work_order_number)}`}
                   className="font-mono text-slate-200 hover:text-cyan-200 hover:underline"
                 >
                   {ins.work_order_number}
@@ -134,12 +123,14 @@ export function InspectionDetailPage() {
         }
         trailing={
           <div className="flex flex-wrap items-center gap-2">
-            <StatusPill
-              tone={ins.status === "approved" ? "success" : "info"}
-              dot
-            >
+            <StatusPill tone={ins.status === "approved" ? "success" : "info"} dot>
               {ins.status}
             </StatusPill>
+            {canEdit && (
+              <Button variant="ghost" onClick={() => setEditOpen(true)}>
+                Edit
+              </Button>
+            )}
             {canSignOff && ins.status === "submitted" && (
               <Button
                 variant="ghost"
@@ -165,10 +156,10 @@ export function InspectionDetailPage() {
                 {ins.pass ? "Pass" : "Fail"}
               </StatusPill>
             )}
-            {ins.asset_uid && (
+            {canWrite && ins.asset_uid && (
               <Link
                 to={
-                  `/${slug}/work-orders?new=1` +
+                  `/${encSlug}/work-orders?new=1` +
                   `&asset_uid=${encodeURIComponent(ins.asset_uid)}` +
                   `&category=${ins.pass === false ? "repair" : "inspection"}` +
                   (ins.pass === false ? "&priority=high" : "") +
@@ -186,6 +177,7 @@ export function InspectionDetailPage() {
       />
 
       {transitionError && <Alert>{transitionError}</Alert>}
+      {editOpen && <EditInspectionDialog ins={ins} onClose={() => setEditOpen(false)} />}
 
       <section className="rounded-md border border-slate-800 bg-slate-900 p-4">
         <h2 className="section-label-strong mb-2">Summary</h2>
@@ -204,9 +196,7 @@ export function InspectionDetailPage() {
         <CctvLayout data={ins.data} />
       ) : (
         <section className="rounded-md border border-slate-800 bg-slate-900 p-4">
-          <h2 className="section-label-strong mb-2">
-            {ins.kind.replace(/_/g, " ")} data
-          </h2>
+          <h2 className="section-label-strong mb-2">{ins.kind.replace(/_/g, " ")} data</h2>
           <dl className="grid grid-cols-2 gap-y-1 text-sm">
             {Object.entries(ins.data).map(([k, v]) => (
               <div key={k} className="contents">
@@ -229,7 +219,7 @@ export function InspectionDetailPage() {
               )}
             </div>
             <Link
-              to={`/${slug}/admin/task-definitions`}
+              to={`/${encSlug}/admin/task-definitions`}
               className="font-mono text-xs text-slate-400 hover:text-cyan-100 hover:underline"
             >
               {taskQuery.data.code} · v{taskQuery.data.version}
@@ -240,23 +230,34 @@ export function InspectionDetailPage() {
               <TaskFormRenderer
                 task={taskQuery.data}
                 value={taskData}
-                onChange={handleTaskChange}
+                onChange={canEdit ? handleTaskChange : () => {}}
+                readOnly={!canEdit}
               />
             </div>
           )}
           {(taskQuery.data.procedure?.steps?.length ?? 0) > 0 && (
-            <div className="mt-4">
+            <div className={`mt-4 ${!canEdit ? "pointer-events-none opacity-80" : ""}`}>
               <ProcedureRunner
                 task={taskQuery.data}
                 taskData={taskData}
-                onChange={handleTaskChange}
+                onChange={canEdit ? handleTaskChange : () => {}}
               />
             </div>
           )}
           <div className="mt-2 text-xs text-slate-400">
-            {update.isPending && <span>Saving…</span>}
-            {!update.isPending && savedAt && <span>Saved {savedAt.toLocaleTimeString()}</span>}
+            {taskSaveStatus === "saving" && <span>Saving…</span>}
+            {taskSaveStatus === "saved" && savedAt && (
+              <span>Saved {savedAt.toLocaleTimeString()}</span>
+            )}
+            {taskSaveStatus === "queued" && (
+              <span className="text-signal">Saved offline — will sync when reconnected.</span>
+            )}
           </div>
+          {taskErrorMessage && (
+            <div className="mt-2">
+              <Alert>Save failed: {taskErrorMessage}</Alert>
+            </div>
+          )}
         </section>
       )}
 
@@ -268,6 +269,96 @@ export function InspectionDetailPage() {
         taskData={taskData}
       />
     </div>
+  );
+}
+
+function EditInspectionDialog({ ins, onClose }: { ins: InspectionRead; onClose: () => void }) {
+  const update = useUpdateInspection(ins.inspection_number);
+  const [overallCondition, setOverallCondition] = useState(
+    ins.overall_condition !== null ? String(ins.overall_condition) : "",
+  );
+  const [pass, setPass] = useState<"" | "true" | "false">(
+    ins.pass === null ? "" : ins.pass ? "true" : "false",
+  );
+  const [notes, setNotes] = useState(ins.notes ?? "");
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setErrMsg(null);
+    try {
+      await update.mutateAsync({
+        overall_condition: overallCondition ? Number(overallCondition) : null,
+        pass: pass === "" ? null : pass === "true",
+        notes: notes.trim() || null,
+      });
+      showToast({ tone: "success", message: "Inspection updated." });
+      onClose();
+    } catch (err) {
+      if (isOfflineQueuedError(err)) {
+        showToast({ tone: "info", message: err.message });
+        onClose();
+        return;
+      }
+      setErrMsg(translateApiError(err));
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Edit ${ins.inspection_number}`}
+      eyebrow="Inspection summary"
+      dismissible={!update.isPending}
+    >
+      <form onSubmit={onSubmit} className="space-y-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="block text-sm">
+            <span className="text-slate-200">Overall condition (1–5)</span>
+            <input
+              data-autofocus
+              type="number"
+              min={1}
+              max={5}
+              value={overallCondition}
+              onChange={(e) => setOverallCondition(e.target.value)}
+              className="input"
+            />
+          </label>
+          <label className="block text-sm">
+            <span className="text-slate-200">Pass / Fail</span>
+            <select
+              value={pass}
+              onChange={(e) => setPass(e.target.value as "" | "true" | "false")}
+              className="input"
+            >
+              <option value="">—</option>
+              <option value="true">Pass</option>
+              <option value="false">Fail</option>
+            </select>
+          </label>
+        </div>
+        <label className="block text-sm">
+          <span className="text-slate-200">Notes</span>
+          <textarea
+            rows={4}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            className="input"
+          />
+        </label>
+        {errMsg && <Alert>{errMsg}</Alert>}
+        <div className="flex justify-end gap-2 pt-1">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={update.isPending}>
+            {update.isPending ? "Saving…" : "Save changes"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -329,20 +420,28 @@ function CctvLayout({ data }: { data: Record<string, unknown> }) {
         )}
       </section>
       <section className="rounded-md border border-slate-800 bg-slate-900 p-4">
-        <h2 className="section-label-strong mb-2">
-          Observations ({sorted.length})
-        </h2>
+        <h2 className="section-label-strong mb-2">Observations ({sorted.length})</h2>
         {sorted.length === 0 && <p className="text-sm text-slate-400">None</p>}
         {sorted.length > 0 && (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-slate-300 text-left">
                 <tr>
-                  <th scope="col" className="px-2 py-1">Distance</th>
-                  <th scope="col" className="px-2 py-1">Code</th>
-                  <th scope="col" className="px-2 py-1">Clock</th>
-                  <th scope="col" className="px-2 py-1">Flags</th>
-                  <th scope="col" className="px-2 py-1">Remarks</th>
+                  <th scope="col" className="px-2 py-1">
+                    Distance
+                  </th>
+                  <th scope="col" className="px-2 py-1">
+                    Code
+                  </th>
+                  <th scope="col" className="px-2 py-1">
+                    Clock
+                  </th>
+                  <th scope="col" className="px-2 py-1">
+                    Flags
+                  </th>
+                  <th scope="col" className="px-2 py-1">
+                    Remarks
+                  </th>
                 </tr>
               </thead>
               <tbody>

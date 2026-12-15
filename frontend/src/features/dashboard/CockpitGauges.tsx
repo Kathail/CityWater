@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { TONE_HEX, TONE_TEXT, type Tone } from "../../lib/theme";
 import type { DashboardResponse } from "./api";
 import type { DashTab } from "./DashboardTabs";
 
@@ -29,7 +30,7 @@ interface Gauge {
   value: number;
   cap: number;
   display: string;
-  tone: "signal" | "warn" | "danger" | "neutral";
+  tone: Tone;
   href: string;
   caption?: string;
 }
@@ -37,14 +38,9 @@ interface Gauge {
 export function CockpitGauges({ data, slug, tab }: Props) {
   const gauges = useGauges(data, slug, tab);
   return (
-    <aside
-      aria-label="Readout"
-      className="flex flex-col gap-3 console-panel p-4"
-    >
+    <aside aria-label="Readout" className="flex flex-col gap-3 console-panel p-4">
       <div className="flex items-baseline justify-between border-b border-dashed border-slate-800 pb-2.5">
-        <h2 className="section-label-strong">
-          Readout
-        </h2>
+        <h2 className="section-label-strong">Readout</h2>
         <span className="section-label">
           {tab === "supervisor" ? "Triage" : tab === "crew" ? "Today" : "30d"}
         </span>
@@ -68,19 +64,9 @@ function GaugeRow({ gauge, isPrimary }: { gauge: Gauge; isPrimary: boolean }) {
     >
       <Arc value={gauge.value} cap={gauge.cap} tone={gauge.tone} />
       <div className="min-w-0 flex-1">
-        <p className="section-label">
-          {gauge.label}
-        </p>
+        <p className="section-label">{gauge.label}</p>
         <p
-          className={`${isPrimary ? "font-display text-3xl" : "font-mono text-2xl font-semibold"} leading-none tabular-nums ${
-            gauge.tone === "danger"
-              ? "text-rose-200"
-              : gauge.tone === "warn"
-                ? "text-amber-200"
-                : gauge.tone === "signal"
-                  ? "text-signal"
-                  : "text-slate-100"
-          }`}
+          className={`${isPrimary ? "font-display text-3xl" : "font-mono text-2xl font-semibold"} leading-none tabular-nums ${TONE_TEXT[gauge.tone]}`}
         >
           {gauge.display}
         </p>
@@ -115,14 +101,7 @@ function Arc({ value, cap, tone }: { value: number; cap: number; tone: Gauge["to
     ["--arc-circumference" as string]: `${ARC_C}`,
     ["--arc-target" as string]: `${target}`,
   };
-  const strokeColor =
-    tone === "danger"
-      ? "#fb7185"
-      : tone === "warn"
-        ? "#f59e0b"
-        : tone === "signal"
-          ? "#67e8f9"
-          : "#94a3b8";
+  const strokeColor = TONE_HEX[tone];
   return (
     <svg
       width={ARC_SIZE}
@@ -148,15 +127,7 @@ function Arc({ value, cap, tone }: { value: number; cap: number; tone: Gauge["to
         const x2 = ARC_SIZE / 2 + (ARC_R + 1) * Math.cos(a);
         const y2 = ARC_SIZE / 2 + (ARC_R + 1) * Math.sin(a);
         return (
-          <line
-            key={t}
-            x1={x1}
-            y1={y1}
-            x2={x2}
-            y2={y2}
-            stroke="rgb(51 65 85)"
-            strokeWidth="1"
-          />
+          <line key={t} x1={x1} y1={y1} x2={x2} y2={y2} stroke="rgb(51 65 85)" strokeWidth="1" />
         );
       })}
       {/* Filled arc — animates with arc-draw keyframe. */}
@@ -178,6 +149,7 @@ function Arc({ value, cap, tone }: { value: number; cap: number; tone: Gauge["to
 }
 
 function useGauges(data: DashboardResponse, slug: string, tab: DashTab): Gauge[] {
+  const encSlug = encodeURIComponent(slug);
   const wo = data.wo_kpis;
   const sr = data.sr_kpis;
   if (tab === "supervisor") {
@@ -188,7 +160,7 @@ function useGauges(data: DashboardResponse, slug: string, tab: DashTab): Gauge[]
         cap: Math.max(50, wo.open),
         display: String(wo.open),
         tone: "signal",
-        href: `/${slug}/work-orders?scope=active`,
+        href: `/${encSlug}/work-orders?scope=active`,
         caption: `${wo.in_progress} in progress`,
       },
       {
@@ -197,7 +169,7 @@ function useGauges(data: DashboardResponse, slug: string, tab: DashTab): Gauge[]
         cap: Math.max(10, wo.overdue),
         display: String(wo.overdue),
         tone: wo.overdue > 0 ? "danger" : "neutral",
-        href: `/${slug}/work-orders?overdue=1`,
+        href: `/${encSlug}/work-orders?overdue=1`,
         caption: wo.overdue > 0 ? "past due date" : "all on time",
       },
       {
@@ -206,7 +178,7 @@ function useGauges(data: DashboardResponse, slug: string, tab: DashTab): Gauge[]
         cap: Math.max(50, sr.new),
         display: String(sr.new),
         tone: sr.new > 0 ? "warn" : "neutral",
-        href: `/${slug}/service-requests?status=new`,
+        href: `/${encSlug}/service-requests?status=new`,
         caption: `${sr.triaged} triaged · ${sr.dispatched} dispatched`,
       },
     ];
@@ -219,7 +191,7 @@ function useGauges(data: DashboardResponse, slug: string, tab: DashTab): Gauge[]
         cap: Math.max(8, data.today_queue.length),
         display: String(data.today_queue.length),
         tone: "signal",
-        href: `/${slug}/work-orders?assigned_to=me`,
+        href: `/${encSlug}/work-orders?assigned_to=me`,
         caption: "due today",
       },
       {
@@ -228,7 +200,7 @@ function useGauges(data: DashboardResponse, slug: string, tab: DashTab): Gauge[]
         cap: Math.max(10, wo.completed_this_week),
         display: String(wo.completed_this_week),
         tone: "neutral",
-        href: `/${slug}/work-orders?status=completed`,
+        href: `/${encSlug}/work-orders?status=completed`,
       },
       {
         label: "Hours logged",
@@ -236,7 +208,7 @@ function useGauges(data: DashboardResponse, slug: string, tab: DashTab): Gauge[]
         cap: 40,
         display: `${wo.hours_this_week.toFixed(1)} h`,
         tone: "neutral",
-        href: `/${slug}/work-orders?assigned_to=me`,
+        href: `/${encSlug}/work-orders?assigned_to=me`,
         caption: "this week",
       },
     ];
@@ -261,7 +233,7 @@ function useGauges(data: DashboardResponse, slug: string, tab: DashTab): Gauge[]
             : completionPct >= 50
               ? "warn"
               : "danger",
-      href: `/${slug}/reports`,
+      href: `/${encSlug}/reports`,
       caption: completionPct >= 100 ? "burning down" : completionPct >= 80 ? "steady" : "behind",
     },
     {
@@ -270,7 +242,7 @@ function useGauges(data: DashboardResponse, slug: string, tab: DashTab): Gauge[]
       cap: Math.max(20, throughput),
       display: String(throughput),
       tone: "signal",
-      href: `/${slug}/work-orders?status=completed`,
+      href: `/${encSlug}/work-orders?status=completed`,
       caption: `${(throughput / 7).toFixed(1)}/day avg`,
     },
     {
@@ -279,7 +251,7 @@ function useGauges(data: DashboardResponse, slug: string, tab: DashTab): Gauge[]
       cap: Math.max(20, wo.stale_open),
       display: String(wo.stale_open),
       tone: wo.stale_open > 0 ? "warn" : "neutral",
-      href: `/${slug}/work-orders?scope=active&stale=1`,
+      href: `/${encSlug}/work-orders?scope=active&stale=1`,
       caption: wo.stale_open > 0 ? "open ≥ 30 days" : "fresh",
     },
   ];

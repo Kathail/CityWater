@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   Link,
   Navigate,
@@ -19,6 +19,15 @@ import { DemoBanner } from "./DemoBanner";
 import { Logo } from "./Logo";
 import { OfflineBanner } from "./OfflineBanner";
 
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  'input:not([disabled]):not([type="hidden"])',
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  '[tabindex]:not([tabindex="-1"])',
+].join(",");
+
 /**
  * App shell for an authenticated tenant.
  *
@@ -37,6 +46,10 @@ export function TenantShell() {
   const params = useParams();
   const [conflictsOpen, setConflictsOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const mobileNavId = useId();
+  const hamburgerRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLElement>(null);
+  const closeDrawerBtnRef = useRef<HTMLButtonElement>(null);
 
   // Live count badges for the nav. Reuses the dashboard's payload —
   // already polled every 60s for the home page, so the cache hit is
@@ -55,9 +68,9 @@ export function TenantShell() {
 
   const signOut = useMutation({
     mutationFn: logout,
-    onSuccess: async () => {
-      // Purge client-side tenant caches + queries so shared field tablets
-      // never leak data across sessions.
+    onSettled: async () => {
+      // Purge client-side tenant caches + queries even if network logout fails
+      // so shared field tablets never leak data across sessions.
       await clearSessionCaches();
       queryClient.clear();
       navigate("/login", { replace: true });
@@ -70,34 +83,83 @@ export function TenantShell() {
     setNavOpen(false);
   }, [location.pathname]);
 
-  // Esc closes the drawer.
+  // Mobile nav drawer accessibility: scroll lock, initial focus, Escape close,
+  // Tab/Shift+Tab focus trap, and focus restoration to the hamburger button.
   useEffect(() => {
     if (!navOpen) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setNavOpen(false);
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    (closeDrawerBtnRef.current ?? drawerRef.current)?.focus();
+
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setNavOpen(false);
+        return;
+      }
+      if (e.key !== "Tab" || !drawerRef.current) return;
+
+      const focusables = Array.from(
+        drawerRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+
+      if (focusables.length === 0) {
+        e.preventDefault();
+        drawerRef.current.focus();
+        return;
+      }
+
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+
+      if (e.shiftKey) {
+        if (active === first || !drawerRef.current.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !drawerRef.current.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+
+    window.addEventListener("keydown", onKeyDown, true);
+    const trigger = hamburgerRef.current;
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      document.body.style.overflow = prevOverflow;
+      if (trigger && trigger.isConnected) {
+        trigger.focus();
+      }
+    };
   }, [navOpen]);
 
   if (!user || !tenant) return null;
 
   const slug = tenant.slug;
+  const encodedSlug = encodeURIComponent(slug);
   const isDemo = tenant.slug === "demo";
 
   // If the URL slug doesn't match the session tenant, redirect to the
   // session's tenant home rather than rendering chrome that lies about
-  // the active tenant. CLAUDE.md: tenant scope is derived from the
+  // the active tenant. AGENTS.md: tenant scope is derived from the
   // authenticated session, never the URL.
   const urlSlug = (params as { slug?: string }).slug;
   if (urlSlug && urlSlug !== slug) {
-    return <Navigate to={`/${slug}/`} replace />;
+    return <Navigate to={`/${encodedSlug}/`} replace />;
   }
   const isAdmin = user.roles.some((r) => r.code === "admin");
   // Supervisors + admins see the planning surface (Operators, Day
   // roster). Tech/intake/readonly hit a 403 on the backend if they
   // open those pages, so we hide them from the nav.
   const canPlan = isAdmin || user.roles.some((r) => r.code === "supervisor");
+  // Reports endpoints allow admin, supervisor, and readonly (matches
+  // backend reports.py). Hide from tech/intake roles.
+  const canViewReports =
+    isAdmin || user.roles.some((r) => r.code === "supervisor" || r.code === "readonly");
 
   const woOpen = dash.data?.wo_kpis.open ?? null;
   const srNew = dash.data?.sr_kpis.new ?? null;
@@ -108,7 +170,7 @@ export function TenantShell() {
   const navLink = (to: string, label: string, count: number | null = null) => (
     <NavLink
       to={to}
-      end={to === `/${slug}/`}
+      end={to === `/${encodedSlug}/`}
       className={({ isActive }) =>
         `relative flex min-h-10 items-center gap-2 rounded-sm px-3 py-1 text-[13px] transition-colors md:min-h-0 ${
           isActive
@@ -160,6 +222,7 @@ export function TenantShell() {
       <TenantMenu
         tenant={tenant}
         slug={slug}
+        encodedSlug={encodedSlug}
         isAdmin={isAdmin}
         signOut={() => signOut.mutate()}
         signOutPending={signOut.isPending}
@@ -167,32 +230,32 @@ export function TenantShell() {
 
       <p className="section-label mb-1.5 mt-4 px-3">Operations</p>
       <nav aria-label="Operations" className="flex flex-col gap-0">
-        {navLink(`/${slug}/`, "Home")}
-        {navLink(`/${slug}/map`, "Map")}
-        {navLink(`/${slug}/work-orders`, "Work orders", woOpen)}
-        {navLink(`/${slug}/service-requests`, "Service requests", srNew)}
-        {navLink(`/${slug}/inspections`, "Inspections")}
-        {navLink(`/${slug}/assets`, "Assets")}
+        {navLink(`/${encodedSlug}/`, "Home")}
+        {navLink(`/${encodedSlug}/map`, "Map")}
+        {navLink(`/${encodedSlug}/work-orders`, "Work orders", woOpen)}
+        {navLink(`/${encodedSlug}/service-requests`, "Service requests", srNew)}
+        {navLink(`/${encodedSlug}/inspections`, "Inspections")}
+        {navLink(`/${encodedSlug}/assets`, "Assets")}
       </nav>
 
       <p className="section-label mb-1.5 mt-4 px-3">Plan</p>
       <nav aria-label="Planning" className="flex flex-col gap-0">
-        {canPlan && navLink(`/${slug}/operators`, "Operators")}
-        {canPlan && navLink(`/${slug}/planning`, "Day roster")}
-        {navLink(`/${slug}/schedules`, "Schedules")}
-        {navLink(`/${slug}/reports`, "Reports")}
+        {canPlan && navLink(`/${encodedSlug}/operators`, "Operators")}
+        {canPlan && navLink(`/${encodedSlug}/planning`, "Day roster")}
+        {navLink(`/${encodedSlug}/schedules`, "Schedules")}
+        {canViewReports && navLink(`/${encodedSlug}/reports`, "Reports")}
       </nav>
 
       <p className="section-label mb-1.5 mt-4 px-3">You</p>
       <nav aria-label="Account" className="flex flex-col gap-0">
-        {navLink(`/${slug}/profile`, "Profile")}
+        {navLink(`/${encodedSlug}/profile`, "Profile")}
       </nav>
 
       {isAdmin && (
         <>
           <p className="section-label mb-1.5 mt-4 px-3">Admin</p>
           <nav aria-label="Admin" className="flex flex-col gap-0">
-            {navLink(`/${slug}/admin`, "Settings")}
+            {navLink(`/${encodedSlug}/admin`, "Settings")}
           </nav>
         </>
       )}
@@ -210,15 +273,18 @@ export function TenantShell() {
       {isDemo && <DemoBanner />}
 
       {/* Mobile top bar — only visible below md breakpoint. */}
-      <header className="flex items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-4 py-3 md:hidden">
+      <header className="flex items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-3 py-2 md:hidden">
         <button
+          ref={hamburgerRef}
           type="button"
           onClick={() => setNavOpen(true)}
           aria-label="Open navigation"
           aria-expanded={navOpen}
-          className="rounded p-1.5 text-slate-300 transition-colors hover:bg-slate-800 hover:text-slate-100"
+          aria-controls={mobileNavId}
+          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded p-2 text-slate-300 transition-colors hover:bg-slate-800 hover:text-slate-100"
         >
           <svg
+            aria-hidden="true"
             xmlns="http://www.w3.org/2000/svg"
             viewBox="0 0 24 24"
             fill="none"
@@ -231,11 +297,11 @@ export function TenantShell() {
             <line x1="3" y1="18" x2="21" y2="18" />
           </svg>
         </button>
-        <Link to={`/${slug}/`} className="flex min-w-0 items-center gap-2">
+        <Link to={`/${encodedSlug}/`} className="flex min-w-0 items-center gap-2">
           <Logo size={26} className="shrink-0" />
           <span className="truncate text-sm font-semibold text-slate-100">{tenant.name}</span>
         </Link>
-        <div className="w-8" aria-hidden="true" />
+        <div className="w-11" aria-hidden="true" />
       </header>
 
       <div className="flex flex-1 min-h-0">
@@ -247,6 +313,7 @@ export function TenantShell() {
         {/* Mobile drawer */}
         {navOpen && (
           <div
+            id={mobileNavId}
             className="fixed inset-0 z-40 md:hidden"
             role="dialog"
             aria-modal="true"
@@ -257,14 +324,20 @@ export function TenantShell() {
               onClick={() => setNavOpen(false)}
               aria-hidden="true"
             />
-            <aside className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-slate-800 bg-slate-900 p-4">
+            <aside
+              ref={drawerRef}
+              tabIndex={-1}
+              className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col overflow-y-auto border-r border-slate-800 bg-slate-900 p-4 outline-none"
+            >
               <button
+                ref={closeDrawerBtnRef}
                 type="button"
                 onClick={() => setNavOpen(false)}
                 aria-label="Close navigation"
-                className="mb-2 self-end rounded p-1 text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-100"
+                className="mb-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center self-end rounded p-2 text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-100"
               >
                 <svg
+                  aria-hidden="true"
                   xmlns="http://www.w3.org/2000/svg"
                   viewBox="0 0 24 24"
                   fill="none"
@@ -281,9 +354,15 @@ export function TenantShell() {
           </div>
         )}
 
-        <main id="main-content" tabIndex={-1} className="relative flex-1 overflow-auto bg-slate-950 outline-none">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex flex-1 min-h-0 flex-col overflow-auto bg-slate-950 outline-none"
+        >
           <OfflineBanner onOpenConflicts={() => setConflictsOpen(true)} />
-          <Outlet />
+          <div className="relative flex flex-1 min-h-0 flex-col">
+            <Outlet />
+          </div>
         </main>
       </div>
 
@@ -307,12 +386,14 @@ export function TenantShell() {
 function TenantMenu({
   tenant,
   slug,
+  encodedSlug,
   isAdmin,
   signOut,
   signOutPending,
 }: {
   tenant: { name: string; slug: string };
   slug: string;
+  encodedSlug: string;
   isAdmin: boolean;
   signOut: () => void;
   signOutPending: boolean;
@@ -410,7 +491,7 @@ function TenantMenu({
           </div>
           {isAdmin && (
             <Link
-              to={`/${slug}/admin`}
+              to={`/${encodedSlug}/admin`}
               role="menuitem"
               onClick={() => setOpen(false)}
               className="block px-3 py-1.5 text-[12px] text-slate-300 hover:bg-slate-900 hover:text-slate-100"

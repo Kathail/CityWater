@@ -134,12 +134,51 @@ export function listUsers(): Promise<UserListResponse> {
  * dispatch + WO-detail "assign by number" flows use this to resolve a
  * typed-in code (e.g. "1437") to a user.id without exposing every
  * profile to a non-admin role. */
-export function lookupUserByEmployeeNumber(
-  employeeNumber: string,
-): Promise<UserListResponse> {
+export function lookupUserByEmployeeNumber(employeeNumber: string): Promise<UserListResponse> {
   return apiJson<UserListResponse>(
     `/api/v1/users?employee_number=${encodeURIComponent(employeeNumber)}`,
   );
+}
+
+export interface UserCreateInput {
+  email: string;
+  full_name: string;
+  password: string;
+  phone?: string | null;
+  employee_number?: string | null;
+  title?: string | null;
+  role_codes?: string[];
+}
+
+export interface UserAdminUpdateInput {
+  full_name?: string;
+  phone?: string | null;
+  employee_number?: string | null;
+  title?: string | null;
+  default_area_id?: number | null;
+  notify_on_assignment?: boolean;
+  is_active?: boolean;
+}
+
+export function createUser(input: UserCreateInput): Promise<UserRead> {
+  return apiJson<UserRead>("/api/v1/users", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateUser(user_uid: string, input: UserAdminUpdateInput): Promise<UserRead> {
+  return apiJson<UserRead>(`/api/v1/users/${encodeURIComponent(user_uid)}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function changePassword(input: { current: string; new: string }): Promise<void> {
+  return apiJson<void>("/api/v1/auth/password/change", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }
 
 export function updateUserRoles(user_uid: string, role_codes: string[]): Promise<UserRead> {

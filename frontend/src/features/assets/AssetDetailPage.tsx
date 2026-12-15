@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Alert } from "../../components/Alert";
@@ -8,8 +8,11 @@ import { DetailHeader } from "../../components/DetailHeader";
 import { ErrorState, LoadingState } from "../../components/States";
 import { StatusPill } from "../../components/StatusPill";
 import { UnsavedChangesGuard } from "../../components/UnsavedChangesGuard";
+import { isOfflineQueuedError } from "../../lib/apiClient";
 import { formatDate, formatDateTime } from "../../lib/format";
+import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
+import { useAuth } from "../auth/useAuth";
 import { listInspections } from "../inspections/api";
 import { listServiceRequests } from "../service-requests/api";
 import { SR_STATUS_TONE } from "../service-requests/tones";
@@ -17,10 +20,23 @@ import { AreaChips } from "../tasks/AreaChips";
 import { CreateWorkOrderDialog } from "../work-orders/CreateWorkOrderDialog";
 import { listWorkOrders } from "../work-orders/api";
 import { WO_STATUS_TONE } from "../work-orders/tones";
-import { deleteAsset, updateAsset, type AssetOut, type AssetUpdateInput } from "./api";
-import { useAsset } from "./hooks";
+import {
+  deleteAsset,
+  getAssetHistory,
+  updateAsset,
+  type AssetOut,
+  type AssetUpdateInput,
+} from "./api";
+import { useAsset, useAssetClasses } from "./hooks";
 
 const STATUSES = ["active", "abandoned", "removed", "proposed"] as const;
+
+interface JsonSchemaProp {
+  type?: string | string[];
+  title?: string;
+  description?: string;
+  enum?: unknown[];
+}
 
 interface FormState {
   material: string;
@@ -32,6 +48,7 @@ interface FormState {
   criticality: string;
   status: (typeof STATUSES)[number];
   notes: string;
+  attrs: Record<string, unknown>;
 }
 
 function toFormState(a: AssetOut): FormState {
@@ -45,6 +62,7 @@ function toFormState(a: AssetOut): FormState {
     criticality: a.criticality?.toString() ?? "",
     status: a.status,
     notes: a.notes ?? "",
+    attrs: { ...(a.attrs ?? {}) },
   };
 }
 
@@ -66,14 +84,31 @@ function diff(prev: AssetOut, next: FormState): AssetUpdateInput {
   setIf("criticality", next.criticality === "" ? null : Number(next.criticality), prev.criticality);
   setIf("status", next.status, prev.status);
   setIf("notes", next.notes || null, prev.notes);
+  if (JSON.stringify(prev.attrs ?? {}) !== JSON.stringify(next.attrs ?? {})) {
+    out.attrs = next.attrs;
+  }
   return out;
 }
 
 export function AssetDetailPage() {
   const params = useParams<{ slug: string; uid: string }>();
+  const encSlug = encodeURIComponent(params.slug ?? "");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const canWrite = !!user?.roles.some((r) =>
+    ["admin", "supervisor", "dispatcher", "tech"].includes(r.code),
+  );
+  const canDelete = !!user?.roles.some((r) => r.code === "admin" || r.code === "supervisor");
+
   const assetQuery = useAsset(params.uid);
+  const classesQuery = useAssetClasses();
+  const historyQuery = useQuery({
+    queryKey: ["asset-history", params.uid],
+    queryFn: () => getAssetHistory(params.uid!),
+    enabled: !!params.uid && !!assetQuery.data,
+  });
+
   const [form, setForm] = useState<FormState | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -84,6 +119,23 @@ export function AssetDetailPage() {
     if (assetQuery.data) setForm(toFormState(assetQuery.data));
   }, [assetQuery.data]);
 
+  const assetClass = useMemo(
+    () => classesQuery.data?.find((c) => c.code === assetQuery.data?.class_code),
+    [classesQuery.data, assetQuery.data?.class_code],
+  );
+
+  const schemaProps = useMemo(() => {
+    const raw = (
+      assetClass?.attribute_schema as { properties?: Record<string, JsonSchemaProp> } | undefined
+    )?.properties;
+    const entries: Array<[string, JsonSchemaProp]> = raw ? Object.entries(raw) : [];
+    const seen = new Set(entries.map(([k]) => k));
+    for (const k of Object.keys(form?.attrs ?? {})) {
+      if (!seen.has(k)) entries.push([k, { type: typeof form?.attrs[k] }]);
+    }
+    return entries;
+  }, [assetClass, form?.attrs]);
+
   const dirty = !!form && !!assetQuery.data && Object.keys(diff(assetQuery.data, form)).length > 0;
 
   const save = useMutation<AssetOut, Error, AssetUpdateInput>({
@@ -91,10 +143,19 @@ export function AssetDetailPage() {
     onSuccess: (saved) => {
       queryClient.setQueryData(["asset", params.uid], saved);
       queryClient.invalidateQueries({ queryKey: ["assets"] });
+      queryClient.invalidateQueries({ queryKey: ["tile-layers"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["asset-history", params.uid] });
       setForm(toFormState(saved));
       setErrorMessage(null);
+      showToast({ tone: "success", message: "Asset saved." });
     },
     onError: (err) => {
+      if (isOfflineQueuedError(err)) {
+        setErrorMessage(null);
+        showToast({ tone: "info", message: err.message });
+        return;
+      }
       setErrorMessage(translateApiError(err));
     },
   });
@@ -102,29 +163,58 @@ export function AssetDetailPage() {
   const remove = useMutation({
     mutationFn: () => deleteAsset(params.uid!),
     onSuccess: () => {
+      queryClient.removeQueries({ queryKey: ["asset", params.uid] });
       queryClient.invalidateQueries({ queryKey: ["assets"] });
-      navigate(`/${params.slug}/assets`);
+      queryClient.invalidateQueries({ queryKey: ["tile-layers"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
+      navigate(`/${encSlug}/assets`);
     },
     onError: (err) => {
+      if (isOfflineQueuedError(err)) {
+        showToast({ tone: "info", message: err.message });
+        setDeleteOpen(false);
+        return;
+      }
       setDeleteError(translateApiError(err));
     },
   });
 
-  if (assetQuery.isLoading || !form) {
+  // CRITICAL: check error BEFORE checking `!form` so a failed fetch renders
+  // ErrorState instead of spinning forever on LoadingState.
+  if (assetQuery.error) {
+    return (
+      <ErrorState
+        message={translateApiError(assetQuery.error)}
+        retry={() => assetQuery.refetch()}
+      />
+    );
+  }
+  if (assetQuery.isLoading || !form || !assetQuery.data) {
     return <LoadingState />;
   }
-  if (assetQuery.error) {
-    return <ErrorState message={assetQuery.error.message} retry={() => assetQuery.refetch()} />;
-  }
-  const asset = assetQuery.data!;
+  const asset = assetQuery.data;
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
   }
 
+  function updateAttr(key: string, value: unknown) {
+    setForm((prev) => {
+      if (!prev) return prev;
+      const nextAttrs = { ...prev.attrs };
+      if (value === undefined || value === "") {
+        delete nextAttrs[key];
+      } else {
+        nextAttrs[key] = value;
+      }
+      return { ...prev, attrs: nextAttrs };
+    });
+  }
+
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!form || !assetQuery.data) return;
+    if (!canWrite || !form || !assetQuery.data) return;
     const patch = diff(assetQuery.data, form);
     if (Object.keys(patch).length === 0) return;
     save.mutate(patch);
@@ -132,32 +222,34 @@ export function AssetDetailPage() {
 
   return (
     <div className="p-4 sm:p-8 space-y-6 max-w-5xl">
-      <UnsavedChangesGuard dirty={dirty} />
+      <UnsavedChangesGuard dirty={dirty && canWrite} />
       <DetailHeader
-        backTo={`/${params.slug}/assets`}
+        backTo={`/${encSlug}/assets`}
         backLabel="Back to assets"
         title={asset.asset_uid}
-        subtitle={`${asset.class_code} · ${asset.domain}`}
+        subtitle={`${assetClass?.name ? `${assetClass.name} (${asset.class_code})` : asset.class_code} · ${asset.domain}`}
         meta={<AreaChips areas={asset.areas} domain={asset.domain} />}
         trailing={
           <div className="flex flex-wrap items-center gap-2">
             <Link
-              to={`/${params.slug}/map?focus=${encodeURIComponent(asset.asset_uid)}`}
+              to={`/${encSlug}/map?focus=${encodeURIComponent(asset.asset_uid)}`}
               className="btn-ghost"
             >
               Show on map
             </Link>
-            <Button onClick={() => setCreateWoOpen(true)}>Create work order</Button>
-            <Button
-              variant="danger"
-              onClick={() => {
-                setDeleteError(null);
-                setDeleteOpen(true);
-              }}
-              disabled={remove.isPending}
-            >
-              Delete
-            </Button>
+            {canWrite && <Button onClick={() => setCreateWoOpen(true)}>Create work order</Button>}
+            {canDelete && (
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setDeleteError(null);
+                  setDeleteOpen(true);
+                }}
+                disabled={remove.isPending}
+              >
+                Delete
+              </Button>
+            )}
           </div>
         }
       />
@@ -185,7 +277,7 @@ export function AssetDetailPage() {
 
       <form
         onSubmit={onSubmit}
-        className="rounded-md border border-slate-800 bg-slate-900 p-4 space-y-3"
+        className="rounded-md border border-slate-800 bg-slate-900 p-4 space-y-4"
       >
         <h2 className="section-label-strong">Properties</h2>
         {errorMessage && <Alert>{errorMessage}</Alert>}
@@ -193,45 +285,51 @@ export function AssetDetailPage() {
           <Field label="Material">
             <input
               value={form.material}
+              disabled={!canWrite}
               onChange={(e) => update("material", e.target.value)}
-              className="block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+              className="input"
             />
           </Field>
           <Field label="Diameter (mm)">
             <input
               type="number"
               value={form.diameter_mm}
+              disabled={!canWrite}
               onChange={(e) => update("diameter_mm", e.target.value)}
-              className="block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+              className="input"
             />
           </Field>
           <Field label="Manufacturer">
             <input
               value={form.manufacturer}
+              disabled={!canWrite}
               onChange={(e) => update("manufacturer", e.target.value)}
-              className="block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+              className="input"
             />
           </Field>
           <Field label="Model">
             <input
               value={form.model}
+              disabled={!canWrite}
               onChange={(e) => update("model", e.target.value)}
-              className="block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+              className="input"
             />
           </Field>
           <Field label="Install date">
             <input
               type="date"
               value={form.install_date}
+              disabled={!canWrite}
               onChange={(e) => update("install_date", e.target.value)}
-              className="block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+              className="input"
             />
           </Field>
           <Field label="Status">
             <select
               value={form.status}
+              disabled={!canWrite}
               onChange={(e) => update("status", e.target.value as FormState["status"])}
-              className="block w-full rounded border border-slate-700 px-2 py-1 text-sm bg-slate-900"
+              className="input"
             >
               {STATUSES.map((s) => (
                 <option key={s} value={s}>
@@ -246,8 +344,9 @@ export function AssetDetailPage() {
               min={1}
               max={5}
               value={form.condition}
+              disabled={!canWrite}
               onChange={(e) => update("condition", e.target.value)}
-              className="block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+              className="input"
             />
           </Field>
           <Field label="Criticality (1–5)">
@@ -256,23 +355,154 @@ export function AssetDetailPage() {
               min={1}
               max={5}
               value={form.criticality}
+              disabled={!canWrite}
               onChange={(e) => update("criticality", e.target.value)}
-              className="block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+              className="input"
             />
           </Field>
         </div>
+
+        {schemaProps.length > 0 && (
+          <div className="border-t border-dashed border-slate-800 pt-4 space-y-3">
+            <h3 className="section-label-strong">Class attributes</h3>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {schemaProps.map(([key, prop]) => {
+                const rawType = Array.isArray(prop.type)
+                  ? prop.type.find((t) => t !== "null")
+                  : prop.type;
+                const label = prop.title ?? key.replace(/_/g, " ");
+                const val = form.attrs[key];
+                if (Array.isArray(prop.enum) && prop.enum.length > 0) {
+                  return (
+                    <Field key={key} label={label}>
+                      <select
+                        value={val === undefined || val === null ? "" : String(val)}
+                        disabled={!canWrite}
+                        onChange={(e) => updateAttr(key, e.target.value || undefined)}
+                        className="input"
+                      >
+                        <option value="">—</option>
+                        {prop.enum.map((opt) => (
+                          <option key={String(opt)} value={String(opt)}>
+                            {String(opt)}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                  );
+                }
+                if (rawType === "boolean") {
+                  return (
+                    <label
+                      key={key}
+                      className="flex items-center gap-2 pt-5 text-sm text-slate-200"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(val)}
+                        disabled={!canWrite}
+                        onChange={(e) => updateAttr(key, e.target.checked)}
+                        className="h-4 w-4 accent-signal"
+                      />
+                      <span>{label}</span>
+                    </label>
+                  );
+                }
+                if (rawType === "number" || rawType === "integer") {
+                  return (
+                    <Field key={key} label={label}>
+                      <input
+                        type="number"
+                        step={rawType === "integer" ? "1" : "any"}
+                        value={val === undefined || val === null ? "" : String(val)}
+                        disabled={!canWrite}
+                        onChange={(e) =>
+                          updateAttr(
+                            key,
+                            e.target.value === "" ? undefined : Number(e.target.value),
+                          )
+                        }
+                        className="input"
+                      />
+                    </Field>
+                  );
+                }
+                return (
+                  <Field key={key} label={label}>
+                    <input
+                      type="text"
+                      value={
+                        val === undefined || val === null
+                          ? ""
+                          : typeof val === "object"
+                            ? JSON.stringify(val)
+                            : String(val)
+                      }
+                      disabled={!canWrite}
+                      onChange={(e) => updateAttr(key, e.target.value)}
+                      className="input"
+                    />
+                  </Field>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <Field label="Notes">
           <textarea
             value={form.notes}
+            disabled={!canWrite}
             onChange={(e) => update("notes", e.target.value)}
             rows={3}
-            className="block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+            className="input"
           />
         </Field>
-        <Button type="submit" disabled={save.isPending}>
-          {save.isPending ? "Saving…" : "Save changes"}
-        </Button>
+        {canWrite && (
+          <Button type="submit" disabled={save.isPending || !dirty}>
+            {save.isPending ? "Saving…" : "Save changes"}
+          </Button>
+        )}
       </form>
+
+      <section className="rounded-md border border-slate-800 bg-slate-900 p-4 space-y-3">
+        <div className="flex items-baseline justify-between border-b border-dashed border-slate-800 pb-2">
+          <h2 className="section-label-strong">Audit history</h2>
+          {historyQuery.data && (
+            <span className="font-mono text-xs tabular-nums text-slate-400">
+              {historyQuery.data.total} {historyQuery.data.total === 1 ? "event" : "events"}
+            </span>
+          )}
+        </div>
+        {historyQuery.isLoading && <p className="text-xs text-slate-400">Loading history…</p>}
+        {historyQuery.isError && <p className="text-xs text-slate-400">History unavailable.</p>}
+        {historyQuery.data && historyQuery.data.items.length === 0 && (
+          <p className="text-xs text-slate-400">No recorded changes yet.</p>
+        )}
+        {historyQuery.data && historyQuery.data.items.length > 0 && (
+          <ol className="divide-y divide-dashed divide-slate-800 text-sm">
+            {historyQuery.data.items.map((item, idx) => {
+              const changedKeys = summarizeDiffKeys(item.before, item.after);
+              return (
+                <li key={`${item.occurred_at}-${idx}`} className="py-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="font-mono text-xs text-slate-200">{item.action}</span>
+                    <span className="font-mono text-[11px] text-slate-400">
+                      {item.user_full_name ?? item.user_uid ?? "System"} ·{" "}
+                      {formatDateTime(item.occurred_at)}
+                    </span>
+                  </div>
+                  {changedKeys.length > 0 && (
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      Changed: {changedKeys.join(", ")}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </section>
 
       <details className="rounded-md border border-slate-800 bg-slate-900 p-4">
         <summary className="text-sm font-medium text-slate-200 cursor-pointer">
@@ -284,6 +514,20 @@ export function AssetDetailPage() {
       </details>
     </div>
   );
+}
+
+function summarizeDiffKeys(
+  before: Record<string, unknown> | null,
+  after: Record<string, unknown> | null,
+): string[] {
+  if (!before || !after) return [];
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  const changed: string[] = [];
+  for (const k of keys) {
+    if (k === "updated_at") continue;
+    if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) changed.push(k);
+  }
+  return changed;
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -305,6 +549,8 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
  * they're triaging a problem with this asset.
  */
 function RelatedWork({ slug, assetUid }: { slug: string; assetUid: string }) {
+  const encSlug = encodeURIComponent(slug);
+  const encUid = encodeURIComponent(assetUid);
   const woQuery = useQuery({
     queryKey: ["asset-related", "wo", assetUid],
     queryFn: () =>
@@ -328,7 +574,7 @@ function RelatedWork({ slug, assetUid }: { slug: string; assetUid: string }) {
       <Panel
         title="Open work orders"
         count={woQuery.data?.total}
-        viewAllTo={`/${slug}/work-orders?asset_uid=${encodeURIComponent(assetUid)}`}
+        viewAllTo={`/${encSlug}/work-orders?asset_uid=${encUid}`}
         loading={woQuery.isLoading}
       >
         {woQuery.data?.items.length === 0 ? (
@@ -338,7 +584,7 @@ function RelatedWork({ slug, assetUid }: { slug: string; assetUid: string }) {
             {woQuery.data?.items.map((w) => (
               <li key={w.wo_number} className="py-2">
                 <Link
-                  to={`/${slug}/work-orders/${w.wo_number}`}
+                  to={`/${encSlug}/work-orders/${encodeURIComponent(w.wo_number)}`}
                   className="block group hover:text-slate-100"
                 >
                   <div className="flex items-baseline justify-between gap-2">
@@ -365,7 +611,7 @@ function RelatedWork({ slug, assetUid }: { slug: string; assetUid: string }) {
       <Panel
         title="Recent inspections"
         count={insQuery.data?.total}
-        viewAllTo={`/${slug}/inspections?asset_uid=${encodeURIComponent(assetUid)}`}
+        viewAllTo={`/${encSlug}/inspections?asset_uid=${encUid}`}
         loading={insQuery.isLoading}
       >
         {insQuery.data?.items.length === 0 ? (
@@ -375,7 +621,7 @@ function RelatedWork({ slug, assetUid }: { slug: string; assetUid: string }) {
             {insQuery.data?.items.map((i) => (
               <li key={i.inspection_number} className="py-2">
                 <Link
-                  to={`/${slug}/inspections/${i.inspection_number}`}
+                  to={`/${encSlug}/inspections/${encodeURIComponent(i.inspection_number)}`}
                   className="block group hover:text-slate-100"
                 >
                   <div className="flex items-baseline justify-between gap-2">
@@ -405,7 +651,7 @@ function RelatedWork({ slug, assetUid }: { slug: string; assetUid: string }) {
       <Panel
         title="Service requests"
         count={srQuery.data?.total}
-        viewAllTo={`/${slug}/service-requests?asset_uid=${encodeURIComponent(assetUid)}`}
+        viewAllTo={`/${encSlug}/service-requests?asset_uid=${encUid}`}
         loading={srQuery.isLoading}
       >
         {srQuery.data?.items.length === 0 ? (
@@ -415,7 +661,7 @@ function RelatedWork({ slug, assetUid }: { slug: string; assetUid: string }) {
             {srQuery.data?.items.map((s) => (
               <li key={s.sr_number} className="py-2">
                 <Link
-                  to={`/${slug}/service-requests/${s.sr_number}`}
+                  to={`/${encSlug}/service-requests/${encodeURIComponent(s.sr_number)}`}
                   className="block group hover:text-slate-100"
                 >
                   <div className="flex items-baseline justify-between gap-2">
@@ -463,13 +709,12 @@ function Panel({
           <span className="font-mono text-[11px] tabular-nums text-slate-400">{count}</span>
         )}
       </div>
-      {loading ? (
-        <p className="py-2 text-xs text-slate-400">Loading…</p>
-      ) : (
-        children
-      )}
+      {loading ? <p className="py-2 text-xs text-slate-400">Loading…</p> : children}
       <div className="mt-3 border-t border-dashed border-slate-800 pt-2 text-right">
-        <Link to={viewAllTo} className="text-[11px] uppercase tracking-wider text-slate-400 hover:text-signal">
+        <Link
+          to={viewAllTo}
+          className="text-[11px] uppercase tracking-wider text-slate-400 hover:text-signal"
+        >
           View all →
         </Link>
       </div>

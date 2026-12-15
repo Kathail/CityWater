@@ -74,7 +74,7 @@ export const PRIORITY_TEXT: Record<string, string> = {
   high: "text-amber-300",
   normal: "text-signal",
   low: "text-slate-400",
-  other: "text-slate-500",
+  other: "text-slate-400",
 };
 
 /** Tone for a numeric KPI threshold (completion-rate-style metrics). */
@@ -85,9 +85,6 @@ export function toneForRatio(rate: number | null): Tone {
   if (rate >= 0.5) return "warn";
   return "danger";
 }
-
-/** Backwards-compatible alias for `toneForRatio`. */
-export const tonForRatio = toneForRatio;
 
 /** Tone-classed helper — picks the right text colour for a tone. */
 export function toneText(tone: Tone): string {

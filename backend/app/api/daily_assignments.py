@@ -18,9 +18,7 @@ from app.schemas.daily_assignment import (
 )
 from app.services.permissions import require_roles
 
-daily_assignments_bp = Blueprint(
-    "daily_assignments", __name__, url_prefix="/api/v1/daily-assignments"
-)
+daily_assignments_bp = Blueprint("daily_assignments", __name__, url_prefix="/api/v1/daily-assignments")
 
 
 def _serialize(
@@ -33,19 +31,11 @@ def _serialize(
     if users_by_id is not None:
         user = users_by_id.get(da.user_id) if da.user_id else None
     else:
-        user = (
-            db.session.scalar(select(User).where(User.id == da.user_id))
-            if da.user_id
-            else None
-        )
+        user = db.session.scalar(select(User).where(User.id == da.user_id)) if da.user_id else None
     if areas_by_id is not None:
         area = areas_by_id.get(da.area_id) if da.area_id else None
     else:
-        area = (
-            db.session.scalar(select(ServiceArea).where(ServiceArea.id == da.area_id))
-            if da.area_id
-            else None
-        )
+        area = db.session.scalar(select(ServiceArea).where(ServiceArea.id == da.area_id)) if da.area_id else None
     return {
         "id": da.id,
         "user_id": da.user_id,
@@ -84,25 +74,17 @@ def list_daily_assignments():
     area_ids = {r.area_id for r in rows if r.area_id is not None}
     users_by_id: dict[int, User] = {}
     if user_ids:
-        users_by_id = {
-            u.id: u
-            for u in db.session.scalars(select(User).where(User.id.in_(user_ids))).all()
-        }
+        users_by_id = {u.id: u for u in db.session.scalars(select(User).where(User.id.in_(user_ids))).all()}
     areas_by_id: dict[int, ServiceArea] = {}
     if area_ids:
         areas_by_id = {
-            a.id: a
-            for a in db.session.scalars(
-                select(ServiceArea).where(ServiceArea.id.in_(area_ids))
-            ).all()
+            a.id: a for a in db.session.scalars(select(ServiceArea).where(ServiceArea.id.in_(area_ids))).all()
         }
 
     return jsonify(
         DailyAssignmentListResponse(
             items=[
-                DailyAssignmentRead.model_validate(
-                    _serialize(r, users_by_id=users_by_id, areas_by_id=areas_by_id)
-                )
+                DailyAssignmentRead.model_validate(_serialize(r, users_by_id=users_by_id, areas_by_id=areas_by_id))
                 for r in rows
             ],
             on_date=on_date,

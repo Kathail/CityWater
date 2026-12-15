@@ -4,6 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { Modal } from "../../components/Modal";
+import { isOfflineQueuedError } from "../../lib/apiClient";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
 import {
@@ -31,6 +32,8 @@ const TYPES: WoType[] = ["planned", "reactive"];
 
 interface Props {
   onClose: () => void;
+  /** Optional lon/lat coordinates pinned from the map context menu. */
+  initialLocation?: [number, number] | null;
   /** Prefill the form (used when launched via deep-link from another page). */
   defaults?: {
     asset_uid?: string;
@@ -42,7 +45,7 @@ interface Props {
   };
 }
 
-export function CreateWorkOrderDialog({ onClose, defaults }: Props) {
+export function CreateWorkOrderDialog({ onClose, initialLocation, defaults }: Props) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { slug } = useParams<{ slug: string }>();
@@ -54,6 +57,8 @@ export function CreateWorkOrderDialog({ onClose, defaults }: Props) {
     priority: defaults?.priority ?? ("normal" as WoPriority),
     description: defaults?.description ?? "",
     asset_uid: defaults?.asset_uid ?? "",
+    due_by: "",
+    scheduled_for: "",
     from_template_id: 0,
   });
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -67,14 +72,22 @@ export function CreateWorkOrderDialog({ onClose, defaults }: Props) {
         priority: form.priority,
         description: form.description || undefined,
         asset_uid: form.asset_uid || undefined,
+        location: initialLocation
+          ? { type: "Point", coordinates: [initialLocation[0], initialLocation[1]] }
+          : undefined,
+        due_by: form.due_by ? new Date(form.due_by).toISOString() : undefined,
+        scheduled_for: form.scheduled_for ? new Date(form.scheduled_for).toISOString() : undefined,
         from_template_id: form.from_template_id || undefined,
       }),
     onSuccess: (wo) => {
       queryClient.invalidateQueries({ queryKey: ["work-orders"] });
       queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["operator-load"] });
       if (wo?.wo_number) {
-        navigate(`/${slug}/work-orders/${encodeURIComponent(wo.wo_number)}`);
+        navigate(
+          `/${encodeURIComponent(slug ?? "")}/work-orders/${encodeURIComponent(wo.wo_number)}`,
+        );
       } else {
         showToast({
           tone: "info",
@@ -84,7 +97,7 @@ export function CreateWorkOrderDialog({ onClose, defaults }: Props) {
       }
     },
     onError: (err) => {
-      if (err.name === "OfflineQueuedError") {
+      if (isOfflineQueuedError(err)) {
         showToast({
           tone: "info",
           message: err.message || "Saved offline — work order will sync when you're back online.",
@@ -177,9 +190,36 @@ export function CreateWorkOrderDialog({ onClose, defaults }: Props) {
           <input
             value={form.asset_uid}
             onChange={(e) => setForm({ ...form, asset_uid: e.target.value })}
-            className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+            className="input"
           />
         </label>
+
+        {initialLocation && (
+          <div className="rounded border border-signal/30 bg-signal/5 px-3 py-1.5 font-mono text-xs text-slate-300">
+            Pinned location: {initialLocation[0].toFixed(5)}, {initialLocation[1].toFixed(5)}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <label className="block">
+            <span className="text-xs text-slate-300">Scheduled for (optional)</span>
+            <input
+              type="datetime-local"
+              value={form.scheduled_for}
+              onChange={(e) => setForm({ ...form, scheduled_for: e.target.value })}
+              className="input"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs text-slate-300">Due by (optional)</span>
+            <input
+              type="datetime-local"
+              value={form.due_by}
+              onChange={(e) => setForm({ ...form, due_by: e.target.value })}
+              className="input"
+            />
+          </label>
+        </div>
 
         <label className="block">
           <span className="text-xs text-slate-300">From template (optional)</span>

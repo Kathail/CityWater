@@ -40,7 +40,7 @@ const GROUPS: Group[] = [
     label: "Asset reports",
     description: "Inventory health, age, and risk profile.",
     iconKey: "asset",
-    matchSlugs: ["age-distribution", "condition-criticality"],
+    matchSlugs: ["age-distribution", "condition-criticality-matrix"],
   },
   {
     id: "operations",
@@ -172,7 +172,7 @@ export function ReportsPage() {
             <h2 className="text-sm font-medium uppercase tracking-wide text-slate-300">
               {group.label}
             </h2>
-            <p className="text-xs text-slate-500">{group.description}</p>
+            <p className="text-xs text-slate-400">{group.description}</p>
           </header>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {reports.map((r) => (
@@ -204,12 +204,12 @@ function PinnedSection({
 }) {
   return (
     <section className="space-y-3">
-      <header className="flex items-baseline gap-2">
+      <header className="flex flex-wrap items-baseline gap-2">
         <span aria-hidden="true" className={`text-base ${accent}`}>
           {icon}
         </span>
         <h2 className="text-sm font-medium uppercase tracking-wide text-slate-200">{label}</h2>
-        <p className="text-xs text-slate-500">— {description}</p>
+        <p className="text-xs text-slate-400">— {description}</p>
       </header>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{children}</div>
     </section>
@@ -247,7 +247,7 @@ function ReportCard({ report, slug, iconKey, favs, runs }: ReportCardProps) {
               className={`shrink-0 text-base leading-none transition-colors ${
                 isFav
                   ? "text-amber-400 hover:text-amber-300"
-                  : "text-slate-600 hover:text-slate-300"
+                  : "text-slate-400 hover:text-slate-200"
               }`}
               title={isFav ? "Remove from favorites" : "Add to favorites"}
             >
@@ -272,8 +272,8 @@ function ReportCard({ report, slug, iconKey, favs, runs }: ReportCardProps) {
         </div>
       )}
 
-      <footer className="mt-4 flex items-center justify-between border-t border-slate-800 pt-3">
-        <div className="flex items-center gap-3">
+      <footer className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Link
             to={`/${encodeURIComponent(slug)}/reports/${encodeURIComponent(report.slug)}`}
             onClick={() => runs.markRun(report.slug)}
@@ -291,6 +291,7 @@ function ReportCard({ report, slug, iconKey, favs, runs }: ReportCardProps) {
           <a
             href={downloadUrl(report.slug, "csv", {})}
             download
+            aria-label={`Download ${report.title} as CSV`}
             onClick={() => runs.markRun(report.slug)}
             className="text-slate-300 underline-offset-2 hover:text-slate-100 hover:underline"
           >
@@ -299,6 +300,7 @@ function ReportCard({ report, slug, iconKey, favs, runs }: ReportCardProps) {
           <a
             href={downloadUrl(report.slug, "pdf", {})}
             download
+            aria-label={`Download ${report.title} as PDF`}
             onClick={() => runs.markRun(report.slug)}
             className="text-slate-300 underline-offset-2 hover:text-slate-100 hover:underline"
           >

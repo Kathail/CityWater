@@ -27,6 +27,7 @@ describe("TenantShell", () => {
         new Response(
           JSON.stringify({
             user: {
+              id: 1,
               user_uid: "u1",
               email: "a@acme.io",
               full_name: "Alice Admin",
@@ -66,7 +67,47 @@ describe("TenantShell", () => {
     });
     expect(screen.getByText(/Assets/)).toBeInTheDocument();
     expect(screen.getByText(/Home/)).toBeInTheDocument();
+    expect(screen.getByText(/Reports/)).toBeInTheDocument();
     expect(screen.getByTestId("home")).toBeInTheDocument();
     expect(screen.getByText("Alice Admin")).toBeInTheDocument();
+  });
+
+  it("hides Reports nav item from tech and intake roles", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            user: {
+              id: 2,
+              user_uid: "u2",
+              email: "tech@acme.io",
+              full_name: "Terry Tech",
+              phone: null,
+              is_active: true,
+              last_login_at: null,
+              created_at: "",
+              updated_at: "",
+              roles: [{ code: "tech", name: "Field Technician" }],
+            },
+            tenant: {
+              id: 1,
+              name: "Acme Water",
+              slug: "acme",
+              settings: {},
+              created_at: "",
+              updated_at: "",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
+    );
+
+    renderShell();
+    await waitFor(() => {
+      expect(screen.getByText("Terry Tech")).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/^Reports$/)).not.toBeInTheDocument();
   });
 });

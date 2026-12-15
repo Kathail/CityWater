@@ -13,6 +13,7 @@ from typing import Any
 from flask import Blueprint, jsonify
 from flask_login import current_user, login_required
 from sqlalchemy import select
+from sqlalchemy.orm import joinedload
 
 from app.errors import NotFoundError
 from app.extensions import db
@@ -114,7 +115,11 @@ def resolved_service_request(sr_number: str):
 @resolved_bp.get("/inspections/<string:inspection_number>/resolved")
 @login_required
 def resolved_inspection(inspection_number: str):
-    insp = db.session.scalar(select(Inspection).where(Inspection.inspection_number == inspection_number))
+    insp = db.session.scalar(
+        select(Inspection)
+        .options(joinedload(Inspection.work_order_obj))
+        .where(Inspection.inspection_number == inspection_number)
+    )
     if not insp or not can_view_inspection(current_user, insp):
         raise NotFoundError(f"inspection {inspection_number} not found")
     loc = resolve_inspection(insp)

@@ -68,9 +68,7 @@ def notify_work_order_assigned(*, work_order: WorkOrder, assignee_id: int) -> No
         # type (no email) from blowing up at send time.
         return
 
-    tenant = db.session.scalar(
-        select(Tenant).where(Tenant.id == work_order.tenant_id)
-    )
+    tenant = db.session.scalar(select(Tenant).where(Tenant.id == work_order.tenant_id))
     tenant_name = tenant.name if tenant else "CityWater"
     tenant_slug = tenant.slug if tenant else ""
 
@@ -96,9 +94,7 @@ def notify_work_order_assigned(*, work_order: WorkOrder, assignee_id: int) -> No
     safe_priority = escape(priority)
     safe_tenant = escape(tenant_name)
     safe_number = escape(work_order.wo_number)
-    link_html = (
-        f'<p><a href="{escape(url)}">Open work order</a></p>' if url else ""
-    )
+    link_html = f'<p><a href="{escape(url)}">Open work order</a></p>' if url else ""
     html = (
         f"<p>You've been assigned work order <strong>{safe_number}</strong>.</p>"
         f"<ul>"

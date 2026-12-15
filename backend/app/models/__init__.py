@@ -25,6 +25,7 @@ from app.models.mixins import (
 )
 from app.models.pacp_code import PacpCode
 from app.models.schedule import SCHEDULE_KINDS, Schedule
+from app.models.sequence import TenantSequence
 from app.models.service_area import VALID_KINDS as SERVICE_AREA_VALID_KINDS
 from app.models.service_area import ServiceArea
 from app.models.service_request import ServiceRequest
@@ -81,6 +82,7 @@ __all__ = [
     "TaskDefinition",
     "Tenant",
     "TenantScopedMixin",
+    "TenantSequence",
     "TimestampMixin",
     "User",
     "UserRole",

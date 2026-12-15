@@ -8,8 +8,11 @@ import type { ReactNode } from "react";
 
 export function LoadingState({ label = "Loading…" }: { label?: string }) {
   return (
-    <div className="flex items-center gap-2 px-4 py-8 section-label">
-      <span className="inline-block h-1.5 w-1.5 animate-pulse-soft rounded-full bg-signal" />
+    <div role="status" className="flex items-center gap-2 px-4 py-8 section-label">
+      <span
+        aria-hidden="true"
+        className="inline-block h-1.5 w-1.5 animate-pulse-soft rounded-full bg-signal"
+      />
       {label}
     </div>
   );
@@ -17,7 +20,10 @@ export function LoadingState({ label = "Loading…" }: { label?: string }) {
 
 export function ErrorState({ message, retry }: { message: string; retry?: () => void }) {
   return (
-    <div className="rounded-md border border-rose-500/30 bg-rose-500/5 px-4 py-6 text-sm text-rose-200">
+    <div
+      role="alert"
+      className="rounded-md border border-rose-500/30 bg-rose-500/5 px-4 py-6 text-sm text-rose-200"
+    >
       <p>{message}</p>
       {retry && (
         <button

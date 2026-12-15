@@ -31,9 +31,7 @@ export function runReport(slug: string, params: Record<string, string>): Promise
   const search = new URLSearchParams(params);
   search.delete("format");
   const qs = search.toString();
-  return apiJson<ReportPayload>(
-    `/api/v1/reports/${encodeURIComponent(slug)}${qs ? `?${qs}` : ""}`,
-  );
+  return apiJson<ReportPayload>(`/api/v1/reports/${encodeURIComponent(slug)}${qs ? `?${qs}` : ""}`);
 }
 
 export function downloadUrl(

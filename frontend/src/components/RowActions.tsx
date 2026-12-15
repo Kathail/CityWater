@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 
 /**
- * Kebab-menu row actions for table rows. Click the ⋮ to open a small
+ * Kebab-menu row actions for table rows. Click the ⋯ to open a small
  * popover with View / Edit / etc. Keyboard accessible (Esc closes,
  * focus returns to the trigger). Items can be `<Link to>`, plain
  * buttons, or destructive (red) buttons.
@@ -19,8 +20,9 @@ import { Link } from "react-router-dom";
  *     </RowActions.Action>
  *   </RowActions>
  *
- * Renders as a single `⋮` button when collapsed; menu pops up to the
- * right by default but flips left if it would overflow the viewport.
+ * Renders the menu in a document.body portal with fixed viewport positioning
+ * so overflow-hidden/overflow-x-auto table containers never clip it. Flips
+ * upward near the bottom edge and clamps horizontally inside the viewport.
  */
 
 interface RootProps {
@@ -28,10 +30,48 @@ interface RootProps {
   children: ReactNode;
 }
 
+const MENU_GAP = 4;
+const VIEWPORT_PAD = 8;
+
 function Root({ label, children }: RootProps) {
   const [open, setOpen] = useState(false);
+  const [menuStyle, setMenuStyle] = useState<CSSProperties | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const updatePosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const menuEl = menuRef.current;
+    const menuRect = menuEl?.getBoundingClientRect();
+    const menuWidth = menuRect?.width || 160;
+    const menuHeight = menuRect?.height || 120;
+
+    let top = rect.bottom + MENU_GAP;
+    if (
+      top + menuHeight > window.innerHeight - VIEWPORT_PAD &&
+      rect.top - MENU_GAP - menuHeight >= VIEWPORT_PAD
+    ) {
+      top = rect.top - MENU_GAP - menuHeight;
+    }
+    const maxTop = Math.max(VIEWPORT_PAD, window.innerHeight - VIEWPORT_PAD - menuHeight);
+    top = Math.max(VIEWPORT_PAD, Math.min(top, maxTop));
+
+    let left = rect.right - menuWidth;
+    const maxLeft = Math.max(VIEWPORT_PAD, window.innerWidth - VIEWPORT_PAD - menuWidth);
+    left = Math.max(VIEWPORT_PAD, Math.min(left, maxLeft));
+
+    setMenuStyle({ position: "fixed", top, left });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setMenuStyle(null);
+      return;
+    }
+    updatePosition();
+  }, [open, updatePosition]);
 
   useEffect(() => {
     if (!open) return;
@@ -74,11 +114,24 @@ function Root({ label, children }: RootProps) {
         list[list.length - 1]?.focus();
       }
     }
+    function onScroll(e: Event) {
+      if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) {
+        return;
+      }
+      setOpen(false);
+    }
+    function onResize() {
+      setOpen(false);
+    }
     window.addEventListener("mousedown", onClickOutside);
     window.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
     return () => {
       window.removeEventListener("mousedown", onClickOutside);
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onResize);
     };
   }, [open]);
 
@@ -91,22 +144,25 @@ function Root({ label, children }: RootProps) {
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label={label}
-        className="inline-flex min-h-9 min-w-9 items-center justify-center rounded text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-100 sm:min-h-7 sm:min-w-7"
+        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-100 sm:min-h-7 sm:min-w-7"
       >
         <span aria-hidden="true" className="text-lg leading-none">
           ⋯
         </span>
       </button>
-      {open && (
-        <div
-          ref={menuRef}
-          role="menu"
-          className="absolute right-0 top-full z-20 mt-1 min-w-[10rem] rounded-md border border-slate-700 bg-slate-900 p-1"
-          onClick={() => setOpen(false)}
-        >
-          {children}
-        </div>
-      )}
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            style={menuStyle ?? { position: "fixed", top: 0, left: 0 }}
+            className="z-50 min-w-[10rem] rounded-md border border-slate-700 bg-slate-900 p-1"
+            onClick={() => setOpen(false)}
+          >
+            {children}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

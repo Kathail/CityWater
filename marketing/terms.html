@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f6f2ea" />
     <title>Terms — CityWater</title>
     <meta
       name="description"
@@ -51,8 +52,8 @@
     <a href="#main" class="skip-link">Skip to content</a>
 
     <header class="border-b border-[var(--color-rule)]">
-      <div class="mx-auto flex max-w-6xl items-center justify-between px-6 py-5 md:px-10">
-        <a href="/" class="flex items-center gap-2">
+      <div class="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-6 sm:py-5 md:px-10">
+        <a href="/" class="flex shrink-0 items-center gap-2">
           <svg
             xmlns="http://www.w3.org/2000/svg"
             viewBox="0 0 64 64"
@@ -69,7 +70,7 @@
           <span class="font-display text-2xl font-semibold tracking-tight">CityWater</span>
           <span class="section-num">CA</span>
         </a>
-        <nav aria-label="Primary" class="flex items-center gap-4 md:gap-7">
+        <nav aria-label="Primary" class="flex items-center gap-3 md:gap-7">
           <a
             href="/#what"
             class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
@@ -90,39 +91,46 @@
             class="hidden text-sm text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] md:inline"
             >Sign in</a
           >
-          <a href="https://app.citywater.ca/try-demo" class="btn-primary text-sm"
+          <a
+            href="https://app.citywater.ca/try-demo"
+            class="btn-primary hidden text-sm sm:inline-flex"
             >Try the demo
             <span class="arrow" aria-hidden="true">→</span></a
           >
           <details class="mobile-menu relative md:hidden">
             <summary
-              aria-label="Open navigation menu"
-              class="cursor-pointer rounded-sm border border-[var(--color-rule-strong)] px-3 py-2 font-mono text-xs uppercase tracking-wider text-[var(--color-ink)]"
+              aria-label="Navigation menu"
+              class="inline-flex min-h-[44px] cursor-pointer items-center rounded-sm border border-[var(--color-rule-strong)] px-3 py-2 font-mono text-xs uppercase tracking-wider text-[var(--color-ink)]"
             >
               Menu
             </summary>
             <div
-              class="absolute right-0 top-full z-20 mt-2 w-52 border border-[var(--color-rule-strong)] bg-[var(--color-paper)] py-2"
+              class="absolute right-0 top-full z-20 mt-2 w-56 border border-[var(--color-rule-strong)] bg-[var(--color-paper)] py-2"
             >
               <a
                 href="/#what"
-                class="block px-4 py-2 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >What's in the box</a
               >
               <a
                 href="/#setup"
-                class="block px-4 py-2 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >Setup</a
               >
               <a
                 href="/#who"
-                class="block px-4 py-2 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
+                class="block px-4 py-3 text-sm text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
                 >Who it's for</a
               >
               <hr class="rule-dotted my-1" />
               <a
+                href="https://app.citywater.ca/try-demo"
+                class="block px-4 py-3 text-sm font-medium text-[var(--color-blueprint)] hover:bg-[var(--color-paper-2)]"
+                >Try the demo →</a
+              >
+              <a
                 href="https://app.citywater.ca/login"
-                class="block px-4 py-2 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-2)]"
+                class="block px-4 py-3 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-2)]"
                 >Sign in</a
               >
             </div>
@@ -145,7 +153,11 @@
         <a href="/privacy" class="text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]"
           >Privacy</a
         >
-        <span class="text-[var(--color-ink)]" aria-current="page">Terms</span>
+        <span
+          class="font-medium text-[var(--color-ink)] underline decoration-[var(--color-ochre)] decoration-2 underline-offset-4"
+          aria-current="page"
+          >Terms</span
+        >
       </nav>
 
       <hr class="rule-dotted mt-10" />

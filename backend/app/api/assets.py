@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime
 from typing import Any
 
@@ -61,9 +62,17 @@ def _parse_bbox(raw: str) -> tuple[float, float, float, float]:
         parts = [float(x) for x in raw.split(",")]
     except (ValueError, AttributeError) as e:
         raise ValidationError("bbox must be 'minLon,minLat,maxLon,maxLat'", code="bad_bbox") from e
-    if len(parts) != 4:
+    if len(parts) != 4 or not all(math.isfinite(p) for p in parts):
         raise ValidationError("bbox must be 'minLon,minLat,maxLon,maxLat'", code="bad_bbox")
-    return tuple(parts)  # type: ignore[return-value]
+    min_lon, min_lat, max_lon, max_lat = parts
+    if not (
+        -180.0 <= min_lon <= 180.0
+        and -180.0 <= max_lon <= 180.0
+        and -90.0 <= min_lat <= 90.0
+        and -90.0 <= max_lat <= 90.0
+    ):
+        raise ValidationError("bbox coordinates out of WGS84 range", code="bad_bbox")
+    return (min_lon, min_lat, max_lon, max_lat)
 
 
 @assets_bp.get("")
@@ -215,6 +224,9 @@ def update_asset(asset_uid: str):
 
     update_data = data.model_dump(exclude_unset=True, exclude={"geometry"})
 
+    if "status" in update_data and update_data["status"] is None:
+        raise ValidationError("status cannot be null", code="bad_status")
+
     # ASSETS-P0-2: AssetUpdate.attrs is dict|None for "field omitted"
     # vs "explicit clear" semantics. Asset.attrs is NOT NULL with
     # default=dict, so writing None straight through would 500 with
@@ -244,10 +256,38 @@ def soft_delete_asset(asset_uid: str):
     # ondelete=SET NULL only fires on hard delete. See WO-P0-4.
     from app.models import WorkOrder, WorkOrderAsset
 
-    db.session.execute(WorkOrder.__table__.update().where(WorkOrder.asset_id == asset.id).values(asset_id=None))
-    # And drop the M:N rows that reference the deleted asset — they'd
+    affected_wo_ids = set(db.session.scalars(select(WorkOrder.id).where(WorkOrder.asset_id == asset.id)).all()) | set(
+        db.session.scalars(
+            select(WorkOrderAsset.work_order_id).where(
+                WorkOrderAsset.asset_id == asset.id,
+                WorkOrderAsset.role == "primary",
+            )
+        ).all()
+    )
+
+    # Drop the M:N rows that reference the deleted asset — they'd
     # render as orphan stops with no readable display name otherwise.
     db.session.execute(WorkOrderAsset.__table__.delete().where(WorkOrderAsset.asset_id == asset.id))
+
+    # For every WO whose primary asset was just deleted, promote the next
+    # surviving stop to primary and sync wo.asset_id (or clear to None).
+    for wo_id in affected_wo_ids:
+        successor = db.session.scalar(
+            select(WorkOrderAsset)
+            .where(WorkOrderAsset.work_order_id == wo_id)
+            .order_by(
+                WorkOrderAsset.sequence.asc().nullslast(),
+                WorkOrderAsset.asset_id.asc(),
+            )
+            .limit(1)
+        )
+        if successor is not None:
+            successor.role = "primary"
+            db.session.execute(
+                WorkOrder.__table__.update().where(WorkOrder.id == wo_id).values(asset_id=successor.asset_id)
+            )
+        else:
+            db.session.execute(WorkOrder.__table__.update().where(WorkOrder.id == wo_id).values(asset_id=None))
 
     # ASSETS-P0-1: extend the sweep to every other table that references
     # asset_id with ondelete="SET NULL". The FK only fires on hard delete,

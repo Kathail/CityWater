@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
@@ -7,17 +7,27 @@ import { DetailHeader } from "../../components/DetailHeader";
 import { Modal } from "../../components/Modal";
 import { ErrorState, LoadingState } from "../../components/States";
 import { UnsavedChangesGuard } from "../../components/UnsavedChangesGuard";
+import { isOfflineQueuedError } from "../../lib/apiClient";
 import { formatDateTime } from "../../lib/format";
+import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
+import { useDebouncedTaskDataSave } from "../../lib/useDebouncedTaskDataSave";
 import { useAuth } from "../auth/useAuth";
 import { ActivityTimeline } from "../activity/ActivityTimeline";
 import { LinkedItems } from "../links/LinkedItems";
 import { AreaChips } from "../tasks/AreaChips";
 import { ProcedureRunner } from "../tasks/ProcedureRunner";
 import { getTaskDefinition, type TaskDefinitionRead } from "../tasks/api";
-import { TaskFormRenderer, type TaskData } from "../tasks/TaskFormRenderer";
+import { TaskFormRenderer } from "../tasks/TaskFormRenderer";
 import { DispatchDialog } from "./DispatchDialog";
-import type { ServiceRequestRead, SrClosureReason } from "./api";
+import {
+  updateServiceRequest,
+  type ServiceRequestRead,
+  type SrCategory,
+  type SrClosureReason,
+  type SrDomain,
+  type SrPriority,
+} from "./api";
 import { SR_DETAIL_KEY, useServiceRequest, useUpdateServiceRequest } from "./hooks";
 
 const CLOSURE_REASONS: SrClosureReason[] = [
@@ -28,23 +38,41 @@ const CLOSURE_REASONS: SrClosureReason[] = [
   "deferred",
 ];
 
+const CATEGORIES: SrCategory[] = [
+  "low_pressure",
+  "no_water",
+  "sewer_backup",
+  "flooding",
+  "odour",
+  "damaged_asset",
+  "discoloured_water",
+  "water_quality",
+  "other",
+];
+const DOMAINS: SrDomain[] = ["water", "sewer", "storm"];
+const PRIORITIES: SrPriority[] = ["low", "normal", "high", "emergency"];
+
 export function ServiceRequestDetailPage() {
   const { slug, sr } = useParams<{ slug: string; sr: string }>();
+  const encSlug = encodeURIComponent(slug ?? "");
   const navigate = useNavigate();
   const location = useLocation();
   const query = useServiceRequest(sr);
   const update = useUpdateServiceRequest(sr ?? "");
   const [dispatchOpen, setDispatchOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const [closeOpen, setCloseOpen] = useState(false);
   const [closeReason, setCloseReason] = useState<SrClosureReason>("resolved");
   const [closeNotes, setCloseNotes] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const { user } = useAuth();
   const isAdmin = !!user?.roles.some((r) => r.code === "admin");
+  const canTriage = !!user?.roles.some((r) => r.code === "admin" || r.code === "supervisor");
 
   // Honor `#dispatch` deep-link from the SR list's RowActions menu.
   useEffect(() => {
     if (
+      canTriage &&
       location.hash === "#dispatch" &&
       query.data &&
       !["closed", "duplicate", "dispatched"].includes(query.data.status)
@@ -52,7 +80,7 @@ export function ServiceRequestDetailPage() {
       setDispatchOpen(true);
       navigate(`${location.pathname}${location.search}`, { replace: true });
     }
-  }, [location.hash, location.pathname, location.search, navigate, query.data]);
+  }, [canTriage, location.hash, location.pathname, location.search, navigate, query.data]);
 
   const taskCode = query.data?.task_definition_code ?? null;
   const taskQuery = useQuery<TaskDefinitionRead, Error>({
@@ -61,23 +89,17 @@ export function ServiceRequestDetailPage() {
     enabled: !!taskCode,
   });
 
-  const queryClient = useQueryClient();
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [savedAt, setSavedAt] = useState<Date | null>(null);
-  // Tracks "user edited but server hasn't acknowledged yet" — covers both
-  // the 600 ms debounce window and the in-flight PATCH.
-  const [pendingSave, setPendingSave] = useState(false);
-
-  // Clear any pending debounce on unmount so a fast navigation doesn't
-  // setState on a freed component (WO-P1-7).
-  useEffect(() => {
-    return () => {
-      if (saveTimer.current) {
-        clearTimeout(saveTimer.current);
-        saveTimer.current = null;
-      }
-    };
-  }, []);
+  const {
+    handleTaskChange,
+    status: taskSaveStatus,
+    savedAt,
+    errorMessage: taskErrorMessage,
+    isDirty: taskDirty,
+  } = useDebouncedTaskDataSave<ServiceRequestRead>({
+    queryKey: [SR_DETAIL_KEY, sr],
+    save: (task_data) => updateServiceRequest(sr ?? "", { task_data }),
+    invalidateKeys: [["service-requests"]],
+  });
 
   if (query.isLoading) return <LoadingState />;
   if (query.isError) return <ErrorState message="Failed to load." retry={() => query.refetch()} />;
@@ -85,29 +107,8 @@ export function ServiceRequestDetailPage() {
 
   const data = query.data;
   const taskData = data.task_data;
-
-  function handleTaskChange(next: TaskData) {
-    // Optimistic cache write — instant UI update for the form, the
-    // procedure checkboxes, the smart-comment chips, and the checklist
-    // draft. Cache is the single source of truth for task_data.
-    queryClient.setQueryData<ServiceRequestRead>([SR_DETAIL_KEY, sr], (prev) =>
-      prev ? { ...prev, task_data: next } : prev,
-    );
-    setPendingSave(true);
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => {
-      update.mutate(
-        { task_data: next },
-        {
-          onSuccess: () => {
-            setSavedAt(new Date());
-            setPendingSave(false);
-          },
-          onError: () => setPendingSave(false),
-        },
-      );
-    }, 600);
-  }
+  const isTerminal = ["closed", "duplicate"].includes(data.status);
+  const taskReadOnly = !canTriage || isTerminal;
 
   async function transition(status: "triaged" | "closed" | "new") {
     setErrorMessage(null);
@@ -120,8 +121,6 @@ export function ServiceRequestDetailPage() {
         });
         setCloseOpen(false);
       } else if (status === "new") {
-        // Reopen path: clear closure metadata so the SR doesn't show
-        // "closed: resolved" on a triaged ticket.
         await update.mutateAsync({
           status: "new",
           closure_reason: null,
@@ -131,6 +130,11 @@ export function ServiceRequestDetailPage() {
         await update.mutateAsync({ status });
       }
     } catch (err) {
+      if (isOfflineQueuedError(err)) {
+        setCloseOpen(false);
+        showToast({ tone: "info", message: err.message });
+        return;
+      }
       setErrorMessage(translateApiError(err));
     }
   }
@@ -138,12 +142,12 @@ export function ServiceRequestDetailPage() {
   return (
     <div className="p-4 sm:p-8 space-y-6">
       <UnsavedChangesGuard
-        dirty={pendingSave || update.isPending}
+        dirty={taskDirty || update.isPending}
         title="Leave with unsaved service-request edits?"
         message="Your last edit hasn't synced to the server yet. Leave anyway and lose it?"
       />
       <DetailHeader
-        backTo={`/${slug}/service-requests`}
+        backTo={`/${encSlug}/service-requests`}
         backLabel="Back to service requests"
         title={data.sr_number}
         subtitle={
@@ -157,7 +161,12 @@ export function ServiceRequestDetailPage() {
         }
         trailing={
           <div className="flex flex-wrap items-center gap-2">
-            {data.status === "new" && (
+            {canTriage && !isTerminal && (
+              <Button variant="ghost" onClick={() => setEditOpen(true)}>
+                Edit triage
+              </Button>
+            )}
+            {canTriage && data.status === "new" && (
               <Button
                 variant="ghost"
                 onClick={() => transition("triaged")}
@@ -166,17 +175,15 @@ export function ServiceRequestDetailPage() {
                 Mark triaged
               </Button>
             )}
-            {!["closed", "duplicate", "dispatched"].includes(data.status) && (
+            {canTriage && !["closed", "duplicate", "dispatched"].includes(data.status) && (
               <Button onClick={() => setDispatchOpen(true)}>Dispatch as work order</Button>
             )}
-            {!["closed", "duplicate"].includes(data.status) && (
+            {canTriage && !isTerminal && (
               <Button variant="ghost" onClick={() => setCloseOpen(true)}>
                 Close
               </Button>
             )}
-            {/* Reopen path — admin-only, surfaced when the SR is in a
-                terminal state (closed/duplicate). Mirrors WO reopen. */}
-            {["closed", "duplicate"].includes(data.status) && isAdmin && (
+            {isTerminal && isAdmin && (
               <Button
                 variant="ghost"
                 onClick={() => transition("new")}
@@ -212,7 +219,7 @@ export function ServiceRequestDetailPage() {
             <p className="text-sm">
               <span className="text-slate-400">Asset: </span>
               <Link
-                to={`/${slug}/assets/${data.asset_uid}`}
+                to={`/${encSlug}/assets/${encodeURIComponent(data.asset_uid)}`}
                 className="font-mono text-slate-100 hover:text-cyan-200 hover:underline"
               >
                 {data.asset_uid}
@@ -223,7 +230,7 @@ export function ServiceRequestDetailPage() {
             <p className="text-sm">
               <span className="text-slate-400">Linked WO: </span>
               <Link
-                to={`/${slug}/work-orders/${data.work_order_number}`}
+                to={`/${encSlug}/work-orders/${encodeURIComponent(data.work_order_number)}`}
                 className="text-slate-100 hover:underline"
               >
                 {data.work_order_number}
@@ -269,7 +276,7 @@ export function ServiceRequestDetailPage() {
               )}
             </div>
             <Link
-              to={`/${slug}/admin/task-definitions`}
+              to={`/${encSlug}/admin/task-definitions`}
               className="font-mono text-xs text-slate-400 hover:text-cyan-100 hover:underline"
             >
               {taskQuery.data.code} · v{taskQuery.data.version}
@@ -280,25 +287,36 @@ export function ServiceRequestDetailPage() {
               <TaskFormRenderer
                 task={taskQuery.data}
                 value={taskData}
-                onChange={handleTaskChange}
+                onChange={taskReadOnly ? () => {} : handleTaskChange}
+                readOnly={taskReadOnly}
               />
             </div>
           )}
 
           {(taskQuery.data.procedure?.steps?.length ?? 0) > 0 && (
-            <div className="mt-4">
+            <div className={`mt-4 ${taskReadOnly ? "pointer-events-none opacity-80" : ""}`}>
               <ProcedureRunner
                 task={taskQuery.data}
                 taskData={taskData}
-                onChange={handleTaskChange}
+                onChange={taskReadOnly ? () => {} : handleTaskChange}
               />
             </div>
           )}
 
           <div className="mt-2 text-xs text-slate-400">
-            {update.isPending && <span>Saving…</span>}
-            {!update.isPending && savedAt && <span>Saved {savedAt.toLocaleTimeString()}</span>}
+            {taskSaveStatus === "saving" && <span>Saving…</span>}
+            {taskSaveStatus === "saved" && savedAt && (
+              <span>Saved {savedAt.toLocaleTimeString()}</span>
+            )}
+            {taskSaveStatus === "queued" && (
+              <span className="text-signal">Saved offline — will sync when reconnected.</span>
+            )}
           </div>
+          {taskErrorMessage && (
+            <div className="mt-2">
+              <Alert>Save failed: {taskErrorMessage}</Alert>
+            </div>
+          )}
         </section>
       )}
 
@@ -310,6 +328,8 @@ export function ServiceRequestDetailPage() {
         taskData={taskData}
       />
 
+      {editOpen && <EditTriageDialog sr={data} onClose={() => setEditOpen(false)} />}
+
       {dispatchOpen && (
         <DispatchDialog
           srNumber={data.sr_number}
@@ -320,7 +340,7 @@ export function ServiceRequestDetailPage() {
           onClose={() => setDispatchOpen(false)}
           onDispatched={(wo) => {
             setDispatchOpen(false);
-            navigate(`/${slug}/work-orders/${wo}`);
+            navigate(`/${encSlug}/work-orders/${encodeURIComponent(wo)}`);
           }}
         />
       )}
@@ -369,6 +389,125 @@ export function ServiceRequestDetailPage() {
         </Modal>
       )}
     </div>
+  );
+}
+
+function EditTriageDialog({ sr, onClose }: { sr: ServiceRequestRead; onClose: () => void }) {
+  const update = useUpdateServiceRequest(sr.sr_number);
+  const [form, setForm] = useState({
+    category: sr.category,
+    domain: sr.domain,
+    priority: sr.priority,
+    reported_address: sr.reported_address ?? "",
+    description: sr.description ?? "",
+  });
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setErrMsg(null);
+    try {
+      await update.mutateAsync({
+        category: form.category,
+        domain: form.domain,
+        priority: form.priority,
+        reported_address: form.reported_address.trim() || null,
+        description: form.description.trim() || null,
+      });
+      showToast({ tone: "success", message: "Service request updated." });
+      onClose();
+    } catch (err) {
+      if (isOfflineQueuedError(err)) {
+        showToast({ tone: "info", message: err.message });
+        onClose();
+        return;
+      }
+      setErrMsg(translateApiError(err));
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Edit ${sr.sr_number}`}
+      eyebrow="Triage details"
+      dismissible={!update.isPending}
+    >
+      <form onSubmit={onSubmit} className="space-y-3">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <label className="block text-sm">
+            <span className="text-slate-200">Category</span>
+            <select
+              data-autofocus
+              value={form.category}
+              onChange={(e) => setForm({ ...form, category: e.target.value as SrCategory })}
+              className="input"
+            >
+              {CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c.replace(/_/g, " ")}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-sm">
+            <span className="text-slate-200">Domain</span>
+            <select
+              value={form.domain}
+              onChange={(e) => setForm({ ...form, domain: e.target.value as SrDomain })}
+              className="input"
+            >
+              {DOMAINS.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-sm">
+            <span className="text-slate-200">Priority</span>
+            <select
+              value={form.priority}
+              onChange={(e) => setForm({ ...form, priority: e.target.value as SrPriority })}
+              className="input"
+            >
+              {PRIORITIES.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label className="block text-sm">
+          <span className="text-slate-200">Reported address</span>
+          <input
+            value={form.reported_address}
+            onChange={(e) => setForm({ ...form, reported_address: e.target.value })}
+            className="input"
+          />
+        </label>
+        <label className="block text-sm">
+          <span className="text-slate-200">Description</span>
+          <textarea
+            rows={3}
+            value={form.description}
+            onChange={(e) => setForm({ ...form, description: e.target.value })}
+            className="input"
+          />
+        </label>
+        {errMsg && <Alert>{errMsg}</Alert>}
+        <div className="flex justify-end gap-2 pt-1">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={update.isPending}>
+            {update.isPending ? "Saving…" : "Save changes"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

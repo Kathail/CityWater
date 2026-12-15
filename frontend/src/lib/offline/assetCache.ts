@@ -1,7 +1,7 @@
 import { getDB } from "./db";
 import { getActiveSessionOwner } from "./sessionOwner";
 
-const MAX_ENTRIES = 64;
+const MAX_ENTRIES = 128;
 
 function resolveTenantKey(url: string, tenantSlug?: string): { slug: string; key: string } | null {
   const slug = tenantSlug ?? getActiveSessionOwner()?.tenantSlug;

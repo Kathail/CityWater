@@ -42,272 +42,299 @@
   --color-band: #ebe4d4;
 }
 
-/* Base reset / typographic defaults */
-html {
-  background: var(--color-paper);
-  color: var(--color-ink);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  font-feature-settings: "ss01", "cv11"; /* Public Sans stylistic alternates */
-  /* Smooth in-page nav for the #what / #setup / #who anchors. Disabled
-     automatically in prefers-reduced-motion below. */
-  scroll-behavior: smooth;
-}
+@layer base {
+  /* Base reset / typographic defaults */
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "ss01", "cv11"; /* Public Sans stylistic alternates */
+    /* Smooth in-page nav for the #what / #setup / #who anchors. Disabled
+       automatically in prefers-reduced-motion below. */
+    scroll-behavior: smooth;
+  }
 
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-}
+  body {
+    background: var(--color-paper);
+    /* Subtle blueprint grid — small + faint, fades toward the edges via the
+       radial-gradient mask. Reinforces the field-manual identity without
+       drowning the type. The grid is a CSS background made of two thin
+       repeating linear gradients (vertical + horizontal); no images. */
+    background-image:
+      linear-gradient(
+        to right,
+        var(--color-blueprint-grid) 0,
+        var(--color-blueprint-grid) 1px,
+        transparent 1px,
+        transparent 100%
+      ),
+      linear-gradient(
+        to bottom,
+        var(--color-blueprint-grid) 0,
+        var(--color-blueprint-grid) 1px,
+        transparent 1px,
+        transparent 100%
+      ),
+      radial-gradient(ellipse at top, var(--color-paper) 0%, var(--color-paper-2) 100%);
+    background-size: 32px 32px, 32px 32px, 100% 100%;
+    /* All layers `scroll` (not `fixed`) — `fixed` causes a known repaint
+       perf issue on iOS Safari with long pages. With `scroll`, the grid
+       does scroll with the content; visually still reads as paper texture. */
+    background-attachment: scroll, scroll, scroll;
+  }
 
-/* Skip-to-content link — hidden until keyboard focus. Anchored top-left. */
-.skip-link {
-  position: absolute;
-  top: 0;
-  left: 0;
-  padding: 0.5rem 1rem;
-  background: var(--color-blueprint);
-  color: var(--color-paper);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  border-radius: 0 0 4px 0;
-  transform: translateY(-100%);
-  transition: transform 120ms ease;
-  z-index: 100;
-}
-.skip-link:focus {
-  transform: translateY(0);
-  outline: 2px solid var(--color-ochre);
-  outline-offset: 2px;
-}
+  /* Header + footer sit on the paper tone for a tidy bookend. Header sits
+     above section bands so the mobile <details> menu never paints under them. */
+  body > header {
+    background-color: var(--color-paper);
+    position: relative;
+    z-index: 20;
+  }
 
-body {
-  background: var(--color-paper);
-  /* Subtle blueprint grid — small + faint, fades toward the edges via the
-     radial-gradient mask. Reinforces the field-manual identity without
-     drowning the type. The grid is a CSS background made of two thin
-     repeating linear gradients (vertical + horizontal); no images. */
-  background-image:
-    linear-gradient(
-      to right,
-      var(--color-blueprint-grid) 0,
-      var(--color-blueprint-grid) 1px,
-      transparent 1px,
-      transparent 100%
-    ),
-    linear-gradient(
-      to bottom,
-      var(--color-blueprint-grid) 0,
-      var(--color-blueprint-grid) 1px,
-      transparent 1px,
-      transparent 100%
-    ),
-    radial-gradient(ellipse at top, var(--color-paper) 0%, var(--color-paper-2) 100%);
-  background-size: 32px 32px, 32px 32px, 100% 100%;
-  /* All layers `scroll` (not `fixed`) — `fixed` causes a known repaint
-     perf issue on iOS Safari with long pages. With `scroll`, the grid
-     does scroll with the content; visually still reads as paper texture. */
-  background-attachment: scroll, scroll, scroll;
-}
+  body > footer {
+    background-color: var(--color-paper);
+    position: relative;
+    z-index: 1;
+  }
 
-/* Alternating section bands — every other top-level <section> inside
-   <main> on the landing page picks up a slightly darker cream wash so
-   the page reads as a sequence of chapters when scrolled, not one
-   undifferentiated wall of paper. */
-main > section:nth-of-type(even) {
-  background-color: var(--color-band);
-  position: relative;
-  z-index: 1;
-}
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--color-paper-2);
+    padding: 0.1em 0.35em;
+    border-radius: 2px;
+  }
 
-/* Header + footer also sit on the band tone for a tidy bookend. */
-body > header,
-body > footer {
-  background-color: var(--color-paper);
-  position: relative;
-  z-index: 1;
-}
+  /* Keyboard focus indicators (WCAG 2.4.7) */
+  a:focus-visible,
+  button:focus-visible,
+  summary:focus-visible,
+  .btn-primary:focus-visible,
+  .btn-secondary:focus-visible {
+    outline: 2px solid var(--color-ochre);
+    outline-offset: 2px;
+  }
 
-/* Display font tuning — Fraunces variable axes */
-.font-display {
-  font-family: var(--font-display);
-  font-optical-sizing: auto;
-  font-variation-settings: "SOFT" 30, "WONK" 0;
-  letter-spacing: -0.02em;
+  /* Selection */
+  ::selection {
+    background: var(--color-ochre);
+    color: var(--color-paper);
+  }
 }
-
-/* Wonkier italic — used on the hero's "small water utilities" so the
-   italic feels distinct from the upright. Pairs with <em class="italic">
-   for the slant. Was previously an inline style on the <em>. */
-.font-display-wonk {
-  font-variation-settings: "SOFT" 100, "WONK" 1;
-}
-
-/* Mono section numbers */
-.section-num {
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  letter-spacing: 0.1em;
-  color: var(--color-ink-faint);
-  text-transform: uppercase;
-}
-
-/* Dotted divider — technical-drawing feel */
-.rule-dotted {
-  border: none;
-  border-top: 1px dotted var(--color-rule-strong);
-  margin: 0;
-}
-
-/* Marginal annotation pill — for the beta tag, etc. */
-.annotation {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  padding: 0.25rem 0.6rem;
-  border: 1px solid var(--color-rule-strong);
-  border-radius: 2px;
-  color: var(--color-ink-soft);
-  background: var(--color-paper-2);
-}
-.annotation::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  background: var(--color-ochre);
-  border-radius: 50%;
-}
-
-/* Muted variant — same pill, neutral grey dot. Used on the
-   "Not for you" annotation on the audience section. */
-.annotation-muted::before {
-  background: var(--color-ochre-muted);
-}
-
-/* Primary CTA button — blueprint blue, slight letterpress feel */
-.btn-primary {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.6rem;
-  background: var(--color-blueprint);
-  color: var(--color-paper);
-  font-family: var(--font-sans);
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  padding: 0.85rem 1.4rem;
-  border-radius: 2px;
-  transition: transform 120ms ease, background 120ms ease, box-shadow 120ms ease;
-  box-shadow: 0 1px 0 var(--color-blueprint-deep), 0 8px 24px -12px var(--color-blueprint-deep);
-}
-.btn-primary:hover {
-  background: var(--color-blueprint-deep);
-  transform: translateY(-1px);
-  box-shadow: 0 1px 0 var(--color-blueprint-deep), 0 12px 28px -12px var(--color-blueprint-deep);
-}
-.btn-primary:active {
-  transform: translateY(0);
-}
-.btn-primary .arrow {
-  transition: transform 200ms ease;
-}
-.btn-primary:hover .arrow {
-  transform: translateX(3px);
-}
-
-/* Secondary CTA — text with underline */
-.btn-secondary {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  color: var(--color-ink);
-  text-decoration: underline;
-  text-decoration-color: var(--color-ochre);
-  text-decoration-thickness: 2px;
-  text-underline-offset: 0.25em;
-  transition: text-decoration-color 120ms ease;
-}
-.btn-secondary:hover {
-  text-decoration-color: var(--color-blueprint);
-}
-
-/* Pillar number treatment */
-.pillar-num {
-  font-family: var(--font-display);
-  font-size: 2.2rem;
-  line-height: 1;
-  color: var(--color-blueprint);
-  font-variation-settings: "SOFT" 0, "WONK" 1;
-  font-feature-settings: "ss01";
-}
-
-/* Screenshot frame — looks like a technical figure */
-.figure-frame {
-  border: 1px solid var(--color-rule-strong);
-  background:
-    repeating-linear-gradient(
-      45deg,
-      var(--color-paper-2) 0,
-      var(--color-paper-2) 2px,
-      var(--color-paper) 2px,
-      var(--color-paper) 8px
-    );
-  position: relative;
-}
-.figure-frame::before,
-.figure-frame::after {
-  content: "";
-  position: absolute;
-  width: 8px;
-  height: 8px;
-  border: 1px solid var(--color-rule-strong);
-  background: var(--color-paper);
-}
-.figure-frame::before { top: -5px; left: -5px; }
-.figure-frame::after { bottom: -5px; right: -5px; }
 
 /* Initial-load reveal — restrained, staggered fade */
 @keyframes reveal {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.reveal {
-  opacity: 0;
-  animation: reveal 700ms cubic-bezier(0.2, 0.6, 0.2, 1) forwards;
-}
-.reveal-1 { animation-delay: 0ms; }
-.reveal-2 { animation-delay: 120ms; }
-.reveal-3 { animation-delay: 220ms; }
-.reveal-4 { animation-delay: 320ms; }
 
-/* Keyboard focus indicators (WCAG 2.4.7) */
-a:focus-visible,
-button:focus-visible,
-summary:focus-visible,
-.btn-primary:focus-visible,
-.btn-secondary:focus-visible {
-  outline: 2px solid var(--color-ochre);
-  outline-offset: 2px;
-}
+@layer components {
+  /* Skip-to-content link — hidden until keyboard focus. Anchored top-left. */
+  .skip-link {
+    position: absolute;
+    top: 0;
+    left: 0;
+    padding: 0.5rem 1rem;
+    background: var(--color-blueprint);
+    color: var(--color-paper);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    border-radius: 0 0 4px 0;
+    transform: translateY(-100%);
+    transition: transform 120ms ease;
+    z-index: 100;
+  }
+  .skip-link:focus {
+    transform: translateY(0);
+    outline: 2px solid var(--color-ochre);
+    outline-offset: 2px;
+  }
 
-/* Remove default disclosure triangle on mobile menu <summary> */
-.mobile-menu > summary {
-  list-style: none;
-}
-.mobile-menu > summary::-webkit-details-marker {
-  display: none;
+  /* Full-bleed alternating section band — opt-in per section on landing page
+     so legal/static pages aren't unexpectedly shaded. */
+  .section-band {
+    background-color: var(--color-band);
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Display font tuning — Fraunces variable axes */
+  .font-display {
+    font-family: var(--font-display);
+    font-optical-sizing: auto;
+    font-variation-settings: "SOFT" 30, "WONK" 0;
+    letter-spacing: -0.02em;
+  }
+
+  /* Wonkier italic — used on the hero's "small water utilities" so the
+     italic feels distinct from the upright. Pairs with <em class="italic">
+     for the slant. Was previously an inline style on the <em>. */
+  .font-display-wonk {
+    font-variation-settings: "SOFT" 100, "WONK" 1;
+  }
+
+  /* Mono section numbers */
+  .section-num {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.1em;
+    color: var(--color-ink-faint);
+    text-transform: uppercase;
+  }
+
+  /* Dotted divider — technical-drawing feel */
+  .rule-dotted {
+    border: none;
+    border-top: 1px dotted var(--color-rule-strong);
+    margin: 0;
+  }
+
+  /* Marginal annotation pill — for the beta tag, etc. */
+  .annotation {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 0.25rem 0.6rem;
+    border: 1px solid var(--color-rule-strong);
+    border-radius: 2px;
+    color: var(--color-ink-soft);
+    background: var(--color-paper-2);
+  }
+  .annotation::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    background: var(--color-ochre);
+    border-radius: 50%;
+  }
+
+  /* Muted variant — same pill, neutral grey dot. Used on the
+     "Not for you" annotation on the audience section. */
+  .annotation-muted::before {
+    background: var(--color-ochre-muted);
+  }
+
+  /* Primary CTA button — blueprint blue, slight letterpress feel */
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    background: var(--color-blueprint);
+    color: var(--color-paper);
+    font-family: var(--font-sans);
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    padding: 0.85rem 1.4rem;
+    border-radius: 2px;
+    transition: transform 120ms ease, background 120ms ease, box-shadow 120ms ease;
+    box-shadow: 0 1px 0 var(--color-blueprint-deep), 0 8px 24px -12px var(--color-blueprint-deep);
+  }
+  .btn-primary:hover {
+    background: var(--color-blueprint-deep);
+    transform: translateY(-1px);
+    box-shadow: 0 1px 0 var(--color-blueprint-deep), 0 12px 28px -12px var(--color-blueprint-deep);
+  }
+  .btn-primary:active {
+    transform: translateY(0);
+  }
+  .btn-primary .arrow {
+    transition: transform 200ms ease;
+  }
+  .btn-primary:hover .arrow {
+    transform: translateX(3px);
+  }
+
+  /* Secondary CTA — text with underline */
+  .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--color-ink);
+    text-decoration: underline;
+    text-decoration-color: var(--color-ochre);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.25em;
+    transition: text-decoration-color 120ms ease;
+  }
+  .btn-secondary:hover {
+    text-decoration-color: var(--color-blueprint);
+  }
+
+  /* Pillar number treatment */
+  .pillar-num {
+    font-family: var(--font-display);
+    font-size: 2.2rem;
+    line-height: 1;
+    color: var(--color-blueprint);
+    font-variation-settings: "SOFT" 0, "WONK" 1;
+    font-feature-settings: "ss01";
+  }
+
+  /* Screenshot frame — looks like a technical figure */
+  .figure-frame {
+    border: 1px solid var(--color-rule-strong);
+    background:
+      repeating-linear-gradient(
+        45deg,
+        var(--color-paper-2) 0,
+        var(--color-paper-2) 2px,
+        var(--color-paper) 2px,
+        var(--color-paper) 8px
+      );
+    position: relative;
+  }
+  .figure-frame::before,
+  .figure-frame::after {
+    content: "";
+    position: absolute;
+    width: 8px;
+    height: 8px;
+    border: 1px solid var(--color-rule-strong);
+    background: var(--color-paper);
+  }
+  .figure-frame::before { top: -5px; left: -5px; }
+  .figure-frame::after { bottom: -5px; right: -5px; }
+
+  .reveal {
+    opacity: 0;
+    animation: reveal 700ms cubic-bezier(0.2, 0.6, 0.2, 1) forwards;
+  }
+  .reveal-1 { animation-delay: 0ms; }
+  .reveal-2 { animation-delay: 120ms; }
+  .reveal-3 { animation-delay: 220ms; }
+  .reveal-4 { animation-delay: 320ms; }
+
+  /* Remove default disclosure triangle on mobile menu <summary> */
+  .mobile-menu > summary {
+    list-style: none;
+  }
+  .mobile-menu > summary::-webkit-details-marker {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .reveal { opacity: 1; animation: none; }
+  html {
+    scroll-behavior: auto;
+  }
+  .reveal {
+    opacity: 1;
+    animation: none;
+  }
   .btn-primary,
-  .btn-primary .arrow { transition: none; }
-}
-
-/* Selection */
-::selection {
-  background: var(--color-ochre);
-  color: var(--color-paper);
+  .btn-primary .arrow,
+  .btn-secondary,
+  .skip-link {
+    transition: none;
+  }
+  .btn-primary:hover,
+  .btn-primary:hover .arrow {
+    transform: none;
+  }
 }

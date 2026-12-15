@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from io import BytesIO
 from typing import Any
 
 from flask import Blueprint, jsonify, request
@@ -44,16 +46,18 @@ from app.schemas.work_order import (
 )
 from app.services.audit import emit_event
 from app.services.exif import extract_metadata, strip_non_gps_exif
-from app.services.geometry import wkb_to_geojson
+from app.services.geometry import geojson_to_wkb, wkb_to_geojson
 from app.services.permissions import (
     can_view_work_order,
     is_supervisor_or_admin,
     require_roles,
     user_roles,
 )
-from app.services.storage import upload_attachment
+from app.services.storage import delete_attachment, presigned_download_url, upload_attachment
 from app.services.wo_number import next_wo_number
 from app.services.wo_state import is_reopen, validate_transition
+
+logger = logging.getLogger(__name__)
 
 work_orders_bp = Blueprint("work_orders", __name__, url_prefix="/api/v1/work-orders")
 
@@ -69,8 +73,6 @@ _PHOTO_MIME_ALLOW = frozenset(
     {
         "image/jpeg",
         "image/png",
-        "image/heic",
-        "image/heif",
         "image/webp",
     }
 )
@@ -156,9 +158,7 @@ def _require_user_in_tenant(user_id: int) -> None:
         )
     )
     if not found:
-        raise ValidationError(
-            f"user {user_id} not found", code="unknown_assignee"
-        )
+        raise ValidationError(f"user {user_id} not found", code="unknown_assignee")
 
 
 def _require_crew_in_tenant(crew_id: int) -> None:
@@ -199,7 +199,18 @@ def _serialize_material(m: WorkOrderMaterial) -> dict[str, Any]:
 
 
 def _serialize_attachment(a: WorkOrderAttachment) -> dict[str, Any]:
-    return AttachmentRead.model_validate(a).model_dump(mode="json")
+    return AttachmentRead.model_validate(
+        {
+            "id": a.id,
+            "kind": a.kind,
+            "s3_key": a.s3_key,
+            "content_type": a.content_type,
+            "original_filename": a.original_filename,
+            "size_bytes": a.size_bytes,
+            "taken_at": a.taken_at,
+            "geo": wkb_to_geojson(a.geo),
+        }
+    ).model_dump(mode="json")
 
 
 def _materials_total(wo: WorkOrder) -> Decimal | None:
@@ -311,7 +322,7 @@ def _wo_payload(wo: WorkOrder) -> dict[str, Any]:
     return payload
 
 
-def _list_item(wo: WorkOrder) -> dict[str, Any]:
+def _list_item(wo: WorkOrder, *, assigned_to_name: str | None = None) -> dict[str, Any]:
     # asset_obj is eager-loaded (lazy="joined") so reading it costs zero
     # extra round-trips even on a 50-row page (WO-P1-12).
     asset_uid = wo.asset_obj.asset_uid if wo.asset_obj else None
@@ -324,6 +335,7 @@ def _list_item(wo: WorkOrder) -> dict[str, Any]:
         "title": wo.title,
         "asset_uid": asset_uid,
         "assigned_to": wo.assigned_to,
+        "assigned_to_name": assigned_to_name,
         "crew_id": wo.crew_id,
         "due_by": wo.due_by.isoformat() if wo.due_by else None,
         "created_at": wo.created_at.isoformat(),
@@ -360,6 +372,10 @@ def list_work_orders():
     if status:
         stmt = stmt.where(WorkOrder.status == status)
 
+    category = request.args.get("category")
+    if category:
+        stmt = stmt.where(WorkOrder.category == category)
+
     # `status_in` — comma-separated multi-status filter so the frontend's
     # "Active" tab can ask the backend for {open,assigned,in_progress,on_hold}
     # in one go instead of filtering a paginated page client-side. Without
@@ -380,6 +396,15 @@ def list_work_orders():
             WorkOrder.due_by.isnot(None),
             WorkOrder.due_by < datetime.now(UTC),
             WorkOrder.status.in_(active_statuses),
+        )
+
+    # `stale=1` — open/active WOs whose updated_at is older than 30 days.
+    if request.args.get("stale") == "1":
+        active_statuses = ("open", "assigned", "in_progress", "on_hold")
+        stale_cutoff = datetime.now(UTC) - timedelta(days=30)
+        stmt = stmt.where(
+            WorkOrder.status.in_(active_statuses),
+            WorkOrder.updated_at < stale_cutoff,
         )
 
     # `completed_on=YYYY-MM-DD` — filter to WOs whose completed_at
@@ -451,9 +476,25 @@ def list_work_orders():
         stmt.order_by(WorkOrder.created_at.desc()).offset((page - 1) * page_size).limit(page_size)
     ).all()
 
+    assignee_ids = {w.assigned_to for w in items if w.assigned_to is not None}
+    assignee_names: dict[int, str] = {}
+    if assignee_ids:
+        for uid, full_name in db.session.execute(
+            select(User.id, User.full_name).where(User.id.in_(assignee_ids)).execution_options(include_deleted=True)
+        ).all():
+            assignee_names[uid] = full_name
+
     return jsonify(
         WorkOrderListResponse(
-            items=[WorkOrderListItem.model_validate(_list_item(w)) for w in items],
+            items=[
+                WorkOrderListItem.model_validate(
+                    _list_item(
+                        w,
+                        assigned_to_name=assignee_names.get(w.assigned_to) if w.assigned_to is not None else None,
+                    )
+                )
+                for w in items
+            ],
             page=page,
             page_size=page_size,
             total=total,
@@ -477,7 +518,7 @@ def create_work_order():
             )
 
     asset_id = None
-    location = None
+    location = geojson_to_wkb(data.location.model_dump()) if data.location is not None else None
     if data.asset_uid:
         asset = db.session.scalar(select(Asset).where(Asset.asset_uid == data.asset_uid))
         if not asset:
@@ -486,9 +527,7 @@ def create_work_order():
 
     template = None
     if data.from_template_id:
-        template = db.session.scalar(
-            select(WoTemplate).where(WoTemplate.id == data.from_template_id)
-        )
+        template = db.session.scalar(select(WoTemplate).where(WoTemplate.id == data.from_template_id))
         if not template:
             raise ValidationError(f"template {data.from_template_id} not found", code="unknown_template")
 
@@ -523,64 +562,65 @@ def create_work_order():
     wo_number = next_wo_number(current_user.tenant_id)
     last_error: IntegrityError | None = None
     for _attempt in range(3):
-        wo = WorkOrder(
-            tenant_id=current_user.tenant_id,
-            wo_number=wo_number,
-            type=data.type,
-            category=category,
-            priority=priority,
-            status=data.status,
-            title=data.title,
-            description=data.description,
-            asset_id=asset_id,
-            location=location,
-            template_id=template.id if template else None,
-            scheduled_for=data.scheduled_for,
-            due_by=data.due_by,
-            reported_by=current_user.id,
-            assigned_to=assigned_to,
-            crew_id=data.crew_id,
-            attrs=data.attrs,
-        )
-        db.session.add(wo)
         try:
-            db.session.flush()
+            with db.session.begin_nested():
+                wo = WorkOrder(
+                    tenant_id=current_user.tenant_id,
+                    wo_number=wo_number,
+                    type=data.type,
+                    category=category,
+                    priority=priority,
+                    status=data.status,
+                    title=data.title,
+                    description=data.description,
+                    asset_id=asset_id,
+                    location=location,
+                    template_id=template.id if template else None,
+                    scheduled_for=data.scheduled_for,
+                    due_by=data.due_by,
+                    reported_by=current_user.id,
+                    assigned_to=assigned_to,
+                    crew_id=data.crew_id,
+                    attrs=data.attrs,
+                )
+                db.session.add(wo)
+                db.session.flush()
+
+                if template:
+                    for idx, task_def in enumerate(template.task_template or []):
+                        title = (task_def or {}).get("title")
+                        if not title:
+                            continue
+                        db.session.add(
+                            WorkOrderTask(
+                                work_order_id=wo.id,
+                                sequence=task_def.get("sequence", idx),
+                                title=title,
+                                description=task_def.get("description"),
+                            )
+                        )
+
+                # If a primary asset was supplied, materialise the M:N row so
+                # `_list_wo_assets` agrees with `wo.asset_id`. Without this the
+                # detail page shows "Asset: HYD-1" while the route view shows
+                # "No assets attached". The partial unique index on
+                # work_order_asset (one primary per WO) keeps this safe.
+                if asset_id is not None:
+                    db.session.add(
+                        WorkOrderAsset(
+                            work_order_id=wo.id,
+                            asset_id=asset_id,
+                            tenant_id=wo.tenant_id,
+                            role="primary",
+                            sequence=1,
+                            created_at=datetime.now(UTC),
+                        )
+                    )
+                db.session.flush()
         except IntegrityError as e:
-            db.session.rollback()
             last_error = e
             wo_number = next_wo_number(current_user.tenant_id)
             continue
-
-        if template:
-            for idx, task_def in enumerate(template.task_template or []):
-                title = (task_def or {}).get("title")
-                if not title:
-                    continue
-                db.session.add(
-                    WorkOrderTask(
-                        work_order_id=wo.id,
-                        sequence=task_def.get("sequence", idx),
-                        title=title,
-                        description=task_def.get("description"),
-                    )
-                )
-
-        # If a primary asset was supplied, materialise the M:N row so
-        # `_list_wo_assets` agrees with `wo.asset_id`. Without this the
-        # detail page shows "Asset: HYD-1" while the route view shows
-        # "No assets attached". The partial unique index on
-        # work_order_asset (one primary per WO) keeps this safe.
-        if asset_id is not None:
-            db.session.add(
-                WorkOrderAsset(
-                    work_order_id=wo.id,
-                    asset_id=asset_id,
-                    tenant_id=wo.tenant_id,
-                    role="primary",
-                    sequence=1,
-                    created_at=datetime.now(UTC),
-                )
-            )
 
         db.session.commit()
         db.session.refresh(wo)
@@ -610,10 +650,11 @@ def update_work_order(wo_number: str):
     _require_mutable_wo(wo)
 
     is_supervisor = _is_supervisor_or_admin()
+    fields_set = data.model_fields_set
     if not is_supervisor:
         # Tech: can edit description, resolution; cannot reassign or change priority/due
         forbidden = {"assigned_to", "crew_id", "priority", "due_by", "category"}
-        offending = [f for f in forbidden if getattr(data, f, None) is not None]
+        offending = sorted(forbidden & fields_set)
         if offending:
             raise ValidationError(
                 f"only admin/supervisor can edit: {', '.join(offending)}",
@@ -633,15 +674,20 @@ def update_work_order(wo_number: str):
         _require_crew_in_tenant(data.crew_id)
 
     for field in (
-        "category",
-        "priority",
-        "title",
         "description",
         "scheduled_for",
         "due_by",
         "assigned_to",
         "crew_id",
         "resolution",
+    ):
+        if field in fields_set:
+            setattr(wo, field, getattr(data, field))
+
+    for field in (
+        "category",
+        "priority",
+        "title",
         "attrs",
         "task_data",
     ):
@@ -652,10 +698,7 @@ def update_work_order(wo_number: str):
     db.session.commit()
     db.session.refresh(wo)
 
-    if (
-        wo.assigned_to is not None
-        and wo.assigned_to != prev_assigned_to
-    ):
+    if wo.assigned_to is not None and wo.assigned_to != prev_assigned_to:
         from app.services.notifications import notify_work_order_assigned
 
         notify_work_order_assigned(work_order=wo, assignee_id=wo.assigned_to)
@@ -748,6 +791,7 @@ def add_wo_assets(wo_number: str):
         a = found_uids[uid]
         if a.id in existing_ids:
             continue
+        existing_ids.add(a.id)
         next_seq += 1
         # First new asset on a primary-less WO is promoted to primary
         # regardless of the caller's `role` — keeps wo.asset_id meaningful.
@@ -859,6 +903,26 @@ def update_wo_asset(wo_number: str, asset_uid: str):
                 db.session.flush()
             row.role = "primary"
             wo.asset_id = row.asset_id
+        elif row.role == "primary" and data.role != "primary":
+            row.role = data.role
+            db.session.flush()
+            successor = db.session.scalar(
+                select(WorkOrderAsset)
+                .where(
+                    WorkOrderAsset.work_order_id == wo.id,
+                    WorkOrderAsset.asset_id != row.asset_id,
+                )
+                .order_by(
+                    WorkOrderAsset.sequence.asc().nullslast(),
+                    WorkOrderAsset.asset_id.asc(),
+                )
+                .limit(1)
+            )
+            if successor is not None:
+                successor.role = "primary"
+                wo.asset_id = successor.asset_id
+            else:
+                wo.asset_id = None
         else:
             row.role = data.role
     if data.sequence is not None:
@@ -944,6 +1008,8 @@ def log_time(wo_number: str):
         raise ValidationError("ended_at must be >= started_at", code="bad_time_range")
 
     delta = (data.ended_at - data.started_at).total_seconds() / 3600
+    if delta > 10000:
+        raise ValidationError("time log duration cannot exceed 10000 hours", code="bad_time_range")
     hours = Decimal(str(round(delta, 2)))
     entry = WorkOrderTimeLog(
         work_order_id=wo.id,
@@ -1047,19 +1113,16 @@ def upload_attachment_endpoint(wo_number: str):
     coords = None
     taken_at = None
     upload_blob = blob
-    if kind == "photo" and content_type.startswith("image/"):
-        from io import BytesIO
-
-        coords, taken_at = extract_metadata(BytesIO(blob))
+    if content_type.startswith("image/"):
+        if kind == "photo":
+            coords, taken_at = extract_metadata(BytesIO(blob))
         try:
             upload_blob = strip_non_gps_exif(BytesIO(blob))
         except Exception as e:
             raise ValidationError(
-                "uploaded photo could not be decoded or sanitized",
+                "uploaded image could not be decoded or sanitized",
                 code="invalid_image",
             ) from e
-
-    from io import BytesIO
 
     s3_key = upload_attachment(
         BytesIO(upload_blob),
@@ -1071,8 +1134,6 @@ def upload_attachment_endpoint(wo_number: str):
 
     geo = None
     if coords:
-        from app.services.geometry import geojson_to_wkb
-
         geo = geojson_to_wkb({"type": "Point", "coordinates": list(coords)})
 
     attachment = WorkOrderAttachment(
@@ -1090,3 +1151,49 @@ def upload_attachment_endpoint(wo_number: str):
     db.session.commit()
     db.session.refresh(attachment)
     return jsonify(_serialize_attachment(attachment)), 201
+
+
+@work_orders_bp.get("/<string:wo_number>/attachments/<int:att_id>/download")
+@login_required
+def download_attachment_endpoint(wo_number: str, att_id: int):
+    wo = _get_wo(wo_number)
+    att = db.session.scalar(
+        select(WorkOrderAttachment).where(
+            WorkOrderAttachment.id == att_id,
+            WorkOrderAttachment.work_order_id == wo.id,
+        )
+    )
+    if att is None:
+        raise NotFoundError(f"attachment {att_id} not found")
+    url = presigned_download_url(att.s3_key, download_filename=att.original_filename)
+    return jsonify(
+        {
+            "url": url,
+            "filename": att.original_filename,
+            "content_type": att.content_type,
+        }
+    )
+
+
+@work_orders_bp.delete("/<string:wo_number>/attachments/<int:att_id>")
+@login_required
+@require_roles("admin", "supervisor", "tech")
+def delete_attachment_endpoint(wo_number: str, att_id: int):
+    wo = _get_wo(wo_number)
+    _require_mutable_wo(wo)
+    att = db.session.scalar(
+        select(WorkOrderAttachment).where(
+            WorkOrderAttachment.id == att_id,
+            WorkOrderAttachment.work_order_id == wo.id,
+        )
+    )
+    if att is None:
+        raise NotFoundError(f"attachment {att_id} not found")
+    s3_key = att.s3_key
+    db.session.delete(att)
+    db.session.commit()
+    try:
+        delete_attachment(s3_key)
+    except Exception:
+        logger.warning("best-effort S3 delete failed for key=%s", s3_key, exc_info=True)
+    return "", 204

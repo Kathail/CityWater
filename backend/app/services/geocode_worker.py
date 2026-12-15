@@ -50,6 +50,7 @@ def tick(*, batch_size: int = 100) -> dict[str, Any]:
         .where(GeocodeQueue.attempts < MAX_ATTEMPTS)
         .order_by(GeocodeQueue.enqueued_at.asc())
         .limit(batch_size)
+        .with_for_update(skip_locked=True)
         # justified: CLI geocode worker drains global geocode_queue across all tenants
         .execution_options(skip_tenant_filter=True)
     ).all()
@@ -57,35 +58,45 @@ def tick(*, batch_size: int = 100) -> dict[str, Any]:
     geocoded = 0
     failed = 0
     for row in rows:
-        asset = db.session.scalar(
-            select(Asset)
-            .where(Asset.id == row.asset_id)
-            # justified: CLI geocode worker resolves each queued asset_id across tenants
-            .execution_options(skip_tenant_filter=True)
-        )
-        if asset is None:
-            # Asset was deleted between enqueue and tick — nothing to do.
-            db.session.delete(row)
-            continue
-        coords = _asset_centroid(asset)
-        if coords is None:
-            row.attempts += 1
-            row.last_error = "no geometry"
-            failed += 1
-            continue
         try:
-            label = reverse_geocode_stub(*coords)
-        except Exception as e:
-            row.attempts += 1
-            row.last_error = str(e)[:500]
-            failed += 1
-            logger.exception("geocode failed for asset %s", asset.id)
-            continue
+            with db.session.begin_nested():
+                asset = db.session.scalar(
+                    select(Asset)
+                    .where(Asset.id == row.asset_id)
+                    # justified: CLI geocode worker resolves each queued asset_id across tenants
+                    .execution_options(skip_tenant_filter=True)
+                )
+                if asset is None:
+                    # Asset was deleted between enqueue and tick — nothing to do.
+                    db.session.delete(row)
+                    db.session.flush()
+                    continue
+                coords = _asset_centroid(asset)
+                if coords is None:
+                    row.attempts += 1
+                    row.last_error = "no geometry"
+                    db.session.flush()
+                    failed += 1
+                    continue
+                try:
+                    label = reverse_geocode_stub(*coords)
+                except Exception as e:
+                    row.attempts += 1
+                    row.last_error = str(e)[:500]
+                    db.session.flush()
+                    failed += 1
+                    logger.exception("geocode failed for asset %s", asset.id)
+                    continue
 
-        asset.address_cached = label
-        asset.address_cached_at = datetime.now(UTC)
-        db.session.delete(row)
-        geocoded += 1
+                asset.address_cached = label
+                asset.address_cached_at = datetime.now(UTC)
+                db.session.delete(row)
+                db.session.flush()
+                geocoded += 1
+        except Exception:
+            failed += 1
+            logger.exception("geocode queue row %s failed unexpectedly", row.asset_id)
+            continue
 
     db.session.commit()
     return {"geocoded": geocoded, "failed": failed, "processed": len(rows)}

@@ -1,24 +1,26 @@
-import { useEffect, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { Navigate, useNavigate } from "react-router-dom";
-import { clearSessionCaches } from "../../lib/offline";
+import { useEffect, useRef, type ReactNode } from "react";
+import { Navigate } from "react-router-dom";
+import { drainQueue, setActiveSessionOwner } from "../../lib/offline";
 import { useAuth } from "./useAuth";
 
 export function RequireAuth({ children }: { children: ReactNode }) {
-  const { user, isLoading, isFetched, error } = useAuth();
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
+  const { user, tenant, isLoading, isFetched, error } = useAuth();
+  const drainedOwnerKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    function onUnauthorized() {
-      void clearSessionCaches().finally(() => {
-        queryClient.clear();
-        navigate("/login", { replace: true });
-      });
+    if (tenant?.slug && user?.id !== undefined) {
+      setActiveSessionOwner({ tenantSlug: tenant.slug, userId: user.id });
+      const ownerKey = `${tenant.slug}:${user.id}`;
+      if (drainedOwnerKeyRef.current !== ownerKey) {
+        drainedOwnerKeyRef.current = ownerKey;
+        if (typeof navigator === "undefined" || navigator.onLine !== false) {
+          void drainQueue();
+        }
+      }
+    } else if (error || (isFetched && !user)) {
+      drainedOwnerKeyRef.current = null;
     }
-    window.addEventListener("citywater:unauthorized", onUnauthorized);
-    return () => window.removeEventListener("citywater:unauthorized", onUnauthorized);
-  }, [navigate, queryClient]);
+  }, [tenant?.slug, user, error, isFetched]);
 
   if (isLoading || !isFetched) {
     return (

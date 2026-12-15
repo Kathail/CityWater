@@ -18,13 +18,7 @@ export default {
           "Roboto",
           "sans-serif",
         ],
-        mono: [
-          "'IBM Plex Mono'",
-          "ui-monospace",
-          "SFMono-Regular",
-          "Menlo",
-          "monospace",
-        ],
+        mono: ["'IBM Plex Mono'", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
         // Reserved for hero numerals — used sparingly, one per page.
         display: ["'Instrument Serif'", "ui-serif", "Georgia", "serif"],
       },

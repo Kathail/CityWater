@@ -12,6 +12,7 @@ import {
 } from "@dnd-kit/core";
 import { Link } from "react-router-dom";
 import { Alert } from "../../components/Alert";
+import { isOfflineQueuedError } from "../../lib/apiClient";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
 import { transitionWorkOrder, type WoStatus, type WorkOrderListItem } from "./api";
@@ -64,12 +65,20 @@ export function KanbanBoard({ items, slug }: Props) {
   const transition = useMutation({
     mutationFn: ({ wo_number, to }: { wo_number: string; to: WoStatus }) =>
       transitionWorkOrder(wo_number, to),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
       setErrorMessage(null);
+      queryClient.invalidateQueries({ queryKey: ["work-order", vars.wo_number] });
       queryClient.invalidateQueries({ queryKey: ["work-orders"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
+      queryClient.invalidateQueries({ queryKey: ["operator-load"] });
     },
     onError: (err: Error) => {
+      if (isOfflineQueuedError(err)) {
+        setErrorMessage(null);
+        showToast({ tone: "info", message: err.message });
+        return;
+      }
       const msg = translateApiError(err);
       setErrorMessage(msg);
       showToast({ tone: "danger", message: msg });
@@ -132,9 +141,9 @@ function Column({
       }`}
     >
       <header className="px-3 py-2 border-b border-dashed border-slate-800 flex items-center justify-between">
-        <h3 id={`col-${id}-heading`} className="text-sm font-medium text-slate-200">
+        <h2 id={`col-${id}-heading`} className="text-sm font-medium text-slate-200">
           {label}
-        </h3>
+        </h2>
         <span className="font-mono text-xs tabular-nums text-slate-400">{items.length}</span>
       </header>
       <ul className="flex-1 p-2 space-y-2 min-h-32">
@@ -164,9 +173,7 @@ function Card({
   const style = transform
     ? { transform: `translate3d(${transform.x}px, ${transform.y}px, 0)` }
     : undefined;
-  const allowedTargets = (WO_TRANSITIONS[wo.status] ?? []).filter(
-    (s) => s !== "cancelled",
-  );
+  const allowedTargets = (WO_TRANSITIONS[wo.status] ?? []).filter((s) => s !== "cancelled");
   return (
     <li
       ref={setNodeRef}
@@ -177,7 +184,7 @@ function Card({
     >
       <div className="flex items-center justify-between gap-2">
         <Link
-          to={`/${slug}/work-orders/${encodeURIComponent(wo.wo_number)}`}
+          to={`/${encodeURIComponent(slug)}/work-orders/${encodeURIComponent(wo.wo_number)}`}
           className="font-mono text-xs text-slate-300 hover:text-signal hover:underline"
         >
           {wo.wo_number}

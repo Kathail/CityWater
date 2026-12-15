@@ -14,5 +14,6 @@ dockerfilePath = "Dockerfile"
 # backend) so a backend outage does not take the offline-capable PWA offline.
 healthcheckPath = "/_health"
 healthcheckTimeout = 10
+sleepApplication = false
 restartPolicyType = "ON_FAILURE"
 restartPolicyMaxRetries = 5

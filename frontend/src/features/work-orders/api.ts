@@ -33,6 +33,7 @@ export interface WorkOrderListItem {
   title: string;
   asset_uid: string | null;
   assigned_to: number | null;
+  assigned_to_name?: string | null;
   crew_id: number | null;
   due_by: string | null;
   created_at: string;
@@ -88,6 +89,14 @@ export interface Attachment {
   original_filename: string;
   size_bytes: number;
   taken_at: string | null;
+  geo?: { type: "Point"; coordinates: [number, number] } | null;
+  location?: { type: "Point"; coordinates: [number, number] } | null;
+}
+
+export interface AttachmentDownloadResponse {
+  url: string;
+  filename: string;
+  content_type: string;
 }
 
 export type WoAssetRole = "primary" | "affected" | "isolated_by" | "witness";
@@ -142,6 +151,9 @@ export interface WorkOrderListParams {
   status_in?: string;
   /** "1" → only WOs whose due_by has passed and are still in an active status. */
   overdue?: "1";
+  category?: WoCategory;
+  stale?: "1";
+  completed_on?: string;
   assigned_to?: string;
   crew_id?: number;
   asset_uid?: string;
@@ -157,8 +169,10 @@ export interface WorkOrderCreateInput {
   priority?: WoPriority;
   description?: string;
   asset_uid?: string;
+  location?: { type: "Point"; coordinates: [number, number] } | null;
   from_template_id?: number;
   due_by?: string;
+  scheduled_for?: string;
   assigned_to?: number;
   crew_id?: number;
 }
@@ -195,7 +209,12 @@ export function createWorkOrder(input: WorkOrderCreateInput): Promise<WorkOrderD
 
 export function updateWorkOrder(
   wo_number: string,
-  input: Partial<Omit<WorkOrderCreateInput, "assigned_to">> & {
+  input: Partial<
+    Omit<WorkOrderCreateInput, "assigned_to" | "due_by" | "scheduled_for" | "description">
+  > & {
+    description?: string | null;
+    due_by?: string | null;
+    scheduled_for?: string | null;
     resolution?: string | null;
     task_data?: Record<string, unknown>;
     /** Null clears an existing assignment; intersection here so the
@@ -313,6 +332,22 @@ export function uploadAttachment(
     method: "POST",
     body: fd,
   });
+}
+
+export function getAttachmentDownloadUrl(
+  wo_number: string,
+  attId: number,
+): Promise<AttachmentDownloadResponse> {
+  return apiJson<AttachmentDownloadResponse>(
+    `/api/v1/work-orders/${encodeURIComponent(wo_number)}/attachments/${attId}/download`,
+  );
+}
+
+export function deleteAttachment(wo_number: string, attId: number): Promise<void> {
+  return apiJson<void>(
+    `/api/v1/work-orders/${encodeURIComponent(wo_number)}/attachments/${attId}`,
+    { method: "DELETE" },
+  );
 }
 
 export function listTemplates(): Promise<WorkOrderTemplate[]> {

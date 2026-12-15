@@ -64,9 +64,7 @@ class User(Base, TenantScopedMixin, TimestampMixin, SoftDeleteMixin, AuditableMi
         ForeignKey("service_area.id", ondelete="SET NULL"),
         nullable=True,
     )
-    notify_on_assignment: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True, server_default="true"
-    )
+    notify_on_assignment: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

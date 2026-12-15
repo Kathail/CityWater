@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import maplibregl, { type Map as MapLibreMap, type MapMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import { ErrorBoundary } from "../../components/ErrorBoundary";
 import { getAsset } from "../assets/api";
 import { useMapOverlays, useTileLayers } from "./hooks";
 import { LayerPanel } from "./LayerPanel";
@@ -132,8 +133,7 @@ function representativePoint(
 function polygonBbox(
   geom: GeoJSON.Polygon | GeoJSON.MultiPolygon,
 ): [[number, number], [number, number]] | null {
-  const rings: number[][][] =
-    geom.type === "Polygon" ? geom.coordinates : geom.coordinates.flat();
+  const rings: number[][][] = geom.type === "Polygon" ? geom.coordinates : geom.coordinates.flat();
   let west = Infinity;
   let south = Infinity;
   let east = -Infinity;
@@ -269,11 +269,9 @@ export function MapPage() {
     coords: [number, number];
   } | null>(null);
   const [addCoords, setAddCoords] = useState<[number, number] | null>(null);
-  // MAP-P1-12: open these dialogs from the map context menu instead of
-  // tombstoning them. WO has no own location field so coords are
-  // informational; SR pre-fills lon/lat from the click.
-  const [newWoOpen, setNewWoOpen] = useState(false);
+  const [newWoCoords, setNewWoCoords] = useState<[number, number] | null>(null);
   const [newSrCoords, setNewSrCoords] = useState<[number, number] | null>(null);
+  const [mapInitError, setMapInitError] = useState<string | null>(null);
   // Layers-drawer state — used on mobile (<md) and as a hide-toggle
   // on desktop. On mobile, the panel slides over the map; on desktop,
   // it's the left rail. Persisted so an operator who hides it stays
@@ -283,11 +281,14 @@ export function MapPage() {
   useEffect(() => {
     if (!layersOpen) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setLayersOpen(false);
+      if (e.key !== "Escape") return;
+      if (document.querySelector('[role="dialog"],[role="alertdialog"]')) return;
+      if (contextMenu) return;
+      setLayersOpen(false);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [layersOpen, setLayersOpen]);
+  }, [layersOpen, setLayersOpen, contextMenu]);
 
   // Initialize layer visibility once classes load — but ONLY on the
   // first ever visit. Once the user has interacted with the layer
@@ -322,20 +323,36 @@ export function MapPage() {
   // Initialize map
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      // Use the persisted basemap as the initial style so we don't
-      // need to immediately setStyle over a still-loading style.
-      style: BASEMAP_STYLES[appliedBasemap.current],
-      // Initial view from `?ll=&z=` if present, otherwise our default
-      // center/zoom. Captured at mount via useRef so panning the map
-      // afterwards doesn't reset on re-renders.
-      center: initialView.current.center,
-      zoom: initialView.current.zoom,
-    });
-    map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }));
-    map.addControl(new maplibregl.ScaleControl({ unit: "metric" }));
-    mapRef.current = map;
+    let map: MapLibreMap;
+    try {
+      map = new maplibregl.Map({
+        container: containerRef.current,
+        // Use the persisted basemap as the initial style so we don't
+        // need to immediately setStyle over a still-loading style.
+        style: BASEMAP_STYLES[appliedBasemap.current],
+        // Initial view from `?ll=&z=` if present, otherwise our default
+        // center/zoom. Captured at mount via useRef so panning the map
+        // afterwards doesn't reset on re-renders.
+        center: initialView.current.center,
+        zoom: initialView.current.zoom,
+      });
+      map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }));
+      map.addControl(
+        new maplibregl.GeolocateControl({
+          positionOptions: { enableHighAccuracy: true },
+          trackUserLocation: false,
+          showUserLocation: true,
+        }),
+      );
+      map.addControl(new maplibregl.ScaleControl({ unit: "metric" }));
+      mapRef.current = map;
+      setMapInitError(null);
+    } catch {
+      setMapInitError(
+        "Unable to initialize interactive WebGL map. Check browser graphics settings or reload.",
+      );
+      return;
+    }
 
     // Push center/zoom to the URL on every moveend, debounced so a
     // smooth pan doesn't generate dozens of history entries. Replace
@@ -366,16 +383,22 @@ export function MapPage() {
   }, []);
 
   // Latest setSearch reference for the moveend handler (so we don't
-  // rebind it every render). The handler reads through this ref.
+  // rebind it every render). Uses functional setSearch so concurrent
+  // param updates (e.g. ?focus=) are never clobbered.
   const urlSyncRef = useRef<(lng: string, lat: string, z: string) => void>(() => {});
   useEffect(() => {
     urlSyncRef.current = (lng, lat, z) => {
-      const next = new URLSearchParams(search);
-      next.set("ll", `${lng},${lat}`);
-      next.set("z", z);
-      setSearch(next, { replace: true });
+      setSearch(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set("ll", `${lng},${lat}`);
+          next.set("z", z);
+          return next;
+        },
+        { replace: true },
+      );
     };
-  }, [search, setSearch]);
+  }, [setSearch]);
 
   // ?focus=ASSET-UID — fly + open the side panel for a specific asset
   // on first paint. Only runs once; subsequent ?focus changes from URL
@@ -486,31 +509,34 @@ export function MapPage() {
     // Drop ?area from the URL — it served its purpose. Center/zoom
     // will be written by the upcoming moveend so the URL stays
     // sharable for the resulting view.
-    const nextSearch = new URLSearchParams(search);
-    nextSearch.delete("area");
-    setSearch(nextSearch, { replace: true });
-    // search/setSearch intentionally elided from deps — we only want
-    // this to run once when overlays arrive.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [overlaysQuery.data]);
+    setSearch(
+      (prev) => {
+        const nextSearch = new URLSearchParams(prev);
+        nextSearch.delete("area");
+        return nextSearch;
+      },
+      { replace: true },
+    );
+  }, [overlaysQuery.data, setAreaKindsVisible, setSearch]);
 
   // Sync `?focus=` to the selected asset so the URL stays sharable as
   // the operator navigates between assets via the search bar / clicks.
   useEffect(() => {
-    const next = new URLSearchParams(search);
-    if (selected?.kind === "asset") {
-      if (next.get("focus") === selected.asset_uid) return;
-      next.set("focus", selected.asset_uid);
-    } else {
-      if (!next.has("focus")) return;
-      next.delete("focus");
-    }
-    setSearch(next, { replace: true });
-    // search/setSearch intentionally omitted — selected is the trigger;
-    // search is read inside but we only want to fire on selection
-    // changes, not URL nudges from the moveend handler.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected]);
+    setSearch(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (selected?.kind === "asset") {
+          if (next.get("focus") === selected.asset_uid) return prev;
+          next.set("focus", selected.asset_uid);
+        } else {
+          if (!next.has("focus")) return prev;
+          next.delete("focus");
+        }
+        return next;
+      },
+      { replace: true },
+    );
+  }, [selected, setSearch]);
 
   // Switch basemap style; re-add the assets source/layers after style loads.
   // Skip the first run — the map was already created with this style
@@ -673,16 +699,8 @@ export function MapPage() {
           );
         }
       }
-      map.setLayoutProperty(
-        "op-wos-layer",
-        "visibility",
-        showWosRef.current ? "visible" : "none",
-      );
-      map.setLayoutProperty(
-        "op-srs-layer",
-        "visibility",
-        showSrsRef.current ? "visible" : "none",
-      );
+      map.setLayoutProperty("op-wos-layer", "visibility", showWosRef.current ? "visible" : "none");
+      map.setLayoutProperty("op-srs-layer", "visibility", showSrsRef.current ? "visible" : "none");
 
       // Service-area filter — empty Set means "show no areas" (the
       // explicit __NONE__ filter the area-kinds effect uses below).
@@ -767,7 +785,7 @@ export function MapPage() {
     return () => {
       map.off("idle", update);
     };
-  }, [overlaysQuery.data, basemap]);
+  }, [overlaysQuery.data, basemap, layersAddedTick]);
 
   // Initialize area visibility — start with everything OFF (less noise);
   // user toggles on the kinds they care about.
@@ -871,19 +889,25 @@ export function MapPage() {
     };
     map.on("click", onClick);
     map.on("contextmenu", onContext);
-    // Pointer cursor over operational pins.
-    const onMove = (e: MapMouseEvent) => {
-      if (!map.getLayer("op-wos-layer")) return;
-      const hit = map.queryRenderedFeatures(e.point, {
-        layers: ["op-wos-layer", "op-srs-layer"].filter((l) => map.getLayer(l)),
-      });
-      map.getCanvas().style.cursor = hit.length ? "pointer" : "";
+    // Pointer cursor over operational pins via layer mouseenter/mouseleave
+    // (avoids running queryRenderedFeatures on every mousemove frame).
+    const onOpEnter = () => {
+      map.getCanvas().style.cursor = "pointer";
     };
-    map.on("mousemove", onMove);
+    const onOpLeave = () => {
+      map.getCanvas().style.cursor = "";
+    };
+    map.on("mouseenter", "op-wos-layer", onOpEnter);
+    map.on("mouseleave", "op-wos-layer", onOpLeave);
+    map.on("mouseenter", "op-srs-layer", onOpEnter);
+    map.on("mouseleave", "op-srs-layer", onOpLeave);
     return () => {
       map.off("click", onClick);
       map.off("contextmenu", onContext);
-      map.off("mousemove", onMove);
+      map.off("mouseenter", "op-wos-layer", onOpEnter);
+      map.off("mouseleave", "op-wos-layer", onOpLeave);
+      map.off("mouseenter", "op-srs-layer", onOpEnter);
+      map.off("mouseleave", "op-srs-layer", onOpLeave);
     };
   }, []);
 
@@ -933,7 +957,8 @@ export function MapPage() {
   }
 
   return (
-    <div className="absolute inset-0 flex">
+    <div className="relative flex min-h-0 flex-1">
+      <h1 className="sr-only">Map</h1>
       <LayerPanel
         layers={tileLayersQuery.data ?? []}
         visibleClasses={visibleClasses}
@@ -959,19 +984,33 @@ export function MapPage() {
         open={layersOpen}
         onClose={() => setLayersOpen(false)}
       />
-      <div className="relative flex-1">
+      <div className="relative flex-1 min-h-0">
         {/* h-full w-full (not absolute inset-0): maplibre-gl.css sets
             `.maplibregl-map { position: relative }` once the map mounts,
             which would override `absolute` and collapse the container
             to 0 height (the canvas inside is itself absolute, so the
             container has no in-flow content). With h-full w-full the
             container fills its flex-1 parent regardless of position. */}
-        <div ref={containerRef} className="h-full w-full" data-testid="map-container" />
+        <ErrorBoundary>
+          {mapInitError ? (
+            <div
+              role="alert"
+              className="flex h-full w-full items-center justify-center bg-slate-950 p-6"
+            >
+              <div className="max-w-md rounded-md border border-rose-500/40 bg-slate-900 p-5 text-sm text-slate-200">
+                <p className="section-label text-rose-300">Map unavailable</p>
+                <p className="mt-2">{mapInitError}</p>
+              </div>
+            </div>
+          ) : (
+            <div ref={containerRef} className="h-full w-full" data-testid="map-container" />
+          )}
+        </ErrorBoundary>
         {/* Responsive top overlay bar — stacks Layers/Home above Search on
             mobile (<md) so pills never collide, and lays out cleanly across
             the top on desktop while leaving room for MapLibre's top-right
             NavigationControl. */}
-        <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-col gap-2 pr-12 md:flex-row md:items-start md:justify-between">
+        <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex flex-col gap-2 pr-12 md:flex-row md:items-start md:justify-between">
           <div className="pointer-events-auto flex flex-wrap items-center gap-2">
             {!layersOpen && (
               <button
@@ -1007,12 +1046,17 @@ export function MapPage() {
             pixelY={contextMenu.pixel[1]}
             coords={contextMenu.coords}
             onAddAsset={(c) => setAddCoords(c)}
-            onCreateWorkOrder={() => setNewWoOpen(true)}
+            onCreateWorkOrder={(c) => setNewWoCoords(c)}
             onCreateServiceRequest={(c) => setNewSrCoords(c)}
             onClose={() => setContextMenu(null)}
           />
         )}
-        {newWoOpen && <CreateWorkOrderDialog onClose={() => setNewWoOpen(false)} />}
+        {newWoCoords && (
+          <CreateWorkOrderDialog
+            initialLocation={newWoCoords}
+            onClose={() => setNewWoCoords(null)}
+          />
+        )}
         {newSrCoords && (
           <IntakeDialog defaultCoords={newSrCoords} onClose={() => setNewSrCoords(null)} />
         )}

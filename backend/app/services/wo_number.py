@@ -7,14 +7,12 @@ from sqlalchemy import select
 
 from app.extensions import db
 from app.models import WorkOrder
+from app.services.sequences import next_sequence_value
 
 _SUFFIX = re.compile(r"-(\d+)$")
 
 
-def next_wo_number(tenant_id: int) -> str:
-    """`WO-YYYY-NNNNN` per (tenant, year). Sequence resets each year."""
-    year = datetime.now(UTC).year
-    prefix = f"WO-{year}-"
+def _bootstrap_max(tenant_id: int, prefix: str) -> int:
     rows = db.session.scalars(
         select(WorkOrder.wo_number)
         .where(
@@ -31,4 +29,16 @@ def next_wo_number(tenant_id: int) -> str:
             v = int(m.group(1))
             if v > max_num:
                 max_num = v
-    return f"{prefix}{max_num + 1:05d}"
+    return max_num
+
+
+def next_wo_number(tenant_id: int) -> str:
+    """`WO-YYYY-NNNNN` per (tenant, year). Sequence resets each year."""
+    year = datetime.now(UTC).year
+    prefix = f"WO-{year}-"
+    seq = next_sequence_value(
+        tenant_id,
+        f"wo:{year}",
+        lambda: _bootstrap_max(tenant_id, prefix),
+    )
+    return f"{prefix}{seq:05d}"

@@ -12,7 +12,7 @@ from __future__ import annotations
 import secrets
 
 from argon2 import PasswordHasher
-from argon2.exceptions import VerifyMismatchError
+from argon2.exceptions import InvalidHashError, VerifyMismatchError
 
 _TOKEN_BYTES = 32  # → 43-char URL-safe string
 _PREFIX_LEN = 8
@@ -33,7 +33,7 @@ def generate_token() -> tuple[str, str, str]:
 def verify_token(token: str, token_hash: str) -> bool:
     try:
         return _hasher.verify(token_hash, token)
-    except VerifyMismatchError:
+    except (VerifyMismatchError, InvalidHashError):
         return False
 
 

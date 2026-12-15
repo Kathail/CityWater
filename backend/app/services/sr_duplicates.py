@@ -37,8 +37,10 @@ def find_duplicates(
     since = reported_at - timedelta(days=window_days)
     until = reported_at + timedelta(days=window_days)
 
-    # Cast both points to Geography so ST_Distance / ST_DWithin work in metres
-    # while allowing PostGIS to use the GIST spatial index on location.
+    # Conservative degree envelope lets PostGIS prefilter via the SRID-4326
+    # GIST index while the geography ST_DWithin enforces exact metres (and
+    # also leverages the geography expression index ix_service_request_location_geog).
+    radius_deg = radius_m / 15_000.0
     geog_self = cast(ServiceRequest.location, Geography)
     geog_other = cast(location, Geography)
     distance = func.ST_Distance(geog_self, geog_other)
@@ -50,6 +52,7 @@ def find_duplicates(
             ServiceRequest.location.is_not(None),
             ServiceRequest.reported_at.between(since, until),
             ServiceRequest.status != "duplicate",
+            func.ST_DWithin(ServiceRequest.location, location, radius_deg),
             func.ST_DWithin(geog_self, geog_other, radius_m),
         )
         .order_by(distance.asc())

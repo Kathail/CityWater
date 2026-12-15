@@ -1,11 +1,11 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
 
 const FOCUSABLE_SELECTOR = [
-  'a[href]',
-  'button:not([disabled])',
+  "a[href]",
+  "button:not([disabled])",
   'input:not([disabled]):not([type="hidden"])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
+  "select:not([disabled])",
+  "textarea:not([disabled])",
   '[tabindex]:not([tabindex="-1"])',
 ].join(",");
 
@@ -50,6 +50,8 @@ export function Modal({
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const dismissibleRef = useRef(dismissible);
+  dismissibleRef.current = dismissible;
 
   useEffect(() => {
     if (!open) return;
@@ -69,7 +71,7 @@ export function Modal({
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && dismissible) {
+      if (e.key === "Escape" && dismissibleRef.current) {
         e.preventDefault();
         e.stopPropagation();
         onCloseRef.current();
@@ -111,7 +113,7 @@ export function Modal({
         prev.focus();
       }
     };
-  }, [open, dismissible]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -137,7 +139,7 @@ export function Modal({
         className={
           isDrawer
             ? `flex h-full w-full ${maxWidthClass} flex-col border-l border-slate-800 bg-slate-900 text-slate-100 outline-none`
-            : `max-h-[90vh] w-full ${maxWidthClass} overflow-y-auto rounded-md border border-slate-700 bg-slate-900 p-5 text-slate-100 outline-none`
+            : `max-h-[90dvh] w-full ${maxWidthClass} overflow-y-auto rounded-md border border-slate-700 bg-slate-900 p-5 text-slate-100 outline-none`
         }
       >
         <div
@@ -149,10 +151,7 @@ export function Modal({
         >
           <div className="min-w-0">
             {eyebrow && <p className="section-label">{eyebrow}</p>}
-            <h2
-              id={titleId}
-              className="text-base font-semibold tracking-tight text-slate-100"
-            >
+            <h2 id={titleId} className="text-base font-semibold tracking-tight text-slate-100">
               {title}
             </h2>
           </div>
@@ -161,7 +160,7 @@ export function Modal({
               type="button"
               onClick={onClose}
               aria-label={`Close ${title}`}
-              className="flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded border border-slate-800 text-slate-400 transition-colors hover:border-slate-700 hover:bg-slate-800 hover:text-slate-100"
+              className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded border border-slate-800 text-slate-400 transition-colors hover:border-slate-700 hover:bg-slate-800 hover:text-slate-100 sm:min-h-9 sm:min-w-9"
             >
               <span aria-hidden="true">✕</span>
             </button>

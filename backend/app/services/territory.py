@@ -22,9 +22,7 @@ from app.extensions import db
 from app.models import Asset, DailyAssignment, ServiceArea, User
 
 
-def _containing_area_ids(
-    *, tenant_id: int, location: Any, asset_id: int | None
-) -> list[int]:
+def _containing_area_ids(*, tenant_id: int, location: Any, asset_id: int | None) -> list[int]:
     """Service-area IDs whose polygons contain the entity's geometry.
 
     Mirrors `areas_for_wo_or_sr` selection logic but returns just IDs —
@@ -81,9 +79,7 @@ def primary_operator_for(
     silently leaking rows from another tenant.
     """
     on_date = on_date or datetime.now(UTC).date()
-    area_ids = _containing_area_ids(
-        tenant_id=tenant_id, location=location, asset_id=asset_id
-    )
+    area_ids = _containing_area_ids(tenant_id=tenant_id, location=location, asset_id=asset_id)
     if not area_ids:
         return None
 

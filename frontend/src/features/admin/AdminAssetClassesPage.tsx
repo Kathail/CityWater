@@ -10,7 +10,7 @@ import { type AssetClassRead, listAssetClasses, updateAssetClass } from "./api";
 export function AdminAssetClassesPage() {
   const qc = useQueryClient();
   const query = useQuery({
-    queryKey: ["admin", "asset-classes"],
+    queryKey: ["asset-classes"],
     queryFn: listAssetClasses,
   });
 
@@ -37,8 +37,8 @@ export function AdminAssetClassesPage() {
       return updateAssetClass(current.code, { attribute_schema: parsed });
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin", "asset-classes"] });
       qc.invalidateQueries({ queryKey: ["asset-classes"] });
+      qc.invalidateQueries({ queryKey: ["tile-layers"] });
       setSavedAt(new Date().toLocaleTimeString());
       setErrorMessage(null);
     },

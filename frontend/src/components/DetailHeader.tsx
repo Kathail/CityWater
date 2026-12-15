@@ -22,13 +22,10 @@ interface Props {
 export function DetailHeader({ backTo, backLabel, title, subtitle, trailing, meta }: Props) {
   return (
     <header className="space-y-2 border-b border-dashed border-slate-800 pb-4">
-      <Link
-        to={backTo}
-        className="section-label inline-flex items-center gap-1 hover:text-signal"
-      >
+      <Link to={backTo} className="section-label inline-flex items-center gap-1 hover:text-signal">
         <span aria-hidden>←</span> {backLabel}
       </Link>
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight text-slate-100">{title}</h1>
           {subtitle && (

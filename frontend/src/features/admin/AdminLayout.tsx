@@ -38,7 +38,7 @@ export function AdminLayout() {
       </header>
       <nav
         aria-label="Admin sections"
-        className="flex flex-wrap gap-2 overflow-x-auto border-b border-slate-800"
+        className="flex gap-2 overflow-x-auto border-b border-slate-800"
       >
         {TABS.map((t) => (
           <NavLink

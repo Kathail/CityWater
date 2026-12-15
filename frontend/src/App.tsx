@@ -3,9 +3,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserRouter,
   createRoutesFromElements,
+  isRouteErrorResponse,
   Navigate,
   Route,
   RouterProvider,
+  useRouteError,
 } from "react-router-dom";
 import { Button } from "./components/Button";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -162,12 +164,67 @@ function titleForPath(pathname: string): string {
   return `${titles[section] ?? "Console"} · CityWater`;
 }
 
-// Data router (v6.4+). Required for `useBlocker` (used by
-// <UnsavedChangesGuard>); also opts into the v7 behaviour flags so
-// future upgrades are noisy in dev, not silent in prod.
+function isChunkLoadError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  if (err.name === "ChunkLoadError") return true;
+  return /loading chunk|dynamically imported module|importing a module script failed|failed to fetch dynamically imported module/i.test(
+    err.message,
+  );
+}
+
+function RouteErrorElement() {
+  const error = useRouteError();
+  const chunkError = isChunkLoadError(error);
+
+  let title = "Something went wrong";
+  let description =
+    "An unexpected navigation error interrupted this view. Reload the console or return to the home screen to continue.";
+
+  if (chunkError) {
+    title = "Update available — reload required";
+    description =
+      "A newer version of CityWater was deployed or a view script failed to load. Reload the console to continue.";
+  } else if (isRouteErrorResponse(error)) {
+    title = `${error.status} ${error.statusText || "Error"}`;
+    description =
+      "This view could not be displayed. Reload the console or return to the home screen.";
+  }
+
+  return (
+    <main className="relative flex min-h-screen items-center justify-center bg-slate-950 p-6 text-slate-100">
+      <div aria-hidden="true" className="dot-grid-bg" />
+      <section
+        role="alert"
+        className="relative z-10 w-full max-w-md space-y-4 rounded-md border border-slate-800 bg-slate-900 p-6"
+      >
+        <div className="border-b border-dashed border-slate-800 pb-3">
+          <p className="section-label-signal">CityWater · Recovery</p>
+          <h1 className="mt-1 text-lg font-semibold tracking-tight text-slate-100">{title}</h1>
+        </div>
+        <p className="text-sm text-slate-300">{description}</p>
+        <div className="flex flex-wrap gap-2 pt-1">
+          <Button type="button" onClick={() => window.location.reload()}>
+            Reload
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              window.location.assign("/");
+            }}
+          >
+            Back to home
+          </Button>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+// React Router v7 data router (required for `useBlocker` in <UnsavedChangesGuard>).
 const router = createBrowserRouter(
   createRoutesFromElements(
-    <>
+    <Route errorElement={<RouteErrorElement />}>
       <Route path="/login" element={<LoginPage />} />
       {/* /try-demo (not /demo) — the seeded tenant's slug is "demo", so
           mounting the auto-login page at /demo would collide with /:slug.
@@ -180,6 +237,7 @@ const router = createBrowserRouter(
       <Route path="/accept-invitation/:token" element={lazyElement(<AcceptInvitationPage />)} />
       <Route
         path="/:slug"
+        errorElement={<RouteErrorElement />}
         element={
           <RequireAuth>
             <TenantShell />
@@ -217,13 +275,8 @@ const router = createBrowserRouter(
       </Route>
       <Route path="/" element={<Navigate to="/login" replace />} />
       <Route path="*" element={<Navigate to="/login" replace />} />
-    </>,
+    </Route>,
   ),
-  {
-    future: {
-      v7_relativeSplatPath: true,
-    },
-  },
 );
 
 function useDocumentTitleSync() {
@@ -249,7 +302,10 @@ export function App() {
         return;
       }
       handlingUnauthorized = true;
-      void clearSessionCaches().finally(() => {
+      // Preserve owner-scoped offline mutations on 401 session expiry so field
+      // operators don't lose queued shift work when re-authenticating as the
+      // same user (other users can never view or replay them).
+      void clearSessionCaches({ keepMutations: true }).finally(() => {
         queryClient.clear();
         void router.navigate("/login", { replace: true });
         handlingUnauthorized = false;
@@ -279,21 +335,29 @@ export function App() {
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
-        {applySwUpdate && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="fixed bottom-4 left-4 z-50 flex items-center gap-3 rounded-md border border-signal/40 bg-slate-900 px-3 py-2 text-sm text-slate-100 sm:bottom-6 sm:left-6"
-          >
-            <span>A new version of CityWater is ready.</span>
-            <Button size="sm" onClick={() => applySwUpdate()}>
-              Reload
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setApplySwUpdate(null)}>
-              Later
-            </Button>
-          </div>
-        )}
+        <div
+          role="status"
+          aria-live="polite"
+          className={
+            applySwUpdate
+              ? "fixed bottom-20 left-4 right-4 z-50 flex flex-wrap items-center gap-3 rounded-md border border-signal/40 bg-slate-900 px-3 py-2 text-sm text-slate-100 sm:bottom-6 sm:left-6 sm:right-auto sm:max-w-sm"
+              : "sr-only"
+          }
+        >
+          {applySwUpdate && (
+            <>
+              <span className="flex-1">A new version of CityWater is ready.</span>
+              <div className="flex items-center gap-2">
+                <Button size="sm" onClick={() => applySwUpdate()}>
+                  Reload
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setApplySwUpdate(null)}>
+                  Later
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
       </QueryClientProvider>
     </ErrorBoundary>
   );

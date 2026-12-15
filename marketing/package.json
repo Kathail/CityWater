@@ -5,7 +5,7 @@
   "description": "citywater.ca — brochure / landing page",
   "scripts": {
     "dev": "tailwindcss -i ./src/input.css -o ./dist/output.css --watch",
-    "build": "tailwindcss -i ./src/input.css -o ./dist/output.css --minify && for f in index.html privacy.html terms.html 404.html; do sed 's|./dist/output.css|/output.css|g' \"$f\" > \"dist/$f\"; done && cp -r public/* dist/ 2>/dev/null || true"
+    "build": "tailwindcss -i ./src/input.css -o ./dist/output.css --minify && for f in index.html privacy.html terms.html 404.html; do sed 's|./dist/output.css|/output.css|g' \"$f\" > \"dist/$f\"; done && cp -r public/* dist/"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.0.0",

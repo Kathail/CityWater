@@ -36,12 +36,24 @@ export function TaskCatalog() {
           <table className="w-full text-sm">
             <thead className="bg-slate-950/40 text-left text-xs uppercase text-slate-400">
               <tr>
-                <th scope="col" className="px-3 py-2">Code</th>
-                <th scope="col" className="px-3 py-2">Title</th>
-                <th scope="col" className="px-3 py-2">Produces</th>
-                <th scope="col" className="px-3 py-2">Domain</th>
-                <th scope="col" className="px-3 py-2">Version</th>
-                <th scope="col" className="px-3 py-2">Status</th>
+                <th scope="col" className="px-3 py-2">
+                  Code
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Title
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Produces
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Domain
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Version
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Status
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">

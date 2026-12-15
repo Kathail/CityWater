@@ -48,19 +48,14 @@ const ENTITY_TONE: Record<"wo" | "sr" | "ins", string> = {
 
 export function LiveFeed({ activity, slug, tab }: Props) {
   return (
-    <aside
-      aria-label="Live activity feed"
-      className="relative flex flex-col console-panel"
-    >
+    <aside aria-label="Live activity feed" className="relative flex flex-col console-panel">
       <header className="flex items-center justify-between border-b border-dashed border-slate-800 px-4 py-3">
         <div className="flex items-center gap-2">
           <span aria-hidden className="relative flex h-2 w-2">
             <span className="absolute inline-flex h-full w-full animate-ping-slow rounded-full bg-signal opacity-60" />
             <span className="relative inline-flex h-2 w-2 rounded-full bg-signal" />
           </span>
-          <h2 className="section-label-strong">
-            Live
-          </h2>
+          <h2 className="section-label-strong">Live</h2>
         </div>
         <span className="section-label">
           {activity.length} {activity.length === 1 ? "event" : "events"}
@@ -122,11 +117,7 @@ function FeedRow({
   // fade so the eye lands on what just happened. Five tone steps —
   // anything older than that is the muted floor.
   const toneStep = Math.min(2, Math.floor((recencyRank / Math.max(1, total)) * 3));
-  const timeTone = [
-    "text-slate-200",
-    "text-slate-300",
-    "text-slate-400",
-  ][toneStep];
+  const timeTone = ["text-slate-200", "text-slate-300", "text-slate-400"][toneStep];
 
   return (
     <li className="relative">

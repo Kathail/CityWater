@@ -63,7 +63,10 @@ export function AdminTaskDefinitionDetailPage() {
         ) : (
           <ul className="divide-y divide-slate-800 text-sm">
             {td.form.map((field) => (
-              <li key={field.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
+              <li
+                key={field.id}
+                className="flex flex-wrap items-baseline justify-between gap-2 py-2"
+              >
                 <div>
                   <span className="font-medium text-slate-100">{field.label}</span>
                   <span className="ml-2 font-mono text-xs text-slate-400">{field.id}</span>

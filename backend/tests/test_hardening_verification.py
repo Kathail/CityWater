@@ -150,9 +150,7 @@ def test_p0_reportlab_ssrf_and_markup_hardened(app):
     _login(c, "xml-co", u.email)
 
     # Malicious ?class= injection is rejected by allowlist.
-    bad = c.get(
-        '/api/v1/reports/break-history?format=pdf&class=<img src="http://169.254.169.254/"/>'
-    )
+    bad = c.get('/api/v1/reports/break-history?format=pdf&class=<img src="http://169.254.169.254/"/>')
     assert bad.status_code == 422
 
     # Valid report with XML-like tenant name renders a clean PDF without crashing.
@@ -258,29 +256,23 @@ def test_p1_cross_tenant_fk_injection_blocked(app):
     _login(c_a, "alpha", u_a.email)
 
     assert c_a.post("/api/v1/crews", json={"name": "A Crew", "lead_user_id": u_b.id}).status_code in (404, 422)
-    assert (
-        c_a.post(
-            "/api/v1/work-orders",
-            json={"title": "Test", "type": "planned", "category": "other", "crew_id": crew_b.id},
-        ).status_code
-        in (404, 422)
-    )
-    assert (
-        c_a.post(
-            "/api/v1/service-areas",
-            json={
-                "code": "ALPHA-1",
-                "name": "Alpha Area",
-                "kind": "maintenance",
-                "parent_id": area_b.id,
-                "geom": {
-                    "type": "MultiPolygon",
-                    "coordinates": [[[[-79.5, 43.6], [-79.4, 43.6], [-79.4, 43.7], [-79.5, 43.7], [-79.5, 43.6]]]],
-                },
+    assert c_a.post(
+        "/api/v1/work-orders",
+        json={"title": "Test", "type": "planned", "category": "other", "crew_id": crew_b.id},
+    ).status_code in (404, 422)
+    assert c_a.post(
+        "/api/v1/service-areas",
+        json={
+            "code": "ALPHA-1",
+            "name": "Alpha Area",
+            "kind": "maintenance",
+            "parent_id": area_b.id,
+            "geom": {
+                "type": "MultiPolygon",
+                "coordinates": [[[[-79.5, 43.6], [-79.4, 43.6], [-79.4, 43.7], [-79.5, 43.7], [-79.5, 43.6]]]],
             },
-        ).status_code
-        in (404, 422)
-    )
+        },
+    ).status_code in (404, 422)
 
 
 def test_p1_horizontal_visibility_idor_blocked(app):

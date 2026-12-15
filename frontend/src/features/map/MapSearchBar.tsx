@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { apiJson } from "../../lib/apiClient";
+import { listAssets, type AssetOut } from "../assets/api";
 import { useMapOverlays } from "./hooks";
 
 /**
@@ -25,18 +25,7 @@ export interface MapSearchHit {
   priority: string | null;
 }
 
-interface AssetItem {
-  asset_uid: string;
-  class_code: string;
-  domain: string;
-  status: string;
-  geometry?: GeoJSON.Geometry | null;
-  address_cached?: string | null;
-}
-
-interface AssetListResp {
-  items: AssetItem[];
-}
+type AssetItem = AssetOut & { address_cached?: string | null };
 
 export function MapSearchBar({
   onPick,
@@ -78,9 +67,7 @@ export function MapSearchBar({
       const srs = searchOverlay(overlays.data?.active_srs.features ?? [], trimmed, "sr");
       let assets: MapSearchHit[] = [];
       try {
-        const d = await apiJson<AssetListResp>(
-          `/api/v1/assets?q=${encodeURIComponent(trimmed)}&page_size=8`,
-        );
+        const d = await listAssets({ q: trimmed, page_size: 8 });
         assets = d.items.map((a) => assetToHit(a)).filter((h): h is MapSearchHit => h !== null);
       } catch {
         // Network error — keep WO/SR hits, swallow the assets miss.

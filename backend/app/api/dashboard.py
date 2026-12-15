@@ -12,7 +12,7 @@ from typing import Any
 
 from flask import Blueprint, jsonify
 from flask_login import current_user, login_required
-from sqlalchemy import desc, func, or_, select
+from sqlalchemy import String, cast, desc, func, or_, select
 
 from app.extensions import db
 from app.models import (
@@ -85,9 +85,7 @@ def _wo_kpis(now: datetime, week_ago: datetime, month_ago: datetime) -> dict[str
         select(
             func.count().filter(is_open).label("open"),
             func.count().filter(WorkOrder.status == "in_progress").label("in_progress"),
-            func.count()
-            .filter(is_open, WorkOrder.due_by < now)
-            .label("overdue"),
+            func.count().filter(is_open, WorkOrder.due_by < now).label("overdue"),
             func.count().filter(is_open, sched < month_ago).label("stale_open"),
             func.count()
             .filter(WorkOrder.status == "completed", WorkOrder.completed_at >= week_ago)
@@ -146,9 +144,7 @@ def _wo_kpis(now: datetime, week_ago: datetime, month_ago: datetime) -> dict[str
         "stops_completed_this_week": int(stops_completed_week),
         "hours_this_week": float(hours_week),
         "completion_rate_30d": completion_rate,
-        "avg_close_hours_30d": (
-            round(float(row.avg_close_hours), 1) if row.avg_close_hours is not None else None
-        ),
+        "avg_close_hours_30d": (round(float(row.avg_close_hours), 1) if row.avg_close_hours is not None else None),
     }
 
 
@@ -169,9 +165,7 @@ def _sr_kpis(week_ago: datetime, month_ago: datetime) -> dict[str, Any]:
             func.count()
             .filter(ServiceRequest.status == "closed", ServiceRequest.closed_at >= week_ago)
             .label("closed_week"),
-            func.avg(
-                func.extract("epoch", ServiceRequest.closed_at - ServiceRequest.reported_at) / 3600.0
-            )
+            func.avg(func.extract("epoch", ServiceRequest.closed_at - ServiceRequest.reported_at) / 3600.0)
             .filter(
                 ServiceRequest.status == "closed",
                 ServiceRequest.closed_at >= month_ago,
@@ -186,9 +180,7 @@ def _sr_kpis(week_ago: datetime, month_ago: datetime) -> dict[str, Any]:
         "dispatched": int(row.dispatched or 0),
         "closed_this_week": int(row.closed_week or 0),
         "avg_resolution_hours_30d": (
-            round(float(row.avg_resolution_hours), 1)
-            if row.avg_resolution_hours is not None
-            else None
+            round(float(row.avg_resolution_hours), 1) if row.avg_resolution_hours is not None else None
         ),
     }
 
@@ -269,33 +261,60 @@ def _recent_activity(since: datetime) -> list[dict[str, Any]]:
     "no internal IDs in URLs."
     """
     restricted = not bool(user_roles(current_user) & {"admin", "supervisor", "readonly"})
-    fetch_limit = _ACTIVITY_PER_STREAM * 4 if restricted else _ACTIVITY_PER_STREAM
 
-    comment_rows = (
-        db.session.execute(
-            select(Comment)
-            .where(Comment.created_at >= since)
-            .order_by(desc(Comment.created_at))
-            .limit(fetch_limit)
-        )
-        .scalars()
-        .all()
-    )
+    comment_stmt = select(Comment).where(Comment.created_at >= since)
     # AuditLog isn't TenantScopedMixin — must filter explicitly so the
     # session listener doesn't accidentally let cross-tenant rows through.
-    audit_rows = (
-        db.session.execute(
-            select(AuditLog)
+    audit_stmt = select(AuditLog).where(
+        AuditLog.tenant_id == current_user.tenant_id,
+        AuditLog.occurred_at >= since,
+        AuditLog.action.in_(("wo_transition", "sr_transition", "sr_dispatch")),
+    )
+
+    if restricted:
+        visible_wo_ids = select(WorkOrder.id).where(WorkOrder.assigned_to == current_user.id)
+        visible_ins_ids = (
+            select(Inspection.id)
+            .outerjoin(WorkOrder, Inspection.work_order_id == WorkOrder.id)
             .where(
-                AuditLog.tenant_id == current_user.tenant_id,
-                AuditLog.occurred_at >= since,
-                AuditLog.action.in_(("wo_transition", "sr_transition", "sr_dispatch")),
+                or_(
+                    Inspection.performed_by == current_user.id,
+                    WorkOrder.assigned_to == current_user.id,
+                )
             )
-            .order_by(desc(AuditLog.occurred_at))
-            .limit(fetch_limit)
         )
-        .scalars()
-        .all()
+        comment_stmt = comment_stmt.where(
+            or_(
+                ~Comment.entity_type.in_(("work_order", "inspection")),
+                (Comment.entity_type == "work_order") & Comment.entity_id.in_(visible_wo_ids),
+                (Comment.entity_type == "inspection") & Comment.entity_id.in_(visible_ins_ids),
+            )
+        )
+
+        visible_wo_id_strs = select(cast(WorkOrder.id, String)).where(WorkOrder.assigned_to == current_user.id)
+        visible_ins_id_strs = (
+            select(cast(Inspection.id, String))
+            .outerjoin(WorkOrder, Inspection.work_order_id == WorkOrder.id)
+            .where(
+                or_(
+                    Inspection.performed_by == current_user.id,
+                    WorkOrder.assigned_to == current_user.id,
+                )
+            )
+        )
+        audit_stmt = audit_stmt.where(
+            or_(
+                ~AuditLog.entity_type.in_(("WorkOrder", "work_order", "Inspection", "inspection")),
+                AuditLog.entity_type.in_(("WorkOrder", "work_order")) & AuditLog.entity_id.in_(visible_wo_id_strs),
+                AuditLog.entity_type.in_(("Inspection", "inspection")) & AuditLog.entity_id.in_(visible_ins_id_strs),
+            )
+        )
+
+    comment_rows = (
+        db.session.execute(comment_stmt.order_by(desc(Comment.created_at)).limit(_ACTIVITY_PER_STREAM)).scalars().all()
+    )
+    audit_rows = (
+        db.session.execute(audit_stmt.order_by(desc(AuditLog.occurred_at)).limit(_ACTIVITY_PER_STREAM)).scalars().all()
     )
 
     # Resolve internal entity_ids → human codes in batched lookups
@@ -376,9 +395,7 @@ def _canon_entity_type(t: str) -> str:
     return _ENTITY_TYPE_CANONICAL.get(t, t)
 
 
-def _activity_code_lookup(
-    comment_rows, audit_rows, *, restricted: bool = False
-) -> dict[tuple[str, int], str]:
+def _activity_code_lookup(comment_rows, audit_rows, *, restricted: bool = False) -> dict[tuple[str, int], str]:
     """Batch-resolve (canonical entity_type, entity_id) → human code
     for every activity row. One SELECT per entity type, regardless of
     row count. Tenant scoping comes from the session listener (all
@@ -398,9 +415,7 @@ def _activity_code_lookup(
     out: dict[tuple[str, int], str] = {}
 
     if "work_order" in by_type:
-        wo_stmt = select(WorkOrder.id, WorkOrder.wo_number).where(
-            WorkOrder.id.in_(by_type["work_order"])
-        )
+        wo_stmt = select(WorkOrder.id, WorkOrder.wo_number).where(WorkOrder.id.in_(by_type["work_order"]))
         if restricted:
             wo_stmt = wo_stmt.where(WorkOrder.assigned_to == current_user.id)
         rows = db.session.execute(wo_stmt).all()
@@ -408,20 +423,14 @@ def _activity_code_lookup(
             out[("work_order", wo_id)] = code
     if "service_request" in by_type:
         rows = db.session.execute(
-            select(ServiceRequest.id, ServiceRequest.sr_number).where(
-                ServiceRequest.id.in_(by_type["service_request"])
-            )
+            select(ServiceRequest.id, ServiceRequest.sr_number).where(ServiceRequest.id.in_(by_type["service_request"]))
         ).all()
         for sr_id, code in rows:
             out[("service_request", sr_id)] = code
     if "inspection" in by_type:
-        ins_stmt = select(Inspection.id, Inspection.inspection_number).where(
-            Inspection.id.in_(by_type["inspection"])
-        )
+        ins_stmt = select(Inspection.id, Inspection.inspection_number).where(Inspection.id.in_(by_type["inspection"]))
         if restricted:
-            ins_stmt = ins_stmt.outerjoin(
-                WorkOrder, Inspection.work_order_id == WorkOrder.id
-            ).where(
+            ins_stmt = ins_stmt.outerjoin(WorkOrder, Inspection.work_order_id == WorkOrder.id).where(
                 or_(
                     Inspection.performed_by == current_user.id,
                     WorkOrder.assigned_to == current_user.id,
@@ -482,38 +491,68 @@ def _by_area(now: datetime) -> list[dict[str, Any]]:
     # ST_Area. DISTINCT ON gives one row per (entity, kind), which we
     # then group on the area side to count.
     #
-    # The Asset join is shared between the WO and SR variants; only the
-    # outer entity table differs.
-    def _assigned_areas(entity_table, status_col, statuses, *extra_filters):
-        ranked = (
-            select(
-                entity_table.id.label("entity_id"),
-                ServiceArea.kind.label("kind"),
-                ServiceArea.id.label("area_id"),
-            )
-            .select_from(entity_table)
-            .join(Asset, entity_table.asset_id == Asset.id)
-            .join(ServiceArea, func.ST_Intersects(ServiceArea.geom, Asset.geom))
-            .where(status_col.in_(statuses))
-            .where(ServiceArea.deleted_at.is_(None))
-            .order_by(
-                entity_table.id,
-                ServiceArea.kind,
-                func.ST_Area(ServiceArea.geom).asc(),
-            )
-            .distinct(entity_table.id, ServiceArea.kind)
+    # Prefer the entity's own location, falling back to its linked asset's
+    # geometry via COALESCE(entity.location, asset.geom). Active and overdue
+    # WO counts are computed in a single spatial query via FILTER.
+    wo_geom = func.coalesce(WorkOrder.location, Asset.geom)
+    wo_ranked = (
+        select(
+            WorkOrder.id.label("entity_id"),
+            WorkOrder.due_by.label("due_by"),
+            ServiceArea.kind.label("kind"),
+            ServiceArea.id.label("area_id"),
         )
-        for f in extra_filters:
-            ranked = ranked.where(f)
-        sub = ranked.subquery()
-        rows = db.session.execute(
-            select(sub.c.area_id, func.count().label("n")).group_by(sub.c.area_id)
-        ).all()
-        return {int(r.area_id): int(r.n) for r in rows}
+        .select_from(WorkOrder)
+        .outerjoin(Asset, WorkOrder.asset_id == Asset.id)
+        .join(ServiceArea, func.ST_Intersects(ServiceArea.geom, wo_geom))
+        .where(
+            WorkOrder.status.in_(WO_ACTIVE),
+            wo_geom.is_not(None),
+            ServiceArea.deleted_at.is_(None),
+        )
+        .order_by(
+            WorkOrder.id,
+            ServiceArea.kind,
+            func.ST_Area(ServiceArea.geom).asc(),
+        )
+        .distinct(WorkOrder.id, ServiceArea.kind)
+    ).subquery()
+    wo_rows = db.session.execute(
+        select(
+            wo_ranked.c.area_id,
+            func.count().label("active"),
+            func.count().filter(wo_ranked.c.due_by.is_not(None), wo_ranked.c.due_by < now).label("overdue"),
+        ).group_by(wo_ranked.c.area_id)
+    ).all()
+    wo_by_area = {int(r.area_id): int(r.active) for r in wo_rows}
+    overdue_by_area = {int(r.area_id): int(r.overdue) for r in wo_rows}
 
-    wo_by_area = _assigned_areas(WorkOrder, WorkOrder.status, WO_ACTIVE)
-    overdue_by_area = _assigned_areas(WorkOrder, WorkOrder.status, WO_ACTIVE, WorkOrder.due_by < now)
-    sr_by_area = _assigned_areas(ServiceRequest, ServiceRequest.status, SR_ACTIVE)
+    sr_geom = func.coalesce(ServiceRequest.location, Asset.geom)
+    sr_ranked = (
+        select(
+            ServiceRequest.id.label("entity_id"),
+            ServiceArea.kind.label("kind"),
+            ServiceArea.id.label("area_id"),
+        )
+        .select_from(ServiceRequest)
+        .outerjoin(Asset, ServiceRequest.asset_id == Asset.id)
+        .join(ServiceArea, func.ST_Intersects(ServiceArea.geom, sr_geom))
+        .where(
+            ServiceRequest.status.in_(SR_ACTIVE),
+            sr_geom.is_not(None),
+            ServiceArea.deleted_at.is_(None),
+        )
+        .order_by(
+            ServiceRequest.id,
+            ServiceArea.kind,
+            func.ST_Area(ServiceArea.geom).asc(),
+        )
+        .distinct(ServiceRequest.id, ServiceArea.kind)
+    ).subquery()
+    sr_rows = db.session.execute(
+        select(sr_ranked.c.area_id, func.count().label("n")).group_by(sr_ranked.c.area_id)
+    ).all()
+    sr_by_area = {int(r.area_id): int(r.n) for r in sr_rows}
 
     # Hydrate the area metadata + counts.
     areas = db.session.scalars(

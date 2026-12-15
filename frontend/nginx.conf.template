@@ -20,6 +20,14 @@ server {
     access_log /dev/stdout;
     error_log /dev/stderr warn;
 
+    # Compress text, API JSON, SVG, manifest, and vector tile responses.
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 5;
+    gzip_min_length 256;
+    gzip_types text/plain text/css application/javascript application/json image/svg+xml application/manifest+json application/vnd.mapbox-vector-tile;
+
     # Security headers are included per static/HTML location from
     # /etc/nginx/snippets/security-headers.conf (baked in Dockerfile).
     # Intentionally NOT set at server {} level so:
@@ -52,7 +60,8 @@ server {
     }
 
     # Long cache for hashed assets (Vite emits content-hashed filenames).
-    location /assets/ {
+    # `^~` ensures regex locations below (e.g. static icons) never override `/assets/`.
+    location ^~ /assets/ {
         try_files $uri =404;
         expires 1y;
         include /etc/nginx/snippets/security-headers.conf;
@@ -66,16 +75,34 @@ server {
         include /etc/nginx/snippets/security-headers.conf;
         add_header Cache-Control "no-cache, no-store, must-revalidate" always;
     }
-    location = /registerSW.js {
+
+    # Web app manifest should revalidate so PWA icon/name updates propagate.
+    location = /manifest.webmanifest {
         try_files $uri =404;
         include /etc/nginx/snippets/security-headers.conf;
-        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        add_header Cache-Control "no-cache" always;
+    }
+
+    # Workbox runtime bundles are content-hashed by vite-plugin-pwa.
+    location ~* ^/workbox-[^/]+\.js$ {
+        try_files $uri =404;
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+    }
+
+    # Unhashed root-level icons and favicons.
+    location ~* \.(svg|png|ico)$ {
+        try_files $uri =404;
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "public, max-age=86400" always;
     }
 
     # Backend healthcheck proxy — kept so operators can exercise the backend
     # round-trip through the frontend proxy when diagnosing connectivity.
+    # Passing `$upstream` without a path suffix preserves `/healthz` and
+    # `/healthz/deep` verbatim.
     location /healthz {
-        proxy_pass $upstream/healthz;
+        proxy_pass $upstream;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

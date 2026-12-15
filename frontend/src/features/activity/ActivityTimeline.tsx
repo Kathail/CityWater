@@ -1,6 +1,9 @@
 import { useMemo, useState } from "react";
 import { Alert } from "../../components/Alert";
+import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { isOfflineQueuedError } from "../../lib/apiClient";
+import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
 import { useAuth } from "../auth/useAuth";
 import type { TaskDefinitionRead } from "../tasks/api";
@@ -38,6 +41,9 @@ export function ActivityTimeline({
   pendingAssetRefs,
   onClearPendingAssetRefs,
 }: Props) {
+  const { user } = useAuth();
+  const canComment =
+    user?.roles.some((r) => ["admin", "supervisor", "tech", "intake"].includes(r.code)) ?? false;
   const comments = useComments(entityType, entityId);
   const history = useHistory(entityType, entityId);
 
@@ -60,16 +66,18 @@ export function ActivityTimeline({
     <section className="surface p-4">
       <h2 className="section-label">Activity</h2>
 
-      <div className="mt-4 rounded border border-slate-800 bg-slate-950/40 p-4">
-        <CommentComposer
-          entityType={entityType}
-          entityId={entityId}
-          task={task}
-          taskData={taskData}
-          pendingAssetRefs={pendingAssetRefs}
-          onClearPendingAssetRefs={onClearPendingAssetRefs}
-        />
-      </div>
+      {canComment && (
+        <div className="mt-4 rounded border border-slate-800 bg-slate-950/40 p-4">
+          <CommentComposer
+            entityType={entityType}
+            entityId={entityId}
+            task={task}
+            taskData={taskData}
+            pendingAssetRefs={pendingAssetRefs}
+            onClearPendingAssetRefs={onClearPendingAssetRefs}
+          />
+        </div>
+      )}
 
       {(comments.isLoading || history.isLoading) && (
         <p className="mt-4 text-sm text-slate-400">Loading…</p>
@@ -125,6 +133,11 @@ function CommentRow({
       await update.mutateAsync({ commentId: comment.id, body: draft.trim() });
       setEditing(false);
     } catch (err) {
+      if (isOfflineQueuedError(err)) {
+        showToast({ tone: "info", message: err.message });
+        setEditing(false);
+        return;
+      }
       setErrorMessage(translateApiError(err));
     }
   }
@@ -169,7 +182,14 @@ function CommentRow({
           onConfirm={() =>
             remove.mutate(comment.id, {
               onSuccess: () => setDeleteOpen(false),
-              onError: (e) => setDeleteError(translateApiError(e)),
+              onError: (e) => {
+                if (isOfflineQueuedError(e)) {
+                  showToast({ tone: "info", message: e.message });
+                  setDeleteOpen(false);
+                  return;
+                }
+                setDeleteError(translateApiError(e));
+              },
             })
           }
           onCancel={() => setDeleteOpen(false)}
@@ -187,24 +207,19 @@ function CommentRow({
           />
           {errorMessage && <Alert>{errorMessage}</Alert>}
           <div className="flex justify-end gap-2">
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() => {
                 setDraft(comment.body);
                 setEditing(false);
               }}
-              className="btn-ghost px-3 py-1.5 text-xs"
             >
               Cancel
-            </button>
-            <button
-              type="button"
-              onClick={save}
-              disabled={update.isPending}
-              className="btn-primary px-3 py-1.5 text-xs"
-            >
+            </Button>
+            <Button size="sm" onClick={save} disabled={update.isPending}>
               Save
-            </button>
+            </Button>
           </div>
         </div>
       ) : (
@@ -255,6 +270,7 @@ const ACTION_LABELS: Record<string, string> = {
   sr_transition: "Status changed",
   sr_dispatch: "Dispatched as work order",
   // Inspection
+  inspection_transition: "Status changed",
   // Schedule
   schedule_create: "Created the schedule",
   schedule_delete: "Deleted the schedule",
@@ -278,7 +294,11 @@ const ACTION_LABELS: Record<string, string> = {
 
 function formatEvent(e: HistoryEvent): string {
   const base = ACTION_LABELS[e.action] ?? e.action;
-  if (e.action === "wo_transition" || e.action === "sr_transition") {
+  if (
+    e.action === "wo_transition" ||
+    e.action === "sr_transition" ||
+    e.action === "inspection_transition"
+  ) {
     const before = (e.before ?? {}) as { status?: string };
     const after = (e.after ?? {}) as { status?: string };
     if (before.status && after.status) {

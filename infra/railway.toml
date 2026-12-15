@@ -1,6 +1,11 @@
-# Railway config — https://docs.railway.app/reference/config-as-code
+# Railway config reference — https://docs.railway.app/reference/config-as-code
 #
-# This file documents the BACKEND service deploy contract. Per-service
+# NOTE: Per-service config files are canonical and auto-discovered by Railway:
+#   - `backend/railway.toml`   (canonical backend deploy contract)
+#   - `frontend/railway.toml`  (canonical frontend SPA deploy contract)
+#   - `marketing/railway.toml` (canonical marketing site deploy contract)
+#
+# This file is kept as an architecture overview and fallback reference. Per-service
 # settings (root directory, env, plugins, custom domain) are configured
 # in the Railway dashboard. The frontend service uses default Dockerfile
 # build/run with envsubst-driven nginx config (see frontend/Dockerfile).
@@ -31,8 +36,8 @@
 # gymnastics. SESSION_COOKIE_SAMESITE=Lax is correct.
 #
 # Cron services (Railway Cron) for background tasks:
-#   - schedules tick:  every 5 min   `flask schedules tick`
-#   - geocode tick:    every 1 min   `flask geocode tick`
+#   - schedules-tick:  every 5 min   `flask --app app.wsgi schedules-tick`
+#   - geocode-tick:    every 1 min   `flask --app app.wsgi geocode-tick`
 # Both are CLI commands defined in app/cli/. See docs/DEPLOY.md.
 
 [build]
@@ -41,7 +46,7 @@ builder = "DOCKERFILE"
 [deploy]
 # Run pending database migrations once per release before starting new
 # replicas, avoiding concurrent Alembic races during rolling deploys.
-preDeployCommand = "flask --app app.wsgi db upgrade"
+preDeployCommand = ["flask --app app.wsgi db upgrade"]
 # Serve via gunicorn on Railway's $PORT. `exec` replaces the shell so
 # SIGTERM reaches gunicorn directly for graceful shutdown.
 # --forwarded-allow-ips trusts loopback + RFC1918 + CGNAT + Railway's
@@ -49,5 +54,6 @@ preDeployCommand = "flask --app app.wsgi db upgrade"
 startCommand = "exec gunicorn --bind 0.0.0.0:$PORT --workers ${WEB_CONCURRENCY:-2} --threads ${GUNICORN_THREADS:-4} --timeout 120 --graceful-timeout 30 --worker-tmp-dir /dev/shm --access-logfile - --forwarded-allow-ips ${FORWARDED_ALLOW_IPS:-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fd12::/16} app.wsgi:app"
 healthcheckPath = "/healthz"
 healthcheckTimeout = 30
+sleepApplication = false
 restartPolicyType = "ON_FAILURE"
 restartPolicyMaxRetries = 3

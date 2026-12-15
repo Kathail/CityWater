@@ -54,11 +54,7 @@ def _parse_date(value: str | None, *, name: str) -> datetime | None:
         # start-of-day and "to" to UTC end-of-day so range filters are inclusive.
         if len(value) == 10:
             base = datetime.fromisoformat(value)
-            dt = (
-                datetime.combine(base.date(), time.max, tzinfo=UTC)
-                if name == "to"
-                else base.replace(tzinfo=UTC)
-            )
+            dt = datetime.combine(base.date(), time.max, tzinfo=UTC) if name == "to" else base.replace(tzinfo=UTC)
         else:
             dt = datetime.fromisoformat(value)
             if dt.tzinfo is None:
@@ -113,7 +109,19 @@ def break_history(
     class_code = _validate_class_code(class_code)
 
     stmt = (
-        select(WorkOrder, Asset, AssetClass)
+        select(
+            WorkOrder.wo_number,
+            WorkOrder.created_at,
+            WorkOrder.status,
+            WorkOrder.priority,
+            Asset.asset_uid,
+            AssetClass.name,
+            Asset.material,
+            Asset.diameter_mm,
+            WorkOrder.title,
+            WorkOrder.resolution,
+        )
+        .select_from(WorkOrder)
         .outerjoin(Asset, WorkOrder.asset_id == Asset.id)
         .outerjoin(AssetClass, Asset.class_code == AssetClass.code)
         .where(WorkOrder.category == "main_break")
@@ -127,19 +135,30 @@ def break_history(
         stmt = stmt.where(Asset.class_code == class_code)
 
     rows: list[list[Any]] = []
-    for wo, asset, klass in db.session.execute(stmt).all():
+    for (
+        wo_number,
+        created_at,
+        status,
+        priority,
+        asset_uid,
+        class_name,
+        material,
+        diameter_mm,
+        title,
+        resolution,
+    ) in db.session.execute(stmt).all():
         rows.append(
             [
-                wo.wo_number,
-                wo.created_at.date().isoformat(),
-                wo.status,
-                wo.priority,
-                asset.asset_uid if asset else "",
-                klass.name if klass else "",
-                asset.material if asset and asset.material else "",
-                asset.diameter_mm if asset and asset.diameter_mm else "",
-                wo.title,
-                wo.resolution or "",
+                wo_number,
+                created_at.date().isoformat(),
+                status,
+                priority,
+                asset_uid or "",
+                class_name or "",
+                material or "",
+                diameter_mm if diameter_mm else "",
+                title,
+                resolution or "",
             ]
         )
 

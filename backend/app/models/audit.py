@@ -11,7 +11,7 @@ from app.extensions import Base
 
 
 class AuditLog(Base):
-    """Append-only event log. Per CLAUDE.md exception, uses occurred_at instead of updated_at."""
+    """Append-only event log. Per AGENTS.md exception, uses occurred_at instead of updated_at."""
 
     __tablename__ = "audit_log"
 

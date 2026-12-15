@@ -42,12 +42,31 @@ describe("WorkOrderListPage", () => {
   beforeEach(() => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(JSON.stringify(FAKE_WOS), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        }),
-      ),
+      vi.fn().mockImplementation((input: string | URL) => {
+        const url = String(input);
+        if (url.includes("/api/v1/auth/me")) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                user: {
+                  id: 1,
+                  email: "sup@acme.ca",
+                  full_name: "Supervisor",
+                  roles: [{ code: "supervisor", name: "Supervisor" }],
+                },
+                tenant: { id: 1, name: "Acme", slug: "acme", settings: {} },
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            ),
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify(FAKE_WOS), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }),
     );
   });
 

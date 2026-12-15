@@ -89,8 +89,7 @@ def list_history() -> Any:
                     | AuditLog.after.contains({"source": related_target})
                     | AuditLog.after.contains({"target": related_target})
                 ),
-                (AuditLog.entity_type == "Comment")
-                & AuditLog.after.contains({"target": related_target}),
+                (AuditLog.entity_type == "Comment") & AuditLog.after.contains({"target": related_target}),
             ),
         )
         .order_by(AuditLog.occurred_at.desc())
@@ -102,9 +101,7 @@ def list_history() -> Any:
     user_names: dict[int, str] = {}
     if user_ids:
         users = db.session.scalars(
-            select(User)
-            .where(User.id.in_(user_ids))
-            .execution_options(include_deleted=True)
+            select(User).where(User.id.in_(user_ids)).execution_options(include_deleted=True)
         ).all()
         user_names = {u.id: u.full_name for u in users}
 

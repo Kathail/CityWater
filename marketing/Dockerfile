@@ -9,7 +9,7 @@
 # whatever Alpine + nginx happen to be latest at build time, which has
 # bitten us before with non-deterministic re-builds across replicas.
 
-FROM node:20.18-alpine AS builder
+FROM node:22-alpine AS builder
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -22,9 +22,10 @@ COPY . .
 # args). Without this, Railway's build cache occasionally reuses an
 # older `dist/` from a previous build, causing two replicas to serve
 # different output.css. See HANDOFF for the diagnosis.
+ARG RAILWAY_GIT_COMMIT_SHA=local
 ARG BUILD_ID=local
 ENV BUILD_ID=$BUILD_ID
-RUN echo "Build ID: $BUILD_ID" && npm run build
+RUN echo "Build ID: ${RAILWAY_GIT_COMMIT_SHA} (${BUILD_ID})" && npm run build
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
 

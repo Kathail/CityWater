@@ -37,6 +37,21 @@ def _get_user_by_uid(user_uid: str) -> User:
     return user
 
 
+def _resolve_roles(role_codes: list[str] | None) -> list[Role]:
+    if not role_codes:
+        return []
+    wanted = set(role_codes)
+    roles = list(db.session.scalars(select(Role).where(Role.code.in_(wanted))).all())
+    found = {r.code for r in roles}
+    unknown = sorted(wanted - found)
+    if unknown:
+        raise ValidationError(
+            f"unknown role codes: {', '.join(unknown)}",
+            code="unknown_role",
+        )
+    return roles
+
+
 def _require_area_in_tenant(area_id: int | None) -> None:
     """Tenant guard for default_area_id writes. None is fine (clears the
     field); any non-null id must resolve to an area in this tenant. The
@@ -51,9 +66,7 @@ def _require_area_in_tenant(area_id: int | None) -> None:
         )
     )
     if not found:
-        raise ValidationError(
-            f"service area {area_id} not found", code="unknown_area"
-        )
+        raise ValidationError(f"service area {area_id} not found", code="unknown_area")
 
 
 @users_bp.get("")
@@ -67,11 +80,7 @@ def list_users():
     stmt = select(User)
     if q:
         like = f"%{q}%"
-        stmt = stmt.where(
-            User.email.ilike(like)
-            | User.full_name.ilike(like)
-            | User.employee_number.ilike(like)
-        )
+        stmt = stmt.where(User.email.ilike(like) | User.full_name.ilike(like) | User.employee_number.ilike(like))
 
     # Exact-match employee_number lookup — used by the WO/SR assignment
     # widget so a dispatcher can type "1437" and get the operator back
@@ -103,6 +112,7 @@ def list_users():
 def create_user():
     data = _validate(UserCreate, request.get_json(silent=True) or {})
     _require_area_in_tenant(data.default_area_id)
+    roles = _resolve_roles(data.role_codes)
 
     user = User(
         tenant_id=current_user.tenant_id,
@@ -134,10 +144,8 @@ def create_user():
             ) from e
         raise ConflictError("email already exists in this tenant", code="email_taken") from e
 
-    if data.role_codes:
-        roles = db.session.scalars(select(Role).where(Role.code.in_(data.role_codes))).all()
-        for r in roles:
-            db.session.add(UserRole(user_id=user.id, role_id=r.id))
+    for r in roles:
+        db.session.add(UserRole(user_id=user.id, role_id=r.id))
 
     db.session.commit()
     db.session.refresh(user)
@@ -296,12 +304,12 @@ def update_user_roles(user_uid: str):
     if "admin" not in (data.role_codes or []):
         _ensure_other_active_admin_exists(user, action="remove admin role from")
 
+    roles = _resolve_roles(data.role_codes)
+
     db.session.execute(UserRole.__table__.delete().where(UserRole.user_id == user.id))
 
-    if data.role_codes:
-        roles = db.session.scalars(select(Role).where(Role.code.in_(data.role_codes))).all()
-        for r in roles:
-            db.session.add(UserRole(user_id=user.id, role_id=r.id))
+    for r in roles:
+        db.session.add(UserRole(user_id=user.id, role_id=r.id))
 
     db.session.commit()
     db.session.refresh(user)

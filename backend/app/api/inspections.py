@@ -9,8 +9,9 @@ from typing import Any
 from flask import Blueprint, Response, jsonify, request, stream_with_context
 from flask_login import current_user, login_required
 from pydantic import ValidationError as PydanticValidationError
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import joinedload
 
 from app.api import validate_request as _validate
 from app.errors import ConflictError, NotFoundError, ValidationError
@@ -26,10 +27,12 @@ from app.schemas.inspection import (
     InspectionTransition,
     InspectionUpdate,
 )
+from app.services.audit import emit_event
 from app.services.hydrant_flow import color_class, gpm_at_20psi
 from app.services.inspection_number import next_inspection_number
 from app.services.permissions import (
     can_view_inspection,
+    can_view_work_order,
     is_supervisor_or_admin,
     require_roles,
     user_roles,
@@ -132,14 +135,17 @@ def _resolve_wo_id(wo_number: str | None) -> int | None:
     if not wo_number:
         return None
     wo = db.session.scalar(select(WorkOrder).where(WorkOrder.wo_number == wo_number))
-    if not wo:
+    if not wo or not can_view_work_order(current_user, wo):
         raise ValidationError(f"work order {wo_number} not found", code="unknown_work_order")
+    if wo.status in {"completed", "cancelled"}:
+        raise ConflictError(
+            f"work order {wo_number} is {wo.status} and cannot accept new inspections",
+            code="wo_closed",
+        )
     return wo.id
 
 
-def _payload(
-    ins: Inspection, *, task_def_codes: dict[int, str] | None = None
-) -> dict[str, Any]:
+def _payload(ins: Inspection, *, task_def_codes: dict[int, str] | None = None) -> dict[str, Any]:
     # Eager-loaded relationships (asset_obj, work_order_obj — both
     # lazy="joined") give us asset_uid and wo_number without an extra
     # round-trip. Earlier code did `db.session.get(Asset, ...)` per
@@ -152,9 +158,7 @@ def _payload(
         if task_def_codes is not None:
             task_definition_code = task_def_codes.get(ins.task_definition_id)
         else:
-            td = db.session.scalar(
-                select(TaskDefinition).where(TaskDefinition.id == ins.task_definition_id)
-            )
+            td = db.session.scalar(select(TaskDefinition).where(TaskDefinition.id == ins.task_definition_id))
             task_definition_code = td.code if td else None
     return {
         "id": ins.id,
@@ -178,7 +182,9 @@ def _payload(
 
 
 def _get_inspection(n: str) -> Inspection:
-    ins = db.session.scalar(select(Inspection).where(Inspection.inspection_number == n))
+    ins = db.session.scalar(
+        select(Inspection).options(joinedload(Inspection.work_order_obj)).where(Inspection.inspection_number == n)
+    )
     if not ins or not can_view_inspection(current_user, ins):
         raise NotFoundError(f"inspection {n} not found")
     return ins
@@ -196,13 +202,19 @@ def list_inspections():
     if kind:
         stmt = stmt.where(Inspection.kind == kind)
 
+    status = request.args.get("status")
+    if status:
+        stmt = stmt.where(Inspection.status == status)
+
     asset_uid = request.args.get("asset_uid")
     if asset_uid:
         stmt = stmt.join(Asset, Inspection.asset_id == Asset.id).where(Asset.asset_uid == asset_uid)
 
+    joined_wo = False
     wo_number = request.args.get("work_order")
     if wo_number:
         stmt = stmt.join(WorkOrder, Inspection.work_order_id == WorkOrder.id).where(WorkOrder.wo_number == wo_number)
+        joined_wo = True
 
     after = request.args.get("performed_after")
     if after:
@@ -221,11 +233,21 @@ def list_inspections():
         stmt = stmt.where((Inspection.inspection_number.ilike(like)) | (Inspection.notes.ilike(like)))
 
     if not _is_supervisor_or_admin() and "readonly" not in _user_roles():
-        stmt = stmt.where(Inspection.performed_by == current_user.id)
+        if not joined_wo:
+            stmt = stmt.outerjoin(WorkOrder, Inspection.work_order_id == WorkOrder.id)
+        stmt = stmt.where(
+            or_(
+                Inspection.performed_by == current_user.id,
+                WorkOrder.assigned_to == current_user.id,
+            )
+        )
 
     total = db.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     items = db.session.scalars(
-        stmt.order_by(Inspection.performed_at.desc()).offset((page - 1) * page_size).limit(page_size)
+        stmt.options(joinedload(Inspection.work_order_obj))
+        .order_by(Inspection.performed_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
     ).all()
 
     td_ids = {i.task_definition_id for i in items if i.task_definition_id is not None}
@@ -238,10 +260,7 @@ def list_inspections():
 
     return jsonify(
         InspectionListResponse(
-            items=[
-                InspectionRead.model_validate(_payload(i, task_def_codes=task_def_codes))
-                for i in items
-            ],
+            items=[InspectionRead.model_validate(_payload(i, task_def_codes=task_def_codes)) for i in items],
             page=page,
             page_size=page_size,
             total=total,
@@ -393,7 +412,16 @@ def transition_inspection(inspection_number: str):
                 code="reopen_requires_admin",
             )
 
+    prev_status = ins.status
     ins.status = data.to
+    emit_event(
+        action="inspection_transition",
+        entity_type="Inspection",
+        entity_id=str(ins.id),
+        tenant_id=ins.tenant_id,
+        before={"status": prev_status},
+        after={"status": data.to, "note": data.note},
+    )
     db.session.commit()
     db.session.refresh(ins)
     return jsonify(_payload(ins))
@@ -419,7 +447,12 @@ def export_inspections():
     if kind:
         stmt = stmt.where(Inspection.kind == kind)
     if not _is_supervisor_or_admin() and "readonly" not in _user_roles():
-        stmt = stmt.where(Inspection.performed_by == current_user.id)
+        stmt = stmt.outerjoin(WorkOrder, Inspection.work_order_id == WorkOrder.id).where(
+            or_(
+                Inspection.performed_by == current_user.id,
+                WorkOrder.assigned_to == current_user.id,
+            )
+        )
     stmt = stmt.order_by(Inspection.performed_at)
 
     suffix = f"-{kind}" if kind else ""

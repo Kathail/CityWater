@@ -10,6 +10,7 @@ Multiple kinds can overlap — a single asset might sit inside the
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from flask import Blueprint, jsonify, request
@@ -160,12 +161,19 @@ def update_service_area(area_id: int):
     area = db.session.scalar(select(ServiceArea).where(ServiceArea.id == area_id))
     if area is None or area.deleted_at is not None:
         raise NotFoundError(f"service area {area_id} not found")
-    if data.parent_id is not None:
-        _validate_parent(data.parent_id, self_id=area.id)
-    for field in ("code", "name", "kind", "color", "parent_id", "attrs"):
+    fields_set = data.model_fields_set
+    if "parent_id" in fields_set:
+        if data.parent_id is not None:
+            _validate_parent(data.parent_id, self_id=area.id)
+        area.parent_id = data.parent_id
+    if "color" in fields_set:
+        area.color = data.color
+    for field in ("code", "name", "kind"):
         val = getattr(data, field)
         if val is not None:
             setattr(area, field, val)
+    if "attrs" in fields_set:
+        area.attrs = data.attrs if data.attrs is not None else {}
     if data.geometry is not None:
         area.geom = geojson_to_wkb(_normalize_to_multipolygon(data.geometry))
     try:
@@ -203,6 +211,8 @@ def areas_containing_point():
         lat = float(request.args["lat"])
     except (KeyError, ValueError) as e:
         raise ValidationError("lon and lat query params required (floats)") from e
+    if not (math.isfinite(lon) and math.isfinite(lat)) or not (-180.0 <= lon <= 180.0 and -90.0 <= lat <= 90.0):
+        raise ValidationError("lon and lat must be finite WGS84 coordinates", code="bad_coords")
     pt = func.ST_SetSRID(func.ST_MakePoint(lon, lat), 4326)
     rows = db.session.scalars(
         select(ServiceArea).where(func.ST_Contains(ServiceArea.geom, pt)).order_by(ServiceArea.kind, ServiceArea.name)

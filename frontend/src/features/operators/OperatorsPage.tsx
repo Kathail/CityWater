@@ -53,10 +53,7 @@ export function OperatorsPage() {
 
       {query.isLoading && <LoadingState />}
       {query.isError && (
-        <ErrorState
-          message="Could not load operator overview."
-          retry={() => query.refetch()}
-        />
+        <ErrorState message="Could not load operator overview." retry={() => query.refetch()} />
       )}
 
       {query.data && query.data.items.length === 0 && (
@@ -94,9 +91,7 @@ function OperatorRow({ op, slug }: { op: OperatorLoad; slug: string }) {
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-baseline gap-2">
-            <span className="text-base font-semibold text-slate-100">
-              {op.full_name}
-            </span>
+            <span className="text-base font-semibold text-slate-100">{op.full_name}</span>
             {op.employee_number && (
               <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
                 #{op.employee_number}
@@ -105,9 +100,7 @@ function OperatorRow({ op, slug }: { op: OperatorLoad; slug: string }) {
             <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
               {op.role_codes.join(" · ")}
             </span>
-            {op.title && (
-              <span className="text-xs text-slate-400">· {op.title}</span>
-            )}
+            {op.title && <span className="text-xs text-slate-400">· {op.title}</span>}
           </div>
           {op.today_areas.length > 0 ? (
             <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -116,7 +109,10 @@ function OperatorRow({ op, slug }: { op: OperatorLoad; slug: string }) {
                   key={a.id}
                   className="inline-flex items-baseline gap-1.5 rounded border border-slate-800 bg-slate-950/40 px-2 py-0.5 text-[11px]"
                 >
-                  <span aria-hidden className={`inline-block h-1.5 w-1.5 translate-y-[1px] rounded-full ${DOMAIN_DOT[a.kind] ?? "bg-slate-500"}`} />
+                  <span
+                    aria-hidden
+                    className={`inline-block h-1.5 w-1.5 translate-y-[1px] rounded-full ${DOMAIN_DOT[a.kind] ?? "bg-slate-500"}`}
+                  />
                   <span className="text-slate-200">{a.name}</span>
                   <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
                     P{a.priority} · {DOMAIN_LABEL_SHORT[a.kind] ?? a.kind}
@@ -156,15 +152,7 @@ function OperatorRow({ op, slug }: { op: OperatorLoad; slug: string }) {
   );
 }
 
-function Stat({
-  label,
-  value,
-  tone,
-}: {
-  label: string;
-  value: number;
-  tone?: "rose" | "amber";
-}) {
+function Stat({ label, value, tone }: { label: string; value: number; tone?: "rose" | "amber" }) {
   const valueClass =
     tone === "rose"
       ? "text-rose-300"
@@ -176,9 +164,7 @@ function Stat({
   return (
     <div className="flex flex-col items-end">
       <span className={`text-base tabular-nums ${valueClass}`}>{value}</span>
-      <span className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
-        {label}
-      </span>
+      <span className="font-mono text-[10px] uppercase tracking-wider text-slate-400">{label}</span>
     </div>
   );
 }

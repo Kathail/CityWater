@@ -4,6 +4,8 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { Modal } from "../../components/Modal";
+import { isOfflineQueuedError } from "../../lib/apiClient";
+import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
 import { createInspection, type InspectionKind, type InspectionRead } from "./api";
 import { CatchBasinForm } from "./forms/CatchBasinForm";
@@ -60,9 +62,22 @@ export function CreateInspectionDialog({ onClose, defaults }: Props) {
       }),
     onSuccess: (ins) => {
       queryClient.invalidateQueries({ queryKey: ["inspections"] });
-      navigate(`/${slug}/inspections/${ins.inspection_number}`);
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      navigate(
+        `/${encodeURIComponent(slug ?? "")}/inspections/${encodeURIComponent(ins.inspection_number)}`,
+      );
     },
-    onError: (err) => setErrorMessage(translateApiError(err)),
+    onError: (err) => {
+      if (isOfflineQueuedError(err)) {
+        showToast({
+          tone: "info",
+          message: err.message || "Saved offline — inspection will sync when you reconnect.",
+        });
+        onClose();
+        return;
+      }
+      setErrorMessage(translateApiError(err));
+    },
   });
 
   function onSubmit(e: FormEvent) {

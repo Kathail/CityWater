@@ -1,11 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  ApiError,
-  OfflineQueuedError,
-  apiFetch,
-  apiJson,
-  isQueueablePath,
-} from "./apiClient";
+import { ApiError, OfflineQueuedError, apiFetch, apiJson, isQueueablePath } from "./apiClient";
 import {
   _resetDBForTests,
   cacheAssetResponse,
@@ -90,6 +84,7 @@ describe("apiClient", () => {
 
   describe("offline behaviour", () => {
     it("queues a mutation and returns a 202 sentinel when offline", async () => {
+      setActiveSessionOwner({ tenantSlug: "acme", userId: 1 });
       vi.stubGlobal("navigator", { onLine: false });
       vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("should not be called")));
       const resp = await apiFetch("/api/v1/work-orders", {
@@ -103,28 +98,91 @@ describe("apiClient", () => {
       expect(queued[0].url).toBe("/api/v1/work-orders");
     });
 
-    it("falls back to tenant-scoped IDB cache for asset GETs when fetch rejects", async () => {
+    it("queues bodyless allowlisted DELETE mutations when offline", async () => {
+      setActiveSessionOwner({ tenantSlug: "acme", userId: 1 });
+      vi.stubGlobal("navigator", { onLine: false });
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("should not be called")));
+
+      const resp = await apiFetch("/api/v1/links/42", { method: "DELETE" });
+      expect(resp.status).toBe(202);
+      expect(resp.headers.get("X-CityWater-Queued")).toBe("1");
+
+      const queued = await listMutations();
+      expect(queued).toHaveLength(1);
+      expect(queued[0].method).toBe("DELETE");
+      expect(queued[0].url).toBe("/api/v1/links/42");
+      expect(queued[0].body).toBeNull();
+    });
+
+    it("enqueues allowlisted mutation on lie-fi TypeError when navigator.onLine is true", async () => {
+      setActiveSessionOwner({ tenantSlug: "acme", userId: 1 });
+      vi.stubGlobal("navigator", { onLine: true });
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+
+      const resp = await apiFetch("/api/v1/work-orders/WO-7", {
+        method: "PATCH",
+        body: JSON.stringify({ status: "in_progress" }),
+      });
+      expect(resp.status).toBe(202);
+      expect(resp.headers.get("X-CityWater-Queued")).toBe("1");
+
+      const queued = await listMutations();
+      expect(queued).toHaveLength(1);
+      expect(queued[0].url).toBe("/api/v1/work-orders/WO-7");
+    });
+
+    it("throws a clear ApiError for offline FormData uploads instead of an opaque TypeError", async () => {
+      setActiveSessionOwner({ tenantSlug: "acme", userId: 1 });
+      vi.stubGlobal("navigator", { onLine: false });
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+
+      const fd = new FormData();
+      fd.append("file", new Blob(["hello"], { type: "text/plain" }), "note.txt");
+
+      await expect(
+        apiFetch("/api/v1/work-orders/WO-7/attachments", {
+          method: "POST",
+          body: fd,
+        }),
+      ).rejects.toMatchObject({
+        status: 0,
+        code: "offline_upload_unsupported",
+        message: "File uploads require an internet connection — try again when back online.",
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("falls back to tenant-scoped IDB cache for assets, work orders, and task definitions when fetch rejects", async () => {
       vi.stubGlobal("navigator", { onLine: true });
       setActiveSessionOwner({ tenantSlug: "acme", userId: 1 });
-      const url = "/api/v1/assets?bbox=-77,39,-76,40";
-      await cacheAssetResponse(url, {
-        items: [{ asset_uid: "HYD-1" }],
-        total: 1,
-      });
+
+      const urls = [
+        { url: "/api/v1/assets?bbox=-77,39,-76,40", payload: { items: [{ asset_uid: "HYD-1" }] } },
+        { url: "/api/v1/assets/HYD-1", payload: { asset_uid: "HYD-1" } },
+        { url: "/api/v1/work-orders/WO-10", payload: { wo_number: "WO-10" } },
+        { url: "/api/v1/task-definitions", payload: { items: [{ code: "HYD_FLOW" }] } },
+      ];
+      for (const entry of urls) {
+        await cacheAssetResponse(entry.url, entry.payload);
+      }
+
       vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
 
-      const resp = await apiFetch(url);
-      expect(resp.status).toBe(200);
-      expect(resp.headers.get("X-CityWater-Cache")).toBe("idb");
-      const body = await resp.json();
-      expect(body.items[0].asset_uid).toBe("HYD-1");
+      for (const entry of urls) {
+        const resp = await apiFetch(entry.url);
+        expect(resp.status).toBe(200);
+        expect(resp.headers.get("X-CityWater-Cache")).toBe("idb");
+        expect(await resp.json()).toEqual(entry.payload);
+      }
 
-      // Switching tenants must NEVER serve Tenant A's cached assets.
+      // Switching tenants must NEVER serve Tenant A's cached data.
       setActiveSessionOwner({ tenantSlug: "beta", userId: 2 });
-      await expect(apiFetch(url)).rejects.toThrow("offline");
+      await expect(apiFetch(urls[0].url)).rejects.toThrow("offline");
     });
 
     it("never queues credential or invitation endpoints while offline", async () => {
+      setActiveSessionOwner({ tenantSlug: "acme", userId: 1 });
       vi.stubGlobal("navigator", { onLine: false });
       const fetchMock = vi.fn().mockRejectedValue(new Error("offline"));
       vi.stubGlobal("fetch", fetchMock);
@@ -150,6 +208,7 @@ describe("apiClient", () => {
     });
 
     it("throws OfflineQueuedError from apiJson when a mutation is queued offline", async () => {
+      setActiveSessionOwner({ tenantSlug: "acme", userId: 1 });
       vi.stubGlobal("navigator", { onLine: false });
       vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("should not be called")));
 
@@ -197,6 +256,7 @@ describe("apiClient", () => {
     });
 
     it("does not enqueue when online", async () => {
+      setActiveSessionOwner({ tenantSlug: "acme", userId: 1 });
       vi.stubGlobal("navigator", { onLine: true });
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", { status: 201 })));
       await apiFetch("/api/v1/work-orders", {
@@ -207,9 +267,10 @@ describe("apiClient", () => {
     });
 
     it("rethrows when fetch fails on a non-cacheable URL", async () => {
+      setActiveSessionOwner({ tenantSlug: "acme", userId: 1 });
       vi.stubGlobal("navigator", { onLine: true });
       vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
-      await expect(apiFetch("/api/v1/work-orders/WO-99")).rejects.toThrow("offline");
+      await expect(apiFetch("/api/v1/reports")).rejects.toThrow("offline");
     });
   });
 });

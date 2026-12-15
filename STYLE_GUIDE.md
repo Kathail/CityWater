@@ -240,14 +240,23 @@ defaults; `@layer components` defines the reusable atoms.
     color: theme("colors.slate.100");
     border-color: theme("colors.slate.700");
   }
-  input::placeholder, textarea::placeholder { color: theme("colors.slate.500"); }
-  input:focus, select:focus, textarea:focus {
-    outline: none;
+  input::placeholder, textarea::placeholder { color: theme("colors.slate.400"); }
+  :focus-visible {
+    outline: 2px solid theme("colors.signal.DEFAULT");
+    outline-offset: 2px;
+  }
+  input:not([type="checkbox"]):not([type="radio"]):focus,
+  select:focus,
+  textarea:focus {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
     border-color: theme("colors.signal.DEFAULT");
     box-shadow: 0 0 0 1px theme("colors.signal.DEFAULT" / 60%);
   }
-  /* Native date picker icon — invisible on dark; tint cyan */
-  input[type="date"]::-webkit-calendar-picker-indicator {
+  /* Native date/time picker icons — invisible on dark; tint cyan */
+  input[type="date"]::-webkit-calendar-picker-indicator,
+  input[type="datetime-local"]::-webkit-calendar-picker-indicator,
+  input[type="time"]::-webkit-calendar-picker-indicator {
     filter: invert(0.85) sepia(0.3) saturate(3) hue-rotate(150deg);
   }
 
@@ -269,25 +278,23 @@ defaults; `@layer components` defines the reusable atoms.
 @layer components {
   /* Section labels — the most-used atom */
   .section-label        { @apply font-mono text-[11px] uppercase tracking-[0.18em] text-slate-400; }
-  .section-label-strong { @apply font-mono text-[11px] uppercase tracking-[0.22em] text-slate-300; }
-  .section-label-signal { @apply font-mono text-[11px] uppercase tracking-[0.22em] text-signal; }
+  .section-label-strong { @apply font-mono text-[10px] uppercase tracking-[0.22em] text-slate-300; }
+  .section-label-signal { @apply font-mono text-[10px] uppercase tracking-[0.22em] text-signal; }
 
   /* Hairline rules — replace solid borders for soft grouping */
   .hairline    { @apply border-dashed border-slate-800; }
-  .hairline-b  { @apply border-b border-dashed border-slate-800; }
-  .hairline-t  { @apply border-t border-dashed border-slate-800; }
 
   /* Console panels — the standard surface */
   .console-panel        { @apply overflow-hidden rounded-md border border-slate-800/80 bg-slate-950/40; }
   .console-panel-header { @apply flex items-baseline justify-between border-b border-dashed border-slate-800 px-4 py-2.5; }
 
   .surface         { @apply rounded border border-slate-800 bg-slate-900; }
-  .surface-strong  { @apply rounded border border-slate-700 bg-slate-900; }
 
   .input {
     @apply mt-1 block w-full rounded border border-slate-700 bg-slate-900
-      px-2 py-1 text-sm text-slate-100 placeholder-slate-500
-      focus:border-signal focus:outline-none focus:ring-1 focus:ring-signal/40;
+      px-2 py-1 text-sm text-slate-100 placeholder-slate-400
+      focus:border-signal focus:outline-2 focus:outline-offset-2 focus:outline-transparent
+      focus:ring-1 focus:ring-signal/40;
   }
 
   /* Optional: faint dot grid backdrop. Apply to a relative-positioned
@@ -297,9 +304,6 @@ defaults; `@layer components` defines the reusable atoms.
     background-size: 32px 32px;
     @apply pointer-events-none fixed inset-0 z-0 opacity-[0.06];
   }
-
-  /* Hero numerals — single editorial moment per page */
-  .hero-numeral { @apply font-display tabular-nums leading-none; }
 
   /* Buttons — operations console treatment, no chunky shadows */
   .btn-primary {
@@ -324,7 +328,21 @@ defaults; `@layer components` defines the reusable atoms.
   }
   .btn-sm { @apply px-2 py-1 text-xs; }
 }
+
+@media (pointer: coarse) {
+  .btn-primary, .btn-secondary, .btn-danger, .btn-ghost, .input {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; }
+  .animate-pulse-soft, .animate-ping-slow, .animate-pulse, .animate-spin { animation: none !important; }
+  .animate-arc-draw { animation: none !important; stroke-dashoffset: var(--arc-target); }
+}
 ```
+
+> **Accessibility notes:** Global `:focus-visible` uses a 2px `signal` outline with 2px offset. Text inputs use `outline: 2px solid transparent` on `:focus` so Windows High Contrast (`forced-colors: active`) retains a visible ring, while checkboxes and radios keep the global `:focus-visible` outline. `@media (pointer: coarse)` enforces 44px minimum touch targets on buttons and inputs for gloved field crews, and `@media print` strips chrome and inverts surfaces for field packets.
 
 ---
 
@@ -377,7 +395,7 @@ under it.
 <section className="rounded-md border border-slate-800 bg-slate-900/60 p-4">
   <header className="mb-3 flex items-baseline justify-between
                      border-b border-dashed border-slate-800 pb-2">
-    <h3 className="section-label-strong">North Maintenance District</h3>
+    <h2 className="section-label-strong">North Maintenance District</h2>
     <span className="font-mono text-[11px] tabular-nums text-slate-400">3</span>
   </header>
   {/* ... */}
@@ -416,7 +434,9 @@ under it.
 ## 8. Motion
 
 Three animations are pre-baked. **Use them sparingly** — at most one
-animated element per screen.
+animated element per screen. All motion and UI transitions are
+automatically suppressed under `@media (prefers-reduced-motion: reduce)`
+(including `.animate-spin` and SVG arc draw-in).
 
 ```css
 animate-pulse-soft   /* opacity 1 ↔ 0.5, 2s — for dimmed background dots */

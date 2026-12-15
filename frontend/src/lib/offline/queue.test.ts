@@ -12,8 +12,11 @@ import {
 } from "./queue";
 import { setActiveSessionOwner } from "./sessionOwner";
 
+const DEFAULT_OWNER = { tenantSlug: "acme", userId: 1 };
+
 beforeEach(async () => {
-  setActiveSessionOwner(null);
+  document.cookie = "XSRF-TOKEN=test-csrf-token";
+  setActiveSessionOwner(DEFAULT_OWNER);
   // Wipe any state from a previous test before resetting the singleton.
   await clearMutations().catch(() => {});
   _resetDBForTests();
@@ -23,12 +26,48 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  document.cookie = "XSRF-TOKEN=; max-age=0";
   setActiveSessionOwner(null);
   vi.unstubAllGlobals();
 });
 
 describe("offline mutation queue", () => {
-  it("enqueueMutation persists records with status='queued'", async () => {
+  it("fails closed: refuses enqueueMutation and hides records when no active session owner is set", async () => {
+    setActiveSessionOwner(null);
+    await expect(
+      enqueueMutation({
+        method: "POST",
+        url: "/api/v1/work-orders",
+        body: JSON.stringify({ title: "Unscoped" }),
+        contentType: "application/json",
+      }),
+    ).rejects.toThrow(/active authenticated session/i);
+
+    // Even if a legacy unscoped row exists in IDB without tenantSlug/userId,
+    // belongsToActiveOwner must NEVER expose or replay it.
+    const db = await getDB();
+    await db.add("mutations", {
+      method: "POST",
+      url: "/api/v1/work-orders",
+      body: "{}",
+      contentType: "application/json",
+      enqueuedAt: Date.now(),
+      attempts: 0,
+      status: "queued",
+    });
+
+    expect(await listMutations()).toHaveLength(0);
+    setActiveSessionOwner(DEFAULT_OWNER);
+    expect(await listMutations()).toHaveLength(0);
+
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await drainQueue();
+    expect(result.replayed).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("enqueueMutation persists records with status='queued' stamped with active owner", async () => {
     await enqueueMutation({
       method: "POST",
       url: "/api/v1/work-orders",
@@ -39,6 +78,8 @@ describe("offline mutation queue", () => {
     expect(all).toHaveLength(1);
     expect(all[0].method).toBe("POST");
     expect(all[0].status).toBe("queued");
+    expect(all[0].tenantSlug).toBe("acme");
+    expect(all[0].userId).toBe(1);
     expect(all[0].body).toContain("Fix it");
   });
 
@@ -78,7 +119,73 @@ describe("offline mutation queue", () => {
     expect(await listMutations()).toHaveLength(0);
   });
 
-  it("drainQueue marks 4xx replies as conflict and keeps the entry", async () => {
+  it("drainQueue refreshes CSRF via /api/v1/auth/me when XSRF-TOKEN cookie is missing", async () => {
+    document.cookie = "XSRF-TOKEN=; max-age=0";
+    await enqueueMutation({
+      method: "POST",
+      url: "/api/v1/work-orders",
+      body: JSON.stringify({ title: "Needs CSRF" }),
+      contentType: "application/json",
+    });
+
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url === "/api/v1/auth/me") {
+        document.cookie = "XSRF-TOKEN=refreshed-csrf";
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 201 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await drainQueue();
+    expect(result.replayed).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/auth/me");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/work-orders");
+    const replayHeaders = (fetchMock.mock.calls[1][1] as RequestInit).headers as Record<
+      string,
+      string
+    >;
+    expect(replayHeaders["X-CSRFToken"]).toBe("refreshed-csrf");
+  });
+
+  it("drainQueue halts immediately on 401, reverts item to queued (not conflict), and dispatches unauthorized", async () => {
+    await enqueueMutation({
+      method: "POST",
+      url: "/api/v1/work-orders",
+      body: JSON.stringify({ title: "First" }),
+      contentType: "application/json",
+    });
+    await enqueueMutation({
+      method: "POST",
+      url: "/api/v1/comments",
+      body: JSON.stringify({ body: "Second" }),
+      contentType: "application/json",
+    });
+
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 401 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const unauthListener = vi.fn();
+    window.addEventListener("citywater:unauthorized", unauthListener);
+    try {
+      const result = await drainQueue();
+      expect(result.replayed).toBe(0);
+      expect(result.conflict).toBe(0);
+      expect(result.remaining).toBe(2);
+      // Must NOT burn through the second item after hitting 401.
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(unauthListener).toHaveBeenCalledTimes(1);
+
+      const remaining = await listMutations();
+      expect(remaining).toHaveLength(2);
+      expect(remaining.every((m) => m.status === "queued")).toBe(true);
+    } finally {
+      window.removeEventListener("citywater:unauthorized", unauthListener);
+    }
+  });
+
+  it("drainQueue marks non-401 4xx replies as conflict and extracts JSON error.message cleanly", async () => {
     await enqueueMutation({
       method: "POST",
       url: "/api/v1/work-orders",
@@ -87,7 +194,14 @@ describe("offline mutation queue", () => {
     });
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(new Response("conflict body", { status: 409 })),
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            error: { code: "invalid_state", message: "Work order is completed" },
+          }),
+          { status: 409, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
     );
 
     const result = await drainQueue();
@@ -97,22 +211,33 @@ describe("offline mutation queue", () => {
     expect(remaining).toHaveLength(1);
     expect(remaining[0].status).toBe("conflict");
     expect(remaining[0].errorStatus).toBe(409);
+    expect(remaining[0].errorMessage).toBe("Work order is completed");
   });
 
-  it("drainQueue keeps 5xx entries queued for the next attempt", async () => {
+  it("drainQueue keeps 5xx entries queued for the next attempt and avoids storing raw HTML", async () => {
     await enqueueMutation({
       method: "POST",
       url: "/api/v1/work-orders",
       body: "{}",
       contentType: "application/json",
     });
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("oops", { status: 503 })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response("<html><body>503 Service Unavailable</body></html>", {
+          status: 503,
+          statusText: "Service Unavailable",
+          headers: { "Content-Type": "text/html" },
+        }),
+      ),
+    );
 
     await drainQueue();
     const remaining = await listMutations();
     expect(remaining).toHaveLength(1);
     expect(remaining[0].status).toBe("queued");
     expect(remaining[0].attempts).toBe(1);
+    expect(remaining[0].errorMessage).toBe("Service Unavailable");
   });
 
   it("subscribeQueue notifies on enqueue", async () => {
@@ -156,6 +281,32 @@ describe("offline mutation queue", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("aborts mid-drain immediately if session owner logs out or switches", async () => {
+    await enqueueMutation({
+      method: "POST",
+      url: "/api/v1/work-orders",
+      body: JSON.stringify({ title: "First" }),
+      contentType: "application/json",
+    });
+    await enqueueMutation({
+      method: "POST",
+      url: "/api/v1/comments",
+      body: JSON.stringify({ body: "Second" }),
+      contentType: "application/json",
+    });
+
+    const fetchMock = vi.fn().mockImplementation(async () => {
+      // Simulate user logging out while first mutation is in flight.
+      setActiveSessionOwner(null);
+      return new Response("{}", { status: 201 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await drainQueue();
+    expect(result.replayed).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("serializes concurrent drainQueue calls via singleton lock", async () => {
     await enqueueMutation({
       method: "POST",
@@ -163,12 +314,14 @@ describe("offline mutation queue", () => {
       body: "{}",
       contentType: "application/json",
     });
-    const fetchMock = vi.fn().mockImplementation(
-      () =>
-        new Promise((resolve) =>
-          setTimeout(() => resolve(new Response("{}", { status: 201 })), 20),
-        ),
-    );
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve(new Response("{}", { status: 201 })), 20),
+          ),
+      );
     vi.stubGlobal("fetch", fetchMock);
 
     const [r1, r2] = await Promise.all([drainQueue(), drainQueue()]);
@@ -215,6 +368,8 @@ describe("offline mutation queue", () => {
       url: "/api/v1/work-orders",
       body: "{}",
       contentType: "application/json",
+      tenantSlug: DEFAULT_OWNER.tenantSlug,
+      userId: DEFAULT_OWNER.userId,
       enqueuedAt: Date.now() - 120_000,
       inFlightSince: Date.now() - 120_000,
       attempts: 0,

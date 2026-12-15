@@ -15,16 +15,22 @@ export function ImportDialog({ onClose }: Props) {
   const [file, setFile] = useState<File | null>(null);
   const [onConflict, setOnConflict] = useState<"skip" | "update">("skip");
   const [dryRun, setDryRun] = useState(false);
+  const [lastWasDryRun, setLastWasDryRun] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const upload = useMutation<ImportResult, Error>({
-    mutationFn: () => {
+  const upload = useMutation<ImportResult, Error, boolean>({
+    mutationFn: (isDryRun) => {
       if (!file) throw new Error("Pick a file first");
-      return importAssets({ file, on_conflict: onConflict, dry_run: dryRun });
+      return importAssets({ file, on_conflict: onConflict, dry_run: isDryRun });
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["assets"] });
-      queryClient.invalidateQueries({ queryKey: ["asset"] });
+    onSuccess: (_data, isDryRun) => {
+      setLastWasDryRun(isDryRun);
+      if (!isDryRun) {
+        queryClient.invalidateQueries({ queryKey: ["assets"] });
+        queryClient.invalidateQueries({ queryKey: ["asset"] });
+        queryClient.invalidateQueries({ queryKey: ["tile-layers"] });
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      }
     },
     onError: (err) => setErrorMessage(translateApiError(err)),
   });
@@ -32,16 +38,11 @@ export function ImportDialog({ onClose }: Props) {
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     setErrorMessage(null);
-    upload.mutate();
+    upload.mutate(dryRun);
   }
 
   return (
-    <Modal
-      open
-      onClose={onClose}
-      title="Import assets"
-      dismissible={!upload.isPending}
-    >
+    <Modal open onClose={onClose} title="Import assets" dismissible={!upload.isPending}>
       <form onSubmit={onSubmit} className="space-y-3">
         <p className="text-xs text-slate-400">
           CSV (Point-only) or GeoJSON FeatureCollection. Max 10 MB.
@@ -80,7 +81,7 @@ export function ImportDialog({ onClose }: Props) {
         {upload.data && (
           <div className="rounded border border-slate-800 bg-slate-800/50 p-3 space-y-2">
             <p className="text-sm font-medium text-slate-100">
-              {dryRun ? "Dry-run result" : "Import complete"}
+              {lastWasDryRun ? "Dry-run result" : "Import complete"}
             </p>
             <ul className="text-sm text-slate-200">
               <li>Created: {upload.data.summary.created}</li>
@@ -111,9 +112,22 @@ export function ImportDialog({ onClose }: Props) {
           <Button type="button" variant="ghost" onClick={onClose}>
             {upload.data ? "Close" : "Cancel"}
           </Button>
+          {upload.data && lastWasDryRun && (
+            <Button
+              type="button"
+              disabled={!file || upload.isPending}
+              onClick={() => {
+                setErrorMessage(null);
+                setDryRun(false);
+                upload.mutate(false);
+              }}
+            >
+              {upload.isPending ? "Importing…" : "Run real import"}
+            </Button>
+          )}
           {!upload.data && (
             <Button type="submit" disabled={!file || upload.isPending}>
-              {upload.isPending ? "Uploading…" : "Import"}
+              {upload.isPending ? "Uploading…" : dryRun ? "Run dry-run" : "Import"}
             </Button>
           )}
         </div>

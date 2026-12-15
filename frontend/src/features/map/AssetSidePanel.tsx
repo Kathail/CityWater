@@ -1,4 +1,5 @@
 import { Link, useParams } from "react-router-dom";
+import { PRIORITY_TEXT } from "../../lib/theme";
 
 export type ClickedFeature =
   | {
@@ -114,6 +115,20 @@ export function AssetSidePanel({ feature, onClose }: Props) {
         <Tag label="Condition" value={feature.condition ?? "—"} />
       </dl>
       <div className="mt-4 flex flex-col gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Link
+            to={`/${encSlug}/work-orders?new=1&asset_uid=${encodeURIComponent(feature.asset_uid)}`}
+            className="btn-primary btn-sm"
+          >
+            + Create WO
+          </Link>
+          <Link
+            to={`/${encSlug}/inspections?new=1&asset_uid=${encodeURIComponent(feature.asset_uid)}`}
+            className="btn-secondary btn-sm"
+          >
+            + Log inspection
+          </Link>
+        </div>
         <Link
           to={`/${encSlug}/assets/${encodeURIComponent(feature.asset_uid)}`}
           className="text-sm text-signal hover:text-cyan-100 hover:underline"
@@ -148,7 +163,7 @@ function PanelShell({
       // edge-to-edge (minus 8px) anchored bottom, max-height 60vh with
       // overflow-y so a long body still scrolls within the sheet
       // instead of pushing the map off-screen.
-      className="absolute inset-x-2 bottom-2 z-10 max-h-[60vh] overflow-y-auto rounded-md border border-slate-700 bg-slate-900 p-4 md:inset-x-auto md:bottom-auto md:right-4 md:top-16 md:max-h-none md:w-80 md:overflow-visible"
+      className="absolute inset-x-2 bottom-2 z-10 max-h-[60vh] overflow-y-auto rounded-md border border-slate-700 bg-slate-900 p-4 md:inset-x-auto md:bottom-auto md:right-4 md:top-16 md:max-h-[calc(100%-5rem)] md:w-80 md:overflow-y-auto"
       role="region"
       aria-label="Selected feature"
     >
@@ -184,13 +199,7 @@ function Tag({
   valueNode?: React.ReactNode;
   priority?: string;
 }) {
-  const palette: Record<string, string> = {
-    emergency: "text-rose-300",
-    high: "text-amber-300",
-    normal: "text-cyan-100",
-    low: "text-slate-400",
-  };
-  const cls = priority ? (palette[priority] ?? "text-slate-100") : "text-slate-100";
+  const cls = priority ? (PRIORITY_TEXT[priority] ?? "text-slate-100") : "text-slate-100";
   return (
     <>
       <dt className="text-slate-400">{label}</dt>

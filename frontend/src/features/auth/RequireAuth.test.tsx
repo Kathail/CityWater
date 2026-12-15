@@ -59,6 +59,7 @@ describe("RequireAuth", () => {
         new Response(
           JSON.stringify({
             user: {
+              id: 1,
               user_uid: "u1",
               email: "a@acme.io",
               full_name: "A",

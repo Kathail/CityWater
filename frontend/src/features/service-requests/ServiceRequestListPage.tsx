@@ -10,7 +10,8 @@ import { RowActions } from "../../components/RowActions";
 import { EmptyState, ErrorState, LoadingState } from "../../components/States";
 import { StatusPill } from "../../components/StatusPill";
 import { SummaryBar } from "../../components/SummaryBar";
-import { showToast } from "../../lib/toast";
+import { dismissToast, showToast } from "../../lib/toast";
+import { isOfflineQueuedError } from "../../lib/apiClient";
 import { formatDateTime } from "../../lib/format";
 import { translateApiError } from "../../lib/translateApiError";
 import { BulkDispatchDialog } from "./BulkDispatchDialog";
@@ -28,6 +29,7 @@ import { useServiceRequests } from "./hooks";
 import { SR_PRIORITY_TONE as PRIORITY_TONE, SR_STATUS_TONE as STATUS_TONE } from "./tones";
 
 const STATUSES: SrStatus[] = ["new", "triaged", "dispatched", "closed", "duplicate"];
+const PRIORITIES: SrPriority[] = ["low", "normal", "high", "emergency"];
 const DOMAINS: SrDomain[] = ["water", "sewer", "storm"];
 const CATEGORIES: SrCategory[] = [
   "low_pressure",
@@ -46,48 +48,45 @@ const ATTENTION_STATUSES: SrStatus[] = ["new", "triaged"];
 
 export function ServiceRequestListPage() {
   const { slug } = useParams<{ slug: string }>();
+  const encSlug = encodeURIComponent(slug ?? "");
   const [search, setSearch] = useSearchParams();
   const [intakeOpen, setIntakeOpen] = useState(false);
   const [pendingQ, setPendingQ] = useState(search.get("q") ?? "");
   const queryClient = useQueryClient();
 
+  // Keep search input synced when URL changes (e.g. Clear filters or back/forward).
+  useEffect(() => {
+    setPendingQ(search.get("q") ?? "");
+  }, [search]);
+
   // Default scope: "needs attention" — anything new or triaged.
-  // Exception: when filtered by asset, show all history by default since
-  // the user's intent is "everything that's ever happened on this
-  // asset", not just the active queue.
+  // Exception: when filtered by asset, show all history by default.
   const assetUidFilter = search.get("asset_uid") || undefined;
   const scope =
     (search.get("scope") as "attention" | "all") ?? (assetUidFilter ? "all" : "attention");
+  const explicitStatus = (search.get("status") as SrStatus) || undefined;
+  const priorityFilter = (search.get("priority") as SrPriority) || undefined;
+  const sinceFilter = search.get("since") || undefined;
+
+  const rawPage = Number.parseInt(search.get("page") ?? "1", 10);
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
 
   const params: ServiceRequestListParams = {
-    status: (search.get("status") as SrStatus) || undefined,
+    status: explicitStatus,
+    status_in: !explicitStatus && scope === "attention" ? ATTENTION_STATUSES.join(",") : undefined,
+    priority: priorityFilter,
     category: (search.get("category") as SrCategory) || undefined,
     domain: (search.get("domain") as SrDomain) || undefined,
-    asset_uid: search.get("asset_uid") || undefined,
-    since: search.get("since") || undefined,
+    asset_uid: assetUidFilter,
+    since: sinceFilter,
     q: search.get("q") || undefined,
-    page: Number(search.get("page") ?? 1),
+    page,
     page_size: 50,
   };
 
   const query = useServiceRequests(params);
 
-  // Client-side priority filter — backend list endpoint doesn't accept
-  // `priority` yet, but the dashboard's "by priority" segments deep-link
-  // into us with ?priority=X. Apply it here so those links actually do
-  // something. When the backend grows the param, swap to server-side.
-  const priorityFilter = (search.get("priority") as SrPriority) || undefined;
-
-  const visibleItems = useMemo(() => {
-    let items = query.data?.items ?? [];
-    if (scope === "attention" && !params.status) {
-      items = items.filter((sr) => ATTENTION_STATUSES.includes(sr.status));
-    }
-    if (priorityFilter) {
-      items = items.filter((sr) => sr.priority === priorityFilter);
-    }
-    return items;
-  }, [query.data, scope, params.status, priorityFilter]);
+  const visibleItems = useMemo(() => query.data?.items ?? [], [query.data]);
 
   const summary = useMemo(() => {
     const items = query.data?.items ?? [];
@@ -117,21 +116,27 @@ export function ServiceRequestListPage() {
     setPendingQ("");
   }
 
-  // Quick-triage from the row menu — sets status to "triaged" without
-  // having to open the SR. Type narrows to mutable statuses (we never
-  // transition to "dispatched" here — that happens via the SR detail's
-  // Dispatch dialog which also creates the linked WO).
   type MutableSrStatus = "new" | "triaged" | "closed" | "duplicate";
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const pendingTimersRef = useRef<Set<number>>(new Set());
+  type PendingDeferred = {
+    timer: number;
+    toastId: number;
+    commit: () => void;
+  };
+  const pendingDeferredRef = useRef<Set<PendingDeferred>>(new Set());
 
-  // Cancel any deferred toast-undo timers on unmount (e.g. navigation or
-  // sign-out) so mutations never fire after leaving the page.
+  // On unmount, flush any un-cancelled deferred mutations so a user who clicks
+  // "Close" and immediately navigates doesn't silently lose their edit, and
+  // dismiss the undo toast cleanly.
   useEffect(() => {
-    const timers = pendingTimersRef.current;
+    const entries = pendingDeferredRef.current;
     return () => {
-      for (const id of timers) window.clearTimeout(id);
-      timers.clear();
+      for (const entry of entries) {
+        window.clearTimeout(entry.timer);
+        dismissToast(entry.toastId);
+        entry.commit();
+      }
+      entries.clear();
     };
   }, []);
 
@@ -143,68 +148,78 @@ export function ServiceRequestListPage() {
       queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
-    onError: (e) => setErrorMessage(translateApiError(e)),
+    onError: (e) => {
+      if (isOfflineQueuedError(e)) {
+        setErrorMessage(null);
+        showToast({ tone: "info", message: e.message });
+        return;
+      }
+      setErrorMessage(translateApiError(e));
+    },
   });
 
-  /**
-   * Defer the mutation by 4s so a toast undo can cancel it before any
-   * network commit. Avoids the round-trip + state-flip + compensating
-   * mutate dance that "fire then undo" would require, while preserving
-   * the instant feel: the user sees the row gone from the active list
-   * (because the cache already hides closed SRs in the active scope —
-   * see scope filter above) the moment they click.
-   */
   function deferMutate(sr: string, status: MutableSrStatus, label: string) {
     let cancelled = false;
-    const timer = window.setTimeout(() => {
-      pendingTimersRef.current.delete(timer);
+    const commit = () => {
       if (!cancelled) update.mutate({ sr, status });
+    };
+    const entry: PendingDeferred = {
+      timer: 0,
+      toastId: 0,
+      commit,
+    };
+    entry.timer = window.setTimeout(() => {
+      pendingDeferredRef.current.delete(entry);
+      commit();
     }, 4000);
-    pendingTimersRef.current.add(timer);
-    showToast({
+    entry.toastId = showToast({
       message: `${sr} ${label}.`,
       tone: "success",
       ttl: 4000,
       undo: () => {
         cancelled = true;
-        window.clearTimeout(timer);
-        pendingTimersRef.current.delete(timer);
+        window.clearTimeout(entry.timer);
+        pendingDeferredRef.current.delete(entry);
       },
     });
+    pendingDeferredRef.current.add(entry);
   }
 
-  /**
-   * Same defer-then-undo pattern as deferMutate, but for a batch. One
-   * toast summarises the batch; one undo cancels the whole set. Used
-   * by the bulk action bar so triaging 12 SRs is one action with one
-   * undo, not 12 toasts.
-   */
   function deferBulk(srs: string[], status: MutableSrStatus, label: string) {
     if (srs.length === 0) return;
     let cancelled = false;
-    const timer = window.setTimeout(() => {
-      pendingTimersRef.current.delete(timer);
+    const commit = () => {
       if (cancelled) return;
       for (const sr of srs) update.mutate({ sr, status });
+    };
+    const entry: PendingDeferred = {
+      timer: 0,
+      toastId: 0,
+      commit,
+    };
+    entry.timer = window.setTimeout(() => {
+      pendingDeferredRef.current.delete(entry);
+      commit();
     }, 4000);
-    pendingTimersRef.current.add(timer);
-    showToast({
+    entry.toastId = showToast({
       message: `${srs.length} request${srs.length === 1 ? "" : "s"} ${label}.`,
       tone: "success",
       ttl: 4000,
       undo: () => {
         cancelled = true;
-        window.clearTimeout(timer);
-        pendingTimersRef.current.delete(timer);
+        window.clearTimeout(entry.timer);
+        pendingDeferredRef.current.delete(entry);
       },
     });
+    pendingDeferredRef.current.add(entry);
     setSelected(new Set());
   }
 
   const { user } = useAuth();
-  const canDispatch = !!user?.roles.some(
-    (r) => r.code === "admin" || r.code === "supervisor",
+  const canIntake = !!user?.roles.some((r) =>
+    ["admin", "supervisor", "dispatcher", "tech"].includes(r.code),
   );
+  const canDispatch = !!user?.roles.some((r) => r.code === "admin" || r.code === "supervisor");
 
   // Bulk-dispatch dialog. Only one phase of bulk action runs at a time
   // (the deferred-mutate triage actions and the dispatch dialog are
@@ -240,15 +255,39 @@ export function ServiceRequestListPage() {
     params.category ||
     params.domain ||
     params.q ||
-    priorityFilter
+    priorityFilter ||
+    sinceFilter ||
+    assetUidFilter
   );
+
+  const activeChips: { key: string; label: string; value: string; href?: string }[] = [];
+  if (assetUidFilter) {
+    activeChips.push({
+      key: "asset_uid",
+      label: "Asset",
+      value: assetUidFilter,
+      href: `/${encSlug}/assets/${encodeURIComponent(assetUidFilter)}`,
+    });
+  }
+  if (priorityFilter) {
+    activeChips.push({ key: "priority", label: "Priority", value: priorityFilter });
+  }
+  if (sinceFilter) {
+    activeChips.push({
+      key: "since",
+      label: "Since",
+      value: formatDateTime(sinceFilter) || sinceFilter,
+    });
+  }
 
   return (
     <div className="p-4 sm:p-8 space-y-4">
       <PageHeader
         eyebrow="Citizen intake"
         title="Service requests"
-        trailing={<Button onClick={() => setIntakeOpen(true)}>New intake</Button>}
+        trailing={
+          canIntake ? <Button onClick={() => setIntakeOpen(true)}>New intake</Button> : undefined
+        }
       />
 
       <SummaryBar>
@@ -283,22 +322,46 @@ export function ServiceRequestListPage() {
         <SummaryBar.Stat label="Total" value={query.data?.total ?? 0} tone="muted" />
       </SummaryBar>
 
-      {assetUidFilter && (
-        <div className="flex items-center gap-2 rounded border border-signal/30 bg-signal/5 px-3 py-2 text-xs">
-          <span className="section-label">Filtered by asset</span>
-          <Link
-            to={`/${slug}/assets/${assetUidFilter}`}
-            className="font-mono text-slate-100 hover:text-cyan-200 hover:underline"
-          >
-            {assetUidFilter}
-          </Link>
+      {activeChips.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded border border-signal/30 bg-signal/5 px-3 py-2 text-xs">
+          {activeChips.map((chip) => (
+            <span
+              key={chip.key}
+              className="inline-flex items-center gap-1.5 rounded border border-slate-700 bg-slate-900 px-2 py-0.5"
+            >
+              <span className="section-label">{chip.label}:</span>
+              {chip.href ? (
+                <Link
+                  to={chip.href}
+                  className="font-mono text-slate-100 hover:text-cyan-200 hover:underline"
+                >
+                  {chip.value}
+                </Link>
+              ) : (
+                <span className="font-mono text-slate-100">{chip.value}</span>
+              )}
+              <button
+                type="button"
+                aria-label={`Clear ${chip.label} filter`}
+                onClick={() => setParam(chip.key, null)}
+                className="ml-1 text-slate-400 hover:text-slate-100"
+              >
+                ✕
+              </button>
+            </span>
+          ))}
           <span className="flex-1" />
           <button
             type="button"
-            onClick={() => setParam("asset_uid", null)}
+            onClick={() => {
+              const next = new URLSearchParams(search);
+              for (const chip of activeChips) next.delete(chip.key);
+              next.set("page", "1");
+              setSearch(next);
+            }}
             className="rounded border border-slate-700 px-2 py-0.5 text-[11px] uppercase tracking-wider text-slate-400 hover:border-slate-500 hover:text-slate-200"
           >
-            Clear
+            Clear all
           </button>
         </div>
       )}
@@ -319,6 +382,21 @@ export function ServiceRequestListPage() {
             {STATUSES.map((s) => (
               <option key={s} value={s}>
                 {s}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span className="block text-slate-300">Priority</span>
+          <select
+            value={priorityFilter ?? ""}
+            onChange={(e) => setParam("priority", e.target.value || null)}
+            className="mt-1 rounded border border-slate-700 px-2 py-1"
+          >
+            <option value="">Any</option>
+            {PRIORITIES.map((p) => (
+              <option key={p} value={p}>
+                {p}
               </option>
             ))}
           </select>
@@ -373,24 +451,19 @@ export function ServiceRequestListPage() {
         </form>
       </div>
 
-      {/* Bulk action bar — only renders when there's a selection. The
-          actions hit `deferBulk` so the same toast+undo pattern as the
-          row-action menu applies; one undo click cancels every queued
-          mutation. */}
-      {selected.size > 0 && (
+      {/* Bulk action bar — only renders when there's a selection and user can triage/dispatch. */}
+      {canDispatch && selected.size > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-signal/30 bg-signal/5 px-3 py-2 text-sm text-slate-100">
           <span className="font-medium">{selected.size} selected</span>
           <span className="flex-1" />
-          {canDispatch && (
-            <button
-              type="button"
-              onClick={() => setBulkDispatchOpen(true)}
-              className="rounded border border-signal/50 bg-signal/10 px-2 py-1 text-xs text-signal hover:border-signal hover:bg-signal/20"
-              title="Create one work order per selected SR using shared defaults"
-            >
-              Dispatch {selected.size}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setBulkDispatchOpen(true)}
+            className="rounded border border-signal/50 bg-signal/10 px-2 py-1 text-xs text-signal hover:border-signal hover:bg-signal/20"
+            title="Create one work order per selected SR using shared defaults"
+          >
+            Dispatch {selected.size}
+          </button>
           <button
             type="button"
             onClick={() => deferBulk([...selected], "triaged", "marked triaged")}
@@ -430,26 +503,47 @@ export function ServiceRequestListPage() {
         <table className="w-full text-sm">
           <thead className="bg-slate-800/50 text-left text-xs uppercase text-slate-400">
             <tr>
-              <th scope="col" className="w-8 px-3 py-2">
-                <input
-                  type="checkbox"
-                  aria-label="Select all"
-                  checked={
-                    visibleItems.length > 0 && visibleItems.every((s) => selected.has(s.sr_number))
-                  }
-                  onChange={toggleSelectAllVisible}
-                  className="h-4 w-4"
-                />
+              {canDispatch && (
+                <th scope="col" className="w-8 px-3 py-2">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all"
+                    checked={
+                      visibleItems.length > 0 &&
+                      visibleItems.every((s) => selected.has(s.sr_number))
+                    }
+                    onChange={toggleSelectAllVisible}
+                    className="h-4 w-4"
+                  />
+                </th>
+              )}
+              <th scope="col" className="px-3 py-2">
+                Number
               </th>
-              <th scope="col" className="px-3 py-2">Number</th>
-              <th scope="col" className="px-3 py-2">Status</th>
-              <th scope="col" className="px-3 py-2">Priority</th>
-              <th scope="col" className="px-3 py-2">Category</th>
-              <th scope="col" className="px-3 py-2">Domain</th>
-              <th scope="col" className="px-3 py-2">Caller</th>
-              <th scope="col" className="px-3 py-2">Address</th>
-              <th scope="col" className="px-3 py-2">Reported</th>
-              <th scope="col" className="px-3 py-2">WO</th>
+              <th scope="col" className="px-3 py-2">
+                Status
+              </th>
+              <th scope="col" className="px-3 py-2">
+                Priority
+              </th>
+              <th scope="col" className="px-3 py-2">
+                Category
+              </th>
+              <th scope="col" className="px-3 py-2">
+                Domain
+              </th>
+              <th scope="col" className="px-3 py-2">
+                Caller
+              </th>
+              <th scope="col" className="px-3 py-2">
+                Address
+              </th>
+              <th scope="col" className="px-3 py-2">
+                Reported
+              </th>
+              <th scope="col" className="px-3 py-2">
+                WO
+              </th>
               <th scope="col" className="px-3 py-2 text-right">
                 <span className="sr-only">Actions</span>
               </th>
@@ -458,30 +552,33 @@ export function ServiceRequestListPage() {
           <tbody className="divide-y divide-slate-800">
             {query.isLoading && (
               <tr>
-                <td colSpan={11} className="p-0">
+                <td colSpan={canDispatch ? 11 : 10} className="p-0">
                   <LoadingState />
                 </td>
               </tr>
             )}
             {visibleItems.map((sr) => {
               const urgent = sr.priority === "emergency" || sr.priority === "high";
+              const encSr = encodeURIComponent(sr.sr_number);
               return (
                 <tr
                   key={sr.sr_number}
                   className={`hover:bg-slate-800/40 ${urgent && sr.status !== "closed" ? "bg-rose-500/[0.03]" : ""}`}
                 >
-                  <td className="px-3 py-2">
-                    <input
-                      type="checkbox"
-                      aria-label={`Select ${sr.sr_number}`}
-                      checked={selected.has(sr.sr_number)}
-                      onChange={() => toggleSelect(sr.sr_number)}
-                      className="h-4 w-4"
-                    />
-                  </td>
+                  {canDispatch && (
+                    <td className="px-3 py-2">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${sr.sr_number}`}
+                        checked={selected.has(sr.sr_number)}
+                        onChange={() => toggleSelect(sr.sr_number)}
+                        className="h-4 w-4"
+                      />
+                    </td>
+                  )}
                   <td className="px-3 py-2 font-medium">
                     <Link
-                      to={`/${slug}/service-requests/${sr.sr_number}`}
+                      to={`/${encSlug}/service-requests/${encSr}`}
                       className="text-slate-100 hover:underline"
                     >
                       {sr.sr_number}
@@ -515,7 +612,7 @@ export function ServiceRequestListPage() {
                   <td className="px-3 py-2">
                     {sr.work_order_number ? (
                       <Link
-                        to={`/${slug}/work-orders/${sr.work_order_number}`}
+                        to={`/${encSlug}/work-orders/${encodeURIComponent(sr.work_order_number)}`}
                         className="font-mono text-xs text-slate-200 hover:underline"
                       >
                         {sr.work_order_number}
@@ -526,15 +623,16 @@ export function ServiceRequestListPage() {
                   </td>
                   <td className="px-3 py-2 text-right">
                     <RowActions label={`${sr.sr_number} actions`}>
-                      <RowActions.Link to={`/${slug}/service-requests/${sr.sr_number}`}>
+                      <RowActions.Link to={`/${encSlug}/service-requests/${encSr}`}>
                         View details
                       </RowActions.Link>
-                      {!["closed", "dispatched", "duplicate"].includes(sr.status) && (
-                        <RowActions.Link to={`/${slug}/service-requests/${sr.sr_number}#dispatch`}>
-                          Dispatch as WO…
-                        </RowActions.Link>
-                      )}
-                      {sr.status === "new" && (
+                      {canDispatch &&
+                        !["closed", "dispatched", "duplicate"].includes(sr.status) && (
+                          <RowActions.Link to={`/${encSlug}/service-requests/${encSr}#dispatch`}>
+                            Dispatch as WO…
+                          </RowActions.Link>
+                        )}
+                      {canDispatch && sr.status === "new" && (
                         <>
                           <RowActions.Separator />
                           <RowActions.Action
@@ -544,7 +642,7 @@ export function ServiceRequestListPage() {
                           </RowActions.Action>
                         </>
                       )}
-                      {!["closed", "duplicate"].includes(sr.status) && (
+                      {canDispatch && !["closed", "duplicate"].includes(sr.status) && (
                         <>
                           <RowActions.Action
                             onClick={() =>
@@ -563,7 +661,9 @@ export function ServiceRequestListPage() {
                       {sr.work_order_number && (
                         <>
                           <RowActions.Separator />
-                          <RowActions.Link to={`/${slug}/work-orders/${sr.work_order_number}`}>
+                          <RowActions.Link
+                            to={`/${encSlug}/work-orders/${encodeURIComponent(sr.work_order_number)}`}
+                          >
                             View linked WO
                           </RowActions.Link>
                         </>
@@ -575,7 +675,7 @@ export function ServiceRequestListPage() {
             })}
             {!query.isLoading && !query.isError && visibleItems.length === 0 && (
               <tr>
-                <td colSpan={11} className="p-0">
+                <td colSpan={canDispatch ? 11 : 10} className="p-0">
                   <EmptyState
                     title={
                       scope === "attention" && !hasFilters
@@ -600,11 +700,11 @@ export function ServiceRequestListPage() {
                         <Button variant="ghost" size="sm" onClick={clearFilters}>
                           Clear filters
                         </Button>
-                      ) : (
+                      ) : canIntake ? (
                         <Button size="sm" onClick={() => setIntakeOpen(true)}>
                           New intake
                         </Button>
-                      )
+                      ) : undefined
                     }
                   />
                 </td>

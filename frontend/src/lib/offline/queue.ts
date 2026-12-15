@@ -4,6 +4,7 @@ import { getActiveSessionOwner, type SessionOwner } from "./sessionOwner";
 const MAX_QUEUE = 200;
 export const MAX_ATTEMPTS = 5;
 const STALE_IN_FLIGHT_MS = 60_000;
+const DRAIN_LOCK_NAME = "citywater-queue-drain";
 
 export type QueueListener = (counts: { queued: number; conflict: number; failed: number }) => void;
 
@@ -17,9 +18,48 @@ const listeners = new Set<QueueListener>();
 let activeDrain: Promise<DrainResult> | null = null;
 
 function belongsToActiveOwner(m: QueuedMutation, owner: SessionOwner | null): boolean {
-  if (m.tenantSlug === undefined && m.userId === undefined) return true;
   if (!owner) return false;
   return m.tenantSlug === owner.tenantSlug && m.userId === owner.userId;
+}
+
+function sameOwner(a: SessionOwner | null, b: SessionOwner): boolean {
+  return a !== null && a.tenantSlug === b.tenantSlug && a.userId === b.userId;
+}
+
+function readCsrfCookie(): string | undefined {
+  if (typeof document === "undefined") return undefined;
+  const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : undefined;
+}
+
+async function extractErrorMessage(resp: Response): Promise<string> {
+  const fallback = resp.statusText || `HTTP ${resp.status}`;
+  let text = "";
+  try {
+    text = (await resp.text()).trim();
+  } catch {
+    return fallback;
+  }
+  if (!text) return fallback;
+  try {
+    const parsed = JSON.parse(text) as {
+      error?: { message?: unknown };
+      message?: unknown;
+    };
+    if (typeof parsed?.error?.message === "string" && parsed.error.message.trim()) {
+      return parsed.error.message.trim().slice(0, 500);
+    }
+    if (typeof parsed?.message === "string" && parsed.message.trim()) {
+      return parsed.message.trim().slice(0, 500);
+    }
+    return fallback;
+  } catch {
+    // Avoid storing raw HTML proxy error pages (e.g. 502 Bad Gateway) into IDB.
+    if (/^<!doctype\s|^<html[\s>]|^<\?xml/i.test(text) || /<\/[a-z]+>/i.test(text)) {
+      return fallback;
+    }
+    return text.slice(0, 500);
+  }
 }
 
 export function subscribeQueue(fn: QueueListener): () => void {
@@ -56,27 +96,44 @@ export async function queueCounts(): Promise<{
 export async function enqueueMutation(
   m: Omit<QueuedMutation, "id" | "enqueuedAt" | "attempts" | "status">,
 ): Promise<QueuedMutation> {
+  const owner = getActiveSessionOwner();
+  if (!owner) {
+    throw new Error("Cannot enqueue offline mutation without an active authenticated session.");
+  }
+
   const db = await getDB();
 
-  // Bound the queue. Drop the oldest queued entries past MAX_QUEUE so
-  // a long offline session doesn't fill IDB.
-  const total = await db.count("mutations");
-  const excess = total - (MAX_QUEUE - 1);
+  // Bound the queue per active owner so a long offline session doesn't fill
+  // IDB and never evicts another owner's records.
+  const tx = db.transaction("mutations", "readwrite");
+  const allRecords = await tx.store.getAll();
+  const ownerRecords = allRecords.filter((entry) => belongsToActiveOwner(entry, owner));
+  const excess = ownerRecords.length - (MAX_QUEUE - 1);
   if (excess > 0) {
-    const tx = db.transaction("mutations", "readwrite");
-    const all = await tx.store.index("byStatus").getAll("queued");
-    const toDelete = all.slice(0, excess);
+    const ownerQueued = ownerRecords
+      .filter((entry) => entry.status === "queued" && entry.id !== undefined)
+      .sort((a, b) => a.enqueuedAt - b.enqueuedAt);
+    const toDelete: QueuedMutation[] = ownerQueued.slice(0, excess);
+    if (toDelete.length < excess) {
+      const remainingExcess = excess - toDelete.length;
+      const ownerFallback = ownerRecords
+        .filter(
+          (entry) =>
+            (entry.status === "conflict" || entry.status === "failed") && entry.id !== undefined,
+        )
+        .sort((a, b) => a.enqueuedAt - b.enqueuedAt);
+      toDelete.push(...ownerFallback.slice(0, remainingExcess));
+    }
     for (const entry of toDelete) {
       if (entry.id !== undefined) await tx.store.delete(entry.id);
     }
-    await tx.done;
   }
+  await tx.done;
 
-  const owner = getActiveSessionOwner();
   const record: QueuedMutation = {
     ...m,
-    tenantSlug: m.tenantSlug ?? owner?.tenantSlug,
-    userId: m.userId ?? owner?.userId,
+    tenantSlug: owner.tenantSlug,
+    userId: owner.userId,
     enqueuedAt: Date.now(),
     attempts: 0,
     status: "queued",
@@ -87,14 +144,19 @@ export async function enqueueMutation(
 }
 
 export async function listMutations(): Promise<QueuedMutation[]> {
-  const db = await getDB();
   const owner = getActiveSessionOwner();
+  if (!owner) return [];
+  const db = await getDB();
   const all = await db.getAll("mutations");
   return all.filter((m) => belongsToActiveOwner(m, owner));
 }
 
 export async function discardMutation(id: number): Promise<void> {
+  const owner = getActiveSessionOwner();
+  if (!owner) return;
   const db = await getDB();
+  const current = await db.get("mutations", id);
+  if (!current || !belongsToActiveOwner(current, owner)) return;
   await db.delete("mutations", id);
   await notify();
 }
@@ -110,6 +172,15 @@ export async function clearMutations(): Promise<void> {
  * trigger a queue drain.
  */
 export async function retryMutation(id: number): Promise<DrainResult> {
+  const owner = getActiveSessionOwner();
+  if (!owner) {
+    return { replayed: 0, conflict: 0, remaining: 0 };
+  }
+  const db = await getDB();
+  const current = await db.get("mutations", id);
+  if (!current || !belongsToActiveOwner(current, owner)) {
+    return drainQueue();
+  }
   await updateRecord(id, {
     status: "queued",
     attempts: 0,
@@ -123,25 +194,40 @@ export async function retryMutation(id: number): Promise<DrainResult> {
 
 /**
  * Replay every queued mutation belonging to the active session against the
- * network. Uses a singleton promise lock to prevent concurrent duplicate
- * replays. Stale `in_flight` records (>60s old) are recovered back to
- * `queued` so tab crashes never orphan offline writes permanently.
+ * network. Uses the Web Locks API across tabs (with a singleton promise lock
+ * fallback when `navigator.locks` is unavailable) to prevent concurrent
+ * duplicate replays. Stale `in_flight` records (>60s old) are recovered back
+ * to `queued` so tab crashes never orphan offline writes permanently.
  */
 export function drainQueue(): Promise<DrainResult> {
   if (!activeDrain) {
-    activeDrain = runDrain().finally(() => {
+    const run = async (): Promise<DrainResult> => {
+      const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+      if (locks && typeof locks.request === "function") {
+        return locks.request(DRAIN_LOCK_NAME, { ifAvailable: true }, async (lock) => {
+          if (!lock) {
+            const remaining = (await listMutations()).length;
+            return { replayed: 0, conflict: 0, remaining };
+          }
+          return runDrain();
+        });
+      }
+      return runDrain();
+    };
+    activeDrain = run().finally(() => {
       activeDrain = null;
     });
   }
   return activeDrain;
 }
 
-async function recoverStaleInFlight(): Promise<void> {
+async function recoverStaleInFlight(owner: SessionOwner): Promise<void> {
   const db = await getDB();
   const inFlight = await db.getAllFromIndex("mutations", "byStatus", "in_flight");
   const now = Date.now();
   for (const m of inFlight) {
     if (m.id === undefined) continue;
+    if (!belongsToActiveOwner(m, owner)) continue;
     const startedAt = m.inFlightSince ?? m.enqueuedAt;
     if (m.inFlightSince === undefined || now - startedAt > STALE_IN_FLIGHT_MS) {
       await updateRecord(m.id, { status: "queued", inFlightSince: undefined });
@@ -150,26 +236,61 @@ async function recoverStaleInFlight(): Promise<void> {
 }
 
 async function runDrain(): Promise<DrainResult> {
-  await recoverStaleInFlight();
+  const initialOwner = getActiveSessionOwner();
+  if (!initialOwner) {
+    return { replayed: 0, conflict: 0, remaining: 0 };
+  }
+
+  await recoverStaleInFlight(initialOwner);
 
   const db = await getDB();
-  const owner = getActiveSessionOwner();
-  const queued = await db.getAllFromIndex("mutations", "byStatus", "queued");
+  const allQueued = await db.getAllFromIndex("mutations", "byStatus", "queued");
+  const ownerQueued = allQueued.filter(
+    (m) => m.id !== undefined && belongsToActiveOwner(m, initialOwner),
+  );
+  if (ownerQueued.length === 0) {
+    const remaining = (await listMutations()).length;
+    await notify();
+    return { replayed: 0, conflict: 0, remaining };
+  }
+
+  // If the CSRF cookie is missing before replay (e.g. cold start after cookie
+  // rotation), hit /api/v1/auth/me once to refresh it.
+  if (!readCsrfCookie()) {
+    try {
+      const meResp = await fetch("/api/v1/auth/me", { credentials: "include" });
+      if (meResp.status === 401) {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("citywater:unauthorized"));
+        }
+        const remaining = (await listMutations()).length;
+        await notify();
+        return { replayed: 0, conflict: 0, remaining };
+      }
+    } catch {
+      // Transient network error — continue and let per-item error handling
+      // record attempts or wait for the next online event.
+    }
+  }
+
   let replayed = 0;
   let conflict = 0;
 
-  for (const m of queued) {
+  for (const m of ownerQueued) {
     if (m.id === undefined) continue;
-    // Never replay mutations enqueued by a different tenant or user.
-    if (!belongsToActiveOwner(m, owner)) continue;
+    // Re-check active session owner on every iteration so logout or tenant
+    // switch mid-drain aborts immediately.
+    if (!sameOwner(getActiveSessionOwner(), initialOwner)) {
+      break;
+    }
 
     await updateRecord(m.id, { status: "in_flight", inFlightSince: Date.now() });
     try {
       const headers: Record<string, string> = {};
       if (m.contentType) headers["Content-Type"] = m.contentType;
       // Read the CSRF cookie afresh in case the session rotated.
-      const csrf = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
-      if (csrf) headers["X-CSRFToken"] = decodeURIComponent(csrf[1]);
+      const csrf = readCsrfCookie();
+      if (csrf) headers["X-CSRFToken"] = csrf;
       const resp = await fetch(m.url, {
         method: m.method,
         headers,
@@ -179,27 +300,37 @@ async function runDrain(): Promise<DrainResult> {
       if (resp.ok) {
         await db.delete("mutations", m.id);
         replayed += 1;
+      } else if (resp.status === 401) {
+        // Session expired — revert back to `queued` (not `conflict`) so shift
+        // work is preserved across re-login, notify the app, and halt draining.
+        await updateRecord(m.id, {
+          status: "queued",
+          inFlightSince: undefined,
+        });
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("citywater:unauthorized"));
+        }
+        break;
       } else if (resp.status >= 400 && resp.status < 500) {
-        // 4xx — server rejected; surface to user. 401/403 also count as
-        // conflict so the field user sees the failure rather than silently
-        // retrying forever.
-        const text = await resp.text();
+        const errorMessage = await extractErrorMessage(resp);
         await updateRecord(m.id, {
           status: "conflict",
           inFlightSince: undefined,
           errorStatus: resp.status,
-          errorMessage: text.slice(0, 500),
+          errorMessage,
           attempts: m.attempts + 1,
         });
         conflict += 1;
       } else {
         // 5xx — retry up to MAX_ATTEMPTS, then mark failed.
+        const errorMessage = await extractErrorMessage(resp);
         const nextAttempts = m.attempts + 1;
         const nextStatus: MutationStatus = nextAttempts >= MAX_ATTEMPTS ? "failed" : "queued";
         await updateRecord(m.id, {
           status: nextStatus,
           inFlightSince: undefined,
           errorStatus: resp.status,
+          errorMessage,
           attempts: nextAttempts,
         });
       }

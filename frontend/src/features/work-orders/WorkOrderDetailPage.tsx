@@ -5,27 +5,35 @@ import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Dash } from "../../components/Dash";
+import { Modal } from "../../components/Modal";
 import { ErrorState, LoadingState } from "../../components/States";
 import { StatusPill as SharedStatusPill } from "../../components/StatusPill";
 import { UnsavedChangesGuard } from "../../components/UnsavedChangesGuard";
+import { isOfflineQueuedError } from "../../lib/apiClient";
 import { formatDateTime } from "../../lib/format";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
+import { useDebouncedTaskDataSave } from "../../lib/useDebouncedTaskDataSave";
 import { ActivityTimeline } from "../activity/ActivityTimeline";
 import { LinkedItems } from "../links/LinkedItems";
 import { AreaChips } from "../tasks/AreaChips";
 import { ProcedureRunner } from "../tasks/ProcedureRunner";
 import { getTaskDefinition, type TaskDefinitionRead } from "../tasks/api";
-import { TaskFormRenderer, type TaskData } from "../tasks/TaskFormRenderer";
+import { TaskFormRenderer } from "../tasks/TaskFormRenderer";
 import { RouteSection } from "./RouteSection";
 import {
   addTask,
+  deleteAttachment,
+  getAttachmentDownloadUrl,
   logMaterial,
   logTime,
   transitionWorkOrder,
   updateTask,
   updateWorkOrder,
   uploadAttachment,
+  type Attachment,
+  type WoCategory,
+  type WoPriority,
   type WoStatus,
   type WorkOrderDetail,
 } from "./api";
@@ -33,6 +41,19 @@ import { useWorkOrder } from "./hooks";
 import { isReopen, WO_STATUS_TONE, WO_TRANSITIONS as TRANSITIONS } from "./tones";
 import { AssignByEmployeeNumber } from "./AssignByEmployeeNumber";
 import { useAuth } from "../auth/useAuth";
+
+const CATEGORIES: WoCategory[] = [
+  "main_break",
+  "flushing",
+  "valve_exercise",
+  "cleaning",
+  "inspection",
+  "investigation",
+  "repair",
+  "install",
+  "other",
+];
+const PRIORITIES: WoPriority[] = ["low", "normal", "high", "emergency"];
 
 /** Single-letter hotkey per destination status. Letters are stable so
  * a returning operator's muscle memory works across WOs. Avoid
@@ -49,16 +70,17 @@ const WO_HOTKEY: Record<WoStatus, string> = {
 
 export function WorkOrderDetailPage() {
   const { slug, wo: woNumber } = useParams<{ slug: string; wo: string }>();
+  const encSlug = encodeURIComponent(slug ?? "");
   const queryClient = useQueryClient();
   const woQuery = useWorkOrder(woNumber);
   const { user } = useAuth();
   const isAdmin = !!user?.roles.some((r) => r.code === "admin");
   const isSupervisor = !!user?.roles.some((r) => r.code === "supervisor");
+  const canWrite = !!user?.roles.some((r) =>
+    ["admin", "supervisor", "dispatcher", "tech"].includes(r.code),
+  );
 
   // Per-stop entries the operator just ticked complete in this session.
-  // `comment` is the rendered narrative (from the task definition's
-  // smart_comments + that stop's task_data) when available, otherwise
-  // null so the chip strip can fall back to the bare UID.
   const [pendingAssetRefs, setPendingAssetRefs] = useState<
     { asset_uid: string; comment: string | null }[]
   >([]);
@@ -70,6 +92,7 @@ export function WorkOrderDetailPage() {
 
   const [transitionError, setTransitionError] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
 
   const transition = useMutation({
     mutationFn: (to: WoStatus) => transitionWorkOrder(woNumber!, to),
@@ -79,13 +102,25 @@ export function WorkOrderDetailPage() {
       queryClient.setQueryData(["work-order", woNumber], next);
       queryClient.invalidateQueries({ queryKey: ["work-orders"] });
       queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["operator-load"] });
     },
     onError: (err: Error) => {
+      if (isOfflineQueuedError(err)) {
+        setTransitionError(null);
+        setConfirmCancel(false);
+        showToast({ tone: "info", message: err.message });
+        return;
+      }
       const msg = translateApiError(err);
       setTransitionError(msg);
       showToast({ tone: "danger", message: msg });
     },
   });
+
+  const transitionMutate = transition.mutate;
+  const transitionPendingRef = useRef(transition.isPending);
+  transitionPendingRef.current = transition.isPending;
 
   function requestTransition(to: WoStatus) {
     if (to === "cancelled") {
@@ -93,14 +128,15 @@ export function WorkOrderDetailPage() {
       setConfirmCancel(true);
       return;
     }
-    transition.mutate(to);
+    transitionMutate(to);
   }
 
   // Alt+Shift+<key> hotkeys for status transitions (WCAG 2.1.4 requires
   // modifier keys for single-character shortcuts). Skips editable fields,
-  // open dialogs, in-flight transitions, and non-admin reopens; opens
-  // confirmation dialog before cancelling.
+  // open dialogs, in-flight transitions, readonly users, and non-admin reopens;
+  // opens confirmation dialog before cancelling.
   useEffect(() => {
+    if (!canWrite) return;
     function isEditableTarget(t: EventTarget | null): boolean {
       if (!(t instanceof HTMLElement)) return false;
       const tag = t.tagName;
@@ -112,7 +148,7 @@ export function WorkOrderDetailPage() {
       if (!e.altKey || !e.shiftKey || e.metaKey || e.ctrlKey) return;
       if (isEditableTarget(e.target)) return;
       if (document.querySelector('[role="dialog"],[role="alertdialog"]')) return;
-      if (transition.isPending) return;
+      if (transitionPendingRef.current) return;
       if (!woQuery.data) return;
       const allowed = TRANSITIONS[woQuery.data.status];
       const target = allowed.find((s) => WO_HOTKEY[s] === e.key.toLowerCase());
@@ -123,12 +159,12 @@ export function WorkOrderDetailPage() {
         setTransitionError(null);
         setConfirmCancel(true);
       } else {
-        transition.mutate(target);
+        transitionMutate(target);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [woQuery.data, transition, isAdmin]);
+  }, [woQuery.data, transitionMutate, isAdmin, canWrite]);
 
   const taskCode = woQuery.data?.task_definition_code ?? null;
   const taskQuery = useQuery<TaskDefinitionRead, Error>({
@@ -141,12 +177,14 @@ export function WorkOrderDetailPage() {
   if (woQuery.error)
     return <ErrorState message={woQuery.error.message} retry={() => woQuery.refetch()} />;
   const wo = woQuery.data!;
+  const isLocked = wo.status === "completed" || wo.status === "cancelled";
+  const readOnly = !canWrite || isLocked;
 
   const rawReferrer = sessionStorage.getItem("wo-list-referrer");
   const backHref =
     slug && rawReferrer && rawReferrer.startsWith(`/${slug}/work-orders`)
       ? rawReferrer
-      : `/${slug}/work-orders`;
+      : `/${encSlug}/work-orders`;
 
   return (
     <div className="p-4 sm:p-8 space-y-6 max-w-4xl">
@@ -160,48 +198,56 @@ export function WorkOrderDetailPage() {
             <p className="mt-1 text-base text-slate-200">{wo.title}</p>
             <p className="mt-1 text-xs text-slate-400">
               {wo.type} · {wo.category} · {wo.priority}
+              {isLocked && ` · ${wo.status} (read-only)`}
             </p>
             <AreaChips areas={wo.areas} domain={taskQuery.data?.default_domain} className="mt-2" />
           </div>
           <div className="flex flex-col items-end gap-2">
-            <StatusPill status={wo.status} />
-            <div className="flex flex-wrap justify-end gap-1">
-              {TRANSITIONS[wo.status].map((to) => {
-                const hotkey = WO_HOTKEY[to];
-                const reopen = isReopen(wo.status, to);
-                // Reopen is admin-only at the API; hide the button for
-                // non-admins so we don't dangle a click that 409s.
-                if (reopen && !isAdmin) return null;
-                return (
-                  <Button
-                    key={to}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => requestTransition(to)}
-                    disabled={transition.isPending}
-                    aria-label={
-                      reopen
-                        ? `Re-open work order (admin)`
-                        : `Transition to ${to.replace("_", " ")} (shortcut Alt+Shift+${hotkey?.toUpperCase()})`
-                    }
-                    title={
-                      reopen
-                        ? "Re-open this work order — admin only. Clears completed_at."
-                        : hotkey
-                          ? `Shortcut: Alt+Shift+${hotkey.toUpperCase()}`
-                          : undefined
-                    }
-                  >
-                    {reopen ? "↻ re-open" : `→ ${to.replace("_", " ")}`}
-                    {!reopen && hotkey && (
-                      <kbd className="ml-2 rounded bg-slate-800 px-1 text-[10px] font-mono text-slate-400">
-                        Alt+Shift+{hotkey.toUpperCase()}
-                      </kbd>
-                    )}
-                  </Button>
-                );
-              })}
+            <div className="flex items-center gap-2">
+              {!readOnly && (
+                <Button variant="ghost" size="sm" onClick={() => setEditOpen(true)}>
+                  Edit details
+                </Button>
+              )}
+              <StatusPill status={wo.status} />
             </div>
+            {canWrite && (
+              <div className="flex flex-wrap justify-end gap-1">
+                {TRANSITIONS[wo.status].map((to) => {
+                  const hotkey = WO_HOTKEY[to];
+                  const reopen = isReopen(wo.status, to);
+                  if (reopen && !isAdmin) return null;
+                  return (
+                    <Button
+                      key={to}
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => requestTransition(to)}
+                      disabled={transition.isPending}
+                      aria-label={
+                        reopen
+                          ? `Re-open work order (admin)`
+                          : `Transition to ${to.replace("_", " ")} (shortcut Alt+Shift+${hotkey?.toUpperCase()})`
+                      }
+                      title={
+                        reopen
+                          ? "Re-open this work order — admin only. Clears completed_at."
+                          : hotkey
+                            ? `Shortcut: Alt+Shift+${hotkey.toUpperCase()}`
+                            : undefined
+                      }
+                    >
+                      {reopen ? "↻ re-open" : `→ ${to.replace("_", " ")}`}
+                      {!reopen && hotkey && (
+                        <kbd className="ml-2 rounded bg-slate-800 px-1 text-[10px] font-mono text-slate-400">
+                          Alt+Shift+{hotkey.toUpperCase()}
+                        </kbd>
+                      )}
+                    </Button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
         {transitionError && !confirmCancel && (
@@ -211,6 +257,8 @@ export function WorkOrderDetailPage() {
         )}
       </header>
 
+      {editOpen && <EditWorkOrderDialog wo={wo} onClose={() => setEditOpen(false)} />}
+
       {confirmCancel && (
         <ConfirmDialog
           title={`Cancel ${wo.wo_number}?`}
@@ -218,7 +266,7 @@ export function WorkOrderDetailPage() {
           confirmLabel="Cancel work order"
           errorMessage={transitionError}
           busy={transition.isPending}
-          onConfirm={() => transition.mutate("cancelled")}
+          onConfirm={() => transitionMutate("cancelled")}
           onCancel={() => {
             setConfirmCancel(false);
             setTransitionError(null);
@@ -231,7 +279,7 @@ export function WorkOrderDetailPage() {
         assignedTo={wo.assigned_to}
         assigneeFullName={wo.assignee_full_name}
         assigneeEmployeeNumber={wo.assignee_employee_number}
-        canAssign={isAdmin || isSupervisor}
+        canAssign={(isAdmin || isSupervisor) && !isLocked}
       />
 
       <Section title="Details">
@@ -240,7 +288,7 @@ export function WorkOrderDetailPage() {
           <dd>
             {wo.asset_uid ? (
               <Link
-                to={`/${slug}/assets/${wo.asset_uid}`}
+                to={`/${encSlug}/assets/${encodeURIComponent(wo.asset_uid)}`}
                 className="font-mono text-xs hover:underline"
               >
                 {wo.asset_uid}
@@ -249,6 +297,8 @@ export function WorkOrderDetailPage() {
               <Dash />
             )}
           </dd>
+          <dt className="text-slate-400">Scheduled</dt>
+          <dd>{formatDateTime(wo.scheduled_for) || <Dash />}</dd>
           <dt className="text-slate-400">Due</dt>
           <dd>{formatDateTime(wo.due_by) || <Dash />}</dd>
           <dt className="text-slate-400">Started</dt>
@@ -259,21 +309,30 @@ export function WorkOrderDetailPage() {
         {wo.description && (
           <p className="mt-3 text-sm text-slate-200 whitespace-pre-wrap">{wo.description}</p>
         )}
+        {wo.resolution && (
+          <div className="mt-3 border-t border-dashed border-slate-800 pt-2">
+            <p className="section-label">Resolution</p>
+            <p className="mt-1 text-sm text-slate-200 whitespace-pre-wrap">{wo.resolution}</p>
+          </div>
+        )}
       </Section>
 
-      {taskQuery.data && <TaskSection task={taskQuery.data} wo={wo} slug={slug} />}
+      {taskQuery.data && (
+        <TaskSection task={taskQuery.data} wo={wo} slug={slug} readOnly={readOnly} />
+      )}
 
       <RouteSection
         wo={wo}
         slug={slug}
         task={taskQuery.data}
+        readOnly={readOnly}
         onAssetCompleted={recordCompletedAsset}
       />
 
-      <TasksSection wo={wo} />
-      <TimeSection wo={wo} />
-      <MaterialsSection wo={wo} />
-      <AttachmentsSection wo={wo} />
+      <TasksSection wo={wo} readOnly={readOnly} />
+      <TimeSection wo={wo} readOnly={readOnly} />
+      <MaterialsSection wo={wo} readOnly={readOnly} />
+      <AttachmentsSection wo={wo} slug={slug} readOnly={readOnly} />
       <LinkedItems entityType="work_order" entityId={wo.id} />
       <ActivityTimeline
         entityType="work_order"
@@ -284,6 +343,158 @@ export function WorkOrderDetailPage() {
         onClearPendingAssetRefs={clearPendingAssetRefs}
       />
     </div>
+  );
+}
+
+function EditWorkOrderDialog({ wo, onClose }: { wo: WorkOrderDetail; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState({
+    title: wo.title,
+    description: wo.description ?? "",
+    priority: wo.priority,
+    category: wo.category,
+    due_by: wo.due_by ? toLocalInput(new Date(wo.due_by)) : "",
+    scheduled_for: wo.scheduled_for ? toLocalInput(new Date(wo.scheduled_for)) : "",
+    resolution: wo.resolution ?? "",
+  });
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const save = useMutation({
+    mutationFn: () =>
+      updateWorkOrder(wo.wo_number, {
+        title: form.title.trim(),
+        description: form.description.trim() || null,
+        priority: form.priority,
+        category: form.category,
+        due_by: form.due_by ? new Date(form.due_by).toISOString() : null,
+        scheduled_for: form.scheduled_for ? new Date(form.scheduled_for).toISOString() : null,
+        resolution: form.resolution.trim() || null,
+      }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["work-order", wo.wo_number], updated);
+      queryClient.invalidateQueries({ queryKey: ["work-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
+      queryClient.invalidateQueries({ queryKey: ["operator-load"] });
+      showToast({ tone: "success", message: "Work order updated." });
+      onClose();
+    },
+    onError: (err) => {
+      if (isOfflineQueuedError(err)) {
+        showToast({ tone: "info", message: err.message });
+        onClose();
+        return;
+      }
+      setErrorMessage(translateApiError(err));
+    },
+  });
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Edit ${wo.wo_number}`}
+      eyebrow="Work order details"
+      dismissible={!save.isPending}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!form.title.trim()) return;
+          setErrorMessage(null);
+          save.mutate();
+        }}
+        className="space-y-3"
+      >
+        <label className="block">
+          <span className="text-xs text-slate-300">Title</span>
+          <input
+            data-autofocus
+            required
+            value={form.title}
+            onChange={(e) => setForm({ ...form, title: e.target.value })}
+            className="input"
+          />
+        </label>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <label className="block">
+            <span className="text-xs text-slate-300">Category</span>
+            <select
+              value={form.category}
+              onChange={(e) => setForm({ ...form, category: e.target.value as WoCategory })}
+              className="input"
+            >
+              {CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c.replace(/_/g, " ")}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-xs text-slate-300">Priority</span>
+            <select
+              value={form.priority}
+              onChange={(e) => setForm({ ...form, priority: e.target.value as WoPriority })}
+              className="input"
+            >
+              {PRIORITIES.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <label className="block">
+            <span className="text-xs text-slate-300">Scheduled for</span>
+            <input
+              type="datetime-local"
+              value={form.scheduled_for}
+              onChange={(e) => setForm({ ...form, scheduled_for: e.target.value })}
+              className="input"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs text-slate-300">Due by</span>
+            <input
+              type="datetime-local"
+              value={form.due_by}
+              onChange={(e) => setForm({ ...form, due_by: e.target.value })}
+              className="input"
+            />
+          </label>
+        </div>
+        <label className="block">
+          <span className="text-xs text-slate-300">Description</span>
+          <textarea
+            rows={3}
+            value={form.description}
+            onChange={(e) => setForm({ ...form, description: e.target.value })}
+            className="input"
+          />
+        </label>
+        <label className="block">
+          <span className="text-xs text-slate-300">Resolution</span>
+          <textarea
+            rows={2}
+            value={form.resolution}
+            onChange={(e) => setForm({ ...form, resolution: e.target.value })}
+            className="input"
+          />
+        </label>
+        {errorMessage && <Alert>{errorMessage}</Alert>}
+        <div className="flex justify-end gap-2 pt-1">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={!form.title.trim() || save.isPending}>
+            {save.isPending ? "Saving…" : "Save changes"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -309,64 +520,23 @@ function TaskSection({
   task,
   wo,
   slug,
+  readOnly,
 }: {
   task: TaskDefinitionRead;
   wo: WorkOrderDetail;
   slug: string | undefined;
+  readOnly: boolean;
 }) {
-  const queryClient = useQueryClient();
-  const [savedAt, setSavedAt] = useState<Date | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  // Tracks "user edited but server hasn't acknowledged yet" — covers both
-  // the 600 ms debounce window and the in-flight save. The
-  // UnsavedChangesGuard reads this so navigation away during either
-  // window prompts before discarding.
-  const [pendingSave, setPendingSave] = useState(false);
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Clear the debounce timer on unmount so a fast-fingered user can't
-  // navigate away mid-debounce and still trigger a setState on a
-  // freed component (WO-P1-7). UnsavedChangesGuard prompts on route
-  // change, but tab close doesn't go through it.
-  useEffect(() => {
-    return () => {
-      if (saveTimer.current) {
-        clearTimeout(saveTimer.current);
-        saveTimer.current = null;
-      }
-    };
-  }, []);
-
-  const save = useMutation({
-    mutationFn: (next: TaskData) => updateWorkOrder(wo.wo_number, { task_data: next }),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(["work-order", wo.wo_number], updated);
-      setSavedAt(new Date());
-      setError(null);
-      setPendingSave(false);
-    },
-    onError: (e: Error) => {
-      setError(e.message);
-      setPendingSave(false);
-    },
-  });
-
-  function handleChange(next: TaskData) {
-    // Optimistic cache write — instant UI update for the form, the
-    // procedure checkboxes, the smart-comment chips, and the checklist
-    // draft (all of which read wo.task_data through the same cache).
-    queryClient.setQueryData<WorkOrderDetail>(["work-order", wo.wo_number], (prev) =>
-      prev ? { ...prev, task_data: next } : prev,
-    );
-    setPendingSave(true);
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => save.mutate(next), 600);
-  }
+  const { handleTaskChange, status, savedAt, errorMessage, isDirty } =
+    useDebouncedTaskDataSave<WorkOrderDetail>({
+      queryKey: ["work-order", wo.wo_number],
+      save: (task_data) => updateWorkOrder(wo.wo_number, { task_data }),
+    });
 
   return (
     <Section title="Task">
       <UnsavedChangesGuard
-        dirty={pendingSave || save.isPending}
+        dirty={isDirty}
         title="Leave with unsaved task edits?"
         message="Your last task edit hasn't synced to the server yet. Leave anyway and lose it?"
       />
@@ -376,7 +546,7 @@ function TaskSection({
           {task.summary && <p className="mt-1 text-xs text-slate-400">{task.summary}</p>}
         </div>
         <Link
-          to={`/${slug}/admin/task-definitions`}
+          to={`/${encodeURIComponent(slug ?? "")}/admin/task-definitions`}
           className="font-mono text-xs text-slate-400 hover:text-cyan-100 hover:underline"
         >
           {task.code} · v{task.version}
@@ -385,23 +555,35 @@ function TaskSection({
 
       {task.form.length > 0 && (
         <div className="mt-4">
-          <TaskFormRenderer task={task} value={wo.task_data} onChange={handleChange} />
+          <TaskFormRenderer
+            task={task}
+            value={wo.task_data}
+            onChange={readOnly ? () => {} : handleTaskChange}
+            readOnly={readOnly}
+          />
         </div>
       )}
 
       {(task.procedure?.steps?.length ?? 0) > 0 && (
-        <div className="mt-4">
-          <ProcedureRunner task={task} taskData={wo.task_data} onChange={handleChange} />
+        <div className={`mt-4 ${readOnly ? "pointer-events-none opacity-80" : ""}`}>
+          <ProcedureRunner
+            task={task}
+            taskData={wo.task_data}
+            onChange={readOnly ? () => {} : handleTaskChange}
+          />
         </div>
       )}
 
       <div className="mt-2 flex items-center gap-2 text-xs text-slate-400">
-        {save.isPending && <span>Saving…</span>}
-        {!save.isPending && savedAt && <span>Saved {savedAt.toLocaleTimeString()}</span>}
+        {status === "saving" && <span>Saving…</span>}
+        {status === "saved" && savedAt && <span>Saved {savedAt.toLocaleTimeString()}</span>}
+        {status === "queued" && (
+          <span className="text-signal">Saved offline — will sync when reconnected.</span>
+        )}
       </div>
-      {error && (
+      {errorMessage && (
         <div className="mt-2">
-          <Alert>Save failed: {error}</Alert>
+          <Alert>Save failed: {errorMessage}</Alert>
         </div>
       )}
     </Section>
@@ -416,7 +598,7 @@ function StatusPill({ status }: { status: WoStatus }) {
   );
 }
 
-function TasksSection({ wo }: { wo: WorkOrderDetail }) {
+function TasksSection({ wo, readOnly }: { wo: WorkOrderDetail; readOnly: boolean }) {
   const queryClient = useQueryClient();
   const [newTitle, setNewTitle] = useState("");
   const [taskError, setTaskError] = useState<string | null>(null);
@@ -428,6 +610,12 @@ function TasksSection({ wo }: { wo: WorkOrderDetail }) {
       queryClient.invalidateQueries({ queryKey: ["work-order", wo.wo_number] });
     },
     onError: (err: Error) => {
+      if (isOfflineQueuedError(err)) {
+        setNewTitle("");
+        setTaskError(null);
+        showToast({ tone: "info", message: err.message });
+        return;
+      }
       const msg = translateApiError(err);
       setTaskError(msg);
       showToast({ tone: "danger", message: msg });
@@ -441,6 +629,11 @@ function TasksSection({ wo }: { wo: WorkOrderDetail }) {
       queryClient.invalidateQueries({ queryKey: ["work-order", wo.wo_number] });
     },
     onError: (err: Error) => {
+      if (isOfflineQueuedError(err)) {
+        setTaskError(null);
+        showToast({ tone: "info", message: err.message });
+        return;
+      }
       const msg = translateApiError(err);
       setTaskError(msg);
       showToast({ tone: "danger", message: msg });
@@ -449,13 +642,17 @@ function TasksSection({ wo }: { wo: WorkOrderDetail }) {
 
   return (
     <Section title="Sub-tasks">
+      {wo.tasks.length === 0 && readOnly && <p className="text-sm text-slate-400">No sub-tasks.</p>}
       <ul className="space-y-1">
         {wo.tasks.map((t) => (
           <li key={t.id} className="text-sm">
-            <label className="inline-flex cursor-pointer items-center gap-2">
+            <label
+              className={`inline-flex items-center gap-2 ${readOnly ? "cursor-default" : "cursor-pointer"}`}
+            >
               <input
                 type="checkbox"
                 checked={t.is_complete}
+                disabled={readOnly}
                 onChange={(e) => toggle.mutate({ id: t.id, complete: e.target.checked })}
               />
               <span className={t.is_complete ? "line-through text-slate-400" : ""}>{t.title}</span>
@@ -463,43 +660,35 @@ function TasksSection({ wo }: { wo: WorkOrderDetail }) {
           </li>
         ))}
       </ul>
-      <form
-        onSubmit={(e: FormEvent) => {
-          e.preventDefault();
-          if (newTitle.trim()) add.mutate();
-        }}
-        className="mt-3 flex gap-2"
-      >
-        <input
-          aria-label="New sub-task"
-          value={newTitle}
-          onChange={(e) => setNewTitle(e.target.value)}
-          placeholder="Add a task…"
-          className="flex-1 rounded border border-slate-700 px-2 py-1 text-sm"
-        />
-        <Button type="submit" size="sm" disabled={!newTitle.trim() || add.isPending}>
-          Add
-        </Button>
-      </form>
+      {!readOnly && (
+        <form
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            if (newTitle.trim()) add.mutate();
+          }}
+          className="mt-3 flex gap-2"
+        >
+          <input
+            aria-label="New sub-task"
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+            placeholder="Add a task…"
+            className="flex-1 rounded border border-slate-700 px-2 py-1 text-sm"
+          />
+          <Button type="submit" size="sm" disabled={!newTitle.trim() || add.isPending}>
+            Add
+          </Button>
+        </form>
+      )}
       {taskError && <Alert className="mt-2">{taskError}</Alert>}
     </Section>
   );
 }
 
-/** Tablet-first time-log composer.
- *
- * Field crews mostly want to record "I worked 1h on this" not punch a
- * specific clock. Default UX:
- *   - Day chip (Today / Yesterday)
- *   - Duration chip (15m / 30m / 1h / 2h / 4h / 8h)
- *   - One tap on "Log time" stamps a row anchored to *now* minus duration.
- * Power users can flip to "Manual" to set explicit start/end ranges.
- */
-function TimeSection({ wo }: { wo: WorkOrderDetail }) {
+/** Tablet-first time-log composer. */
+function TimeSection({ wo, readOnly }: { wo: WorkOrderDetail; readOnly: boolean }) {
   const queryClient = useQueryClient();
   const [day, setDay] = useState<"today" | "yesterday">("today");
-  // Additive: each chip tap *adds* its value to the running total. Tap 30
-  // then 15 to log 45m, or 2h then 30m for 2h 30m. Reset zeroes it.
   const [durationMins, setDurationMins] = useState<number>(0);
   const [manualMode, setManualMode] = useState(false);
   const [start, setStart] = useState("");
@@ -515,8 +704,17 @@ function TimeSection({ wo }: { wo: WorkOrderDetail }) {
       setDurationMins(0);
       setTimeError(null);
       queryClient.invalidateQueries({ queryKey: ["work-order", wo.wo_number] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
     onError: (err: Error) => {
+      if (isOfflineQueuedError(err)) {
+        setStart("");
+        setEnd("");
+        setDurationMins(0);
+        setTimeError(null);
+        showToast({ tone: "info", message: err.message });
+        return;
+      }
       const msg = translateApiError(err);
       setTimeError(msg);
       showToast({ tone: "danger", message: msg });
@@ -527,7 +725,6 @@ function TimeSection({ wo }: { wo: WorkOrderDetail }) {
     if (durationMins <= 0) return;
     const ended = new Date();
     if (day === "yesterday") {
-      // Anchor to 4pm yesterday — typical end-of-shift, mirrors paper habit.
       ended.setDate(ended.getDate() - 1);
       ended.setHours(16, 0, 0, 0);
     }
@@ -553,6 +750,9 @@ function TimeSection({ wo }: { wo: WorkOrderDetail }) {
 
   return (
     <Section title={`Time (${totalHours} h)`}>
+      {wo.time_logs.length === 0 && readOnly && (
+        <p className="text-sm text-slate-400">No time logged.</p>
+      )}
       {wo.time_logs.length > 0 && (
         <ul className="text-sm space-y-1 mb-3">
           {wo.time_logs.map((t) => (
@@ -564,148 +764,149 @@ function TimeSection({ wo }: { wo: WorkOrderDetail }) {
         </ul>
       )}
 
-      {!manualMode ? (
-        <div className="space-y-3">
-          <div>
-            <p className="text-xs uppercase tracking-wider text-slate-400 mb-2">Day</p>
-            <div className="flex gap-2">
-              {(["today", "yesterday"] as const).map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  aria-pressed={day === d}
-                  onClick={() => setDay(d)}
-                  className={`min-h-11 rounded-full px-4 py-2 text-sm capitalize transition-colors ${
-                    day === d
-                      ? "bg-signal/15 text-cyan-100 ring-1 ring-signal/40"
-                      : "bg-slate-900 text-slate-300 ring-1 ring-slate-700 hover:bg-slate-800"
-                  }`}
-                >
-                  {d}
-                </button>
-              ))}
+      {!readOnly &&
+        (!manualMode ? (
+          <div className="space-y-3">
+            <div>
+              <p className="text-xs uppercase tracking-wider text-slate-400 mb-2">Day</p>
+              <div className="flex gap-2">
+                {(["today", "yesterday"] as const).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    aria-pressed={day === d}
+                    onClick={() => setDay(d)}
+                    className={`min-h-11 rounded-full px-4 py-2 text-sm capitalize transition-colors ${
+                      day === d
+                        ? "bg-signal/15 text-cyan-100 ring-1 ring-signal/40"
+                        : "bg-slate-900 text-slate-300 ring-1 ring-slate-700 hover:bg-slate-800"
+                    }`}
+                  >
+                    {d}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-baseline justify-between mb-2">
+                <p className="text-xs uppercase tracking-wider text-slate-400">Duration</p>
+                <p className="text-sm tabular-nums text-cyan-100">{formatDuration(durationMins)}</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {[15, 30, 60, 120, 240, 480].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setDurationMins((d) => d + m)}
+                    className="min-h-11 rounded-full bg-slate-900 px-4 py-2 text-sm text-slate-200 ring-1 ring-slate-700 transition-colors hover:bg-slate-800 hover:ring-signal/40 active:bg-signal/15 active:ring-signal/40"
+                  >
+                    +{m < 60 ? `${m}m` : `${m / 60}h`}
+                  </button>
+                ))}
+                {durationMins > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setDurationMins(0)}
+                    className="min-h-11 rounded-full px-3 py-2 text-xs text-slate-400 hover:text-rose-300"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setManualMode(true)}
+                className="text-xs text-slate-400 hover:text-cyan-100 hover:underline"
+              >
+                Manual range…
+              </button>
+              <Button
+                type="button"
+                onClick={quickLog}
+                disabled={log.isPending || durationMins <= 0}
+                className="min-h-11 px-5 py-2"
+              >
+                {log.isPending
+                  ? "Logging…"
+                  : durationMins <= 0
+                    ? "Tap a chip to add time"
+                    : `Log ${formatDuration(durationMins)} ${day}`}
+              </Button>
             </div>
           </div>
-
-          <div>
-            <div className="flex items-baseline justify-between mb-2">
-              <p className="text-xs uppercase tracking-wider text-slate-400">Duration</p>
-              <p className="text-sm tabular-nums text-cyan-100">{formatDuration(durationMins)}</p>
+        ) : (
+          <form onSubmit={manualLog} className="space-y-3">
+            <div className="flex flex-wrap gap-3">
+              <label className="block flex-1 min-w-48">
+                <span className="text-xs text-slate-300">Start</span>
+                <input
+                  type="datetime-local"
+                  value={start}
+                  onChange={(e) => setStart(e.target.value)}
+                  className="mt-1 block w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100"
+                />
+              </label>
+              <label className="block flex-1 min-w-48">
+                <span className="text-xs text-slate-300">End</span>
+                <input
+                  type="datetime-local"
+                  value={end}
+                  onChange={(e) => setEnd(e.target.value)}
+                  className="mt-1 block w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100"
+                />
+              </label>
             </div>
             <div className="flex flex-wrap gap-2">
-              {[15, 30, 60, 120, 240, 480].map((m) => (
+              {(
+                [
+                  {
+                    label: "Now",
+                    fn: () => {
+                      setEnd(toLocalInput(new Date()));
+                    },
+                  },
+                  {
+                    label: "Started 1 h ago",
+                    fn: () => setStart(toLocalInput(new Date(Date.now() - 60 * 60_000))),
+                  },
+                  {
+                    label: "Started 30 m ago",
+                    fn: () => setStart(toLocalInput(new Date(Date.now() - 30 * 60_000))),
+                  },
+                ] as const
+              ).map((c) => (
                 <button
-                  key={m}
+                  key={c.label}
                   type="button"
-                  onClick={() => setDurationMins((d) => d + m)}
-                  className="min-h-11 rounded-full bg-slate-900 px-4 py-2 text-sm text-slate-200 ring-1 ring-slate-700 transition-colors hover:bg-slate-800 hover:ring-signal/40 active:bg-signal/15 active:ring-signal/40"
+                  onClick={c.fn}
+                  className="min-h-11 rounded-full border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
                 >
-                  +{m < 60 ? `${m}m` : `${m / 60}h`}
+                  {c.label}
                 </button>
               ))}
-              {durationMins > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setDurationMins(0)}
-                  className="min-h-11 rounded-full px-3 py-2 text-xs text-slate-400 hover:text-rose-300"
-                >
-                  Reset
-                </button>
-              )}
             </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => setManualMode(true)}
-              className="text-xs text-slate-400 hover:text-cyan-100 hover:underline"
-            >
-              Manual range…
-            </button>
-            <button
-              type="button"
-              onClick={quickLog}
-              disabled={log.isPending || durationMins <= 0}
-              className="btn-primary min-h-11 px-5 py-2 text-sm"
-            >
-              {log.isPending
-                ? "Logging…"
-                : durationMins <= 0
-                  ? "Tap a chip to add time"
-                  : `Log ${formatDuration(durationMins)} ${day}`}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <form onSubmit={manualLog} className="space-y-3">
-          <div className="flex flex-wrap gap-3">
-            <label className="block flex-1 min-w-48">
-              <span className="text-xs text-slate-300">Start</span>
-              <input
-                type="datetime-local"
-                value={start}
-                onChange={(e) => setStart(e.target.value)}
-                className="mt-1 block w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100"
-              />
-            </label>
-            <label className="block flex-1 min-w-48">
-              <span className="text-xs text-slate-300">End</span>
-              <input
-                type="datetime-local"
-                value={end}
-                onChange={(e) => setEnd(e.target.value)}
-                className="mt-1 block w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100"
-              />
-            </label>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {(
-              [
-                {
-                  label: "Now",
-                  fn: () => {
-                    setEnd(toLocalInput(new Date()));
-                  },
-                },
-                {
-                  label: "Started 1 h ago",
-                  fn: () => setStart(toLocalInput(new Date(Date.now() - 60 * 60_000))),
-                },
-                {
-                  label: "Started 30 m ago",
-                  fn: () => setStart(toLocalInput(new Date(Date.now() - 30 * 60_000))),
-                },
-              ] as const
-            ).map((c) => (
+            <div className="flex justify-between">
               <button
-                key={c.label}
                 type="button"
-                onClick={c.fn}
-                className="min-h-11 rounded-full border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+                onClick={() => setManualMode(false)}
+                className="text-xs text-slate-400 hover:text-cyan-100 hover:underline"
               >
-                {c.label}
+                ← Quick log
               </button>
-            ))}
-          </div>
-          <div className="flex justify-between">
-            <button
-              type="button"
-              onClick={() => setManualMode(false)}
-              className="text-xs text-slate-400 hover:text-cyan-100 hover:underline"
-            >
-              ← Quick log
-            </button>
-            <button
-              type="submit"
-              disabled={!start || !end || log.isPending}
-              className="btn-primary min-h-11 px-5 py-2 text-sm"
-            >
-              {log.isPending ? "Logging…" : "Log time"}
-            </button>
-          </div>
-        </form>
-      )}
+              <Button
+                type="submit"
+                disabled={!start || !end || log.isPending}
+                className="min-h-11 px-5 py-2"
+              >
+                {log.isPending ? "Logging…" : "Log time"}
+              </Button>
+            </div>
+          </form>
+        ))}
       {timeError && <Alert className="mt-2">{timeError}</Alert>}
     </Section>
   );
@@ -729,7 +930,7 @@ function toLocalInput(d: Date): string {
   );
 }
 
-function MaterialsSection({ wo }: { wo: WorkOrderDetail }) {
+function MaterialsSection({ wo, readOnly }: { wo: WorkOrderDetail; readOnly: boolean }) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState({ description: "", quantity: "", unit_cost: "" });
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -746,6 +947,12 @@ function MaterialsSection({ wo }: { wo: WorkOrderDetail }) {
       queryClient.invalidateQueries({ queryKey: ["work-order", wo.wo_number] });
     },
     onError: (err: Error) => {
+      if (isOfflineQueuedError(err)) {
+        setForm({ description: "", quantity: "", unit_cost: "" });
+        setErrorMessage(null);
+        showToast({ tone: "info", message: err.message });
+        return;
+      }
       const msg = translateApiError(err);
       setErrorMessage(msg);
       showToast({ tone: "danger", message: msg });
@@ -754,6 +961,9 @@ function MaterialsSection({ wo }: { wo: WorkOrderDetail }) {
 
   return (
     <Section title={`Materials${wo.materials_total ? ` ($${wo.materials_total})` : ""}`}>
+      {wo.materials.length === 0 && readOnly && (
+        <p className="text-sm text-slate-400">No materials logged.</p>
+      )}
       {wo.materials.length > 0 && (
         <ul className="text-sm space-y-1 mb-3">
           {wo.materials.map((m) => (
@@ -766,57 +976,71 @@ function MaterialsSection({ wo }: { wo: WorkOrderDetail }) {
           ))}
         </ul>
       )}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (form.description && form.quantity) log.mutate();
-        }}
-        className="flex flex-wrap gap-2 items-end"
-      >
-        <label className="block flex-1 min-w-48">
-          <span className="text-xs text-slate-300">Description</span>
-          <input
-            value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
-            className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm"
-          />
-        </label>
-        <label className="block">
-          <span className="text-xs text-slate-300">Qty</span>
-          <input
-            type="number"
-            step="0.1"
-            value={form.quantity}
-            onChange={(e) => setForm({ ...form, quantity: e.target.value })}
-            className="mt-1 block w-20 rounded border border-slate-700 px-2 py-1 text-sm"
-          />
-        </label>
-        <label className="block">
-          <span className="text-xs text-slate-300">Unit cost</span>
-          <input
-            type="number"
-            step="0.01"
-            value={form.unit_cost}
-            onChange={(e) => setForm({ ...form, unit_cost: e.target.value })}
-            className="mt-1 block w-24 rounded border border-slate-700 px-2 py-1 text-sm"
-          />
-        </label>
-        <Button
-          type="submit"
-          size="sm"
-          disabled={!form.description || !form.quantity || log.isPending}
+      {!readOnly && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (form.description && form.quantity) log.mutate();
+          }}
+          className="flex flex-wrap gap-2 items-end"
         >
-          Add
-        </Button>
-      </form>
+          <label className="block flex-1 min-w-48">
+            <span className="text-xs text-slate-300">Description</span>
+            <input
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs text-slate-300">Qty</span>
+            <input
+              type="number"
+              step="0.1"
+              value={form.quantity}
+              onChange={(e) => setForm({ ...form, quantity: e.target.value })}
+              className="mt-1 block w-20 rounded border border-slate-700 px-2 py-1 text-sm"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs text-slate-300">Unit cost</span>
+            <input
+              type="number"
+              step="0.01"
+              value={form.unit_cost}
+              onChange={(e) => setForm({ ...form, unit_cost: e.target.value })}
+              className="mt-1 block w-24 rounded border border-slate-700 px-2 py-1 text-sm"
+            />
+          </label>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={!form.description || !form.quantity || log.isPending}
+          >
+            Add
+          </Button>
+        </form>
+      )}
       {errorMessage && <Alert className="mt-2">{errorMessage}</Alert>}
     </Section>
   );
 }
 
-function AttachmentsSection({ wo }: { wo: WorkOrderDetail }) {
+function AttachmentsSection({
+  wo,
+  slug,
+  readOnly,
+}: {
+  wo: WorkOrderDetail;
+  slug: string | undefined;
+  readOnly: boolean;
+}) {
   const queryClient = useQueryClient();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<number | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Attachment | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
   const upload = useMutation({
     mutationFn: (f: File) =>
       uploadAttachment(wo.wo_number, f, f.type.startsWith("image/") ? "photo" : "doc"),
@@ -830,36 +1054,129 @@ function AttachmentsSection({ wo }: { wo: WorkOrderDetail }) {
       showToast({ tone: "danger", message: msg });
     },
   });
+
+  const remove = useMutation({
+    mutationFn: (attId: number) => deleteAttachment(wo.wo_number, attId),
+    onSuccess: () => {
+      setDeleteTarget(null);
+      setDeleteError(null);
+      queryClient.invalidateQueries({ queryKey: ["work-order", wo.wo_number] });
+      showToast({ tone: "success", message: "Attachment deleted." });
+    },
+    onError: (err: Error) => {
+      if (isOfflineQueuedError(err)) {
+        setDeleteTarget(null);
+        showToast({ tone: "info", message: err.message });
+        return;
+      }
+      setDeleteError(translateApiError(err));
+    },
+  });
+
+  async function handleDownload(att: Attachment) {
+    setErrorMessage(null);
+    setDownloadingId(att.id);
+    try {
+      const { url } = await getAttachmentDownloadUrl(wo.wo_number, att.id);
+      window.open(url, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      const msg = translateApiError(err);
+      setErrorMessage(msg);
+      showToast({ tone: "danger", message: msg });
+    } finally {
+      setDownloadingId(null);
+    }
+  }
+
+  const encSlug = encodeURIComponent(slug ?? "");
+
   return (
     <Section title="Attachments">
+      {wo.attachments.length === 0 && readOnly && (
+        <p className="text-sm text-slate-400">No attachments.</p>
+      )}
       {wo.attachments.length > 0 && (
-        <ul className="text-sm space-y-1 mb-3">
-          {wo.attachments.map((a) => (
-            <li key={a.id} className="text-slate-200">
-              <span className="font-mono text-xs text-slate-400">{a.kind}</span>{" "}
-              {a.original_filename}{" "}
-              <span className="text-xs text-slate-400">
-                ({(a.size_bytes / 1024).toFixed(1)} KB)
-              </span>
-            </li>
-          ))}
+        <ul className="mb-3 space-y-2 text-sm">
+          {wo.attachments.map((a) => {
+            const coords = a.geo?.coordinates ?? a.location?.coordinates ?? null;
+            return (
+              <li
+                key={a.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950/40 px-3 py-2 text-slate-200"
+              >
+                <div className="min-w-0 flex-1">
+                  <span className="font-mono text-xs uppercase text-slate-400">{a.kind}</span>{" "}
+                  <span className="break-all">{a.original_filename}</span>{" "}
+                  <span className="text-xs text-slate-400">
+                    ({(a.size_bytes / 1024).toFixed(1)} KB)
+                  </span>
+                  {coords && (
+                    <Link
+                      to={`/${encSlug}/map?ll=${coords[0].toFixed(5)},${coords[1].toFixed(5)}&z=17`}
+                      className="ml-2 inline-flex items-center rounded border border-signal/30 bg-signal/10 px-1.5 py-0.5 font-mono text-[10px] text-signal hover:bg-signal/20"
+                      title="View photo GPS location on map"
+                    >
+                      GPS {coords[1].toFixed(4)}, {coords[0].toFixed(4)}
+                    </Link>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={downloadingId === a.id}
+                    onClick={() => handleDownload(a)}
+                  >
+                    {downloadingId === a.id ? "Opening…" : "View / Download"}
+                  </Button>
+                  {!readOnly && (
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      onClick={() => {
+                        setDeleteError(null);
+                        setDeleteTarget(a);
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
-      <label className="block">
-        <span className="sr-only">Upload attachment</span>
-        <input
-          type="file"
-          aria-label="Upload attachment"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) upload.mutate(f);
-            e.target.value = "";
-          }}
-          className="text-sm"
-        />
-      </label>
+      {!readOnly && (
+        <label className="block">
+          <span className="sr-only">Upload attachment</span>
+          <input
+            type="file"
+            aria-label="Upload attachment"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) upload.mutate(f);
+              e.target.value = "";
+            }}
+            className="text-sm"
+          />
+        </label>
+      )}
       {upload.isPending && <p className="mt-2 text-xs text-slate-400">Uploading…</p>}
       {errorMessage && <Alert className="mt-2">{errorMessage}</Alert>}
+      {deleteTarget && (
+        <ConfirmDialog
+          title={`Delete ${deleteTarget.original_filename}?`}
+          message="This permanently deletes the attachment from this work order."
+          confirmLabel="Delete attachment"
+          errorMessage={deleteError}
+          busy={remove.isPending}
+          onConfirm={() => remove.mutate(deleteTarget.id)}
+          onCancel={() => setDeleteTarget(null)}
+        />
+      )}
     </Section>
   );
 }

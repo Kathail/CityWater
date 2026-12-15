@@ -40,16 +40,21 @@
     outline-offset: 2px;
   }
 
-  input:focus,
+  /* Scoped away from checkboxes/radios so they retain the :focus-visible ring;
+     transparent outline preserves a visible ring in Windows High Contrast. */
+  input:not([type="checkbox"]):not([type="radio"]):focus,
   select:focus,
   textarea:focus {
-    outline: none;
+    outline: 2px solid transparent;
+    outline-offset: 2px;
     border-color: theme("colors.signal.DEFAULT");
     box-shadow: 0 0 0 1px theme("colors.signal.DEFAULT" / 60%);
   }
 
-  /* Native date picker icon is invisible on dark; tint toward cyan. */
-  input[type="date"]::-webkit-calendar-picker-indicator {
+  /* Native date/time picker icons are invisible on dark; tint toward cyan. */
+  input[type="date"]::-webkit-calendar-picker-indicator,
+  input[type="datetime-local"]::-webkit-calendar-picker-indicator,
+  input[type="time"]::-webkit-calendar-picker-indicator {
     filter: invert(0.85) sepia(0.3) saturate(3) hue-rotate(150deg);
   }
 
@@ -99,12 +104,6 @@
   .hairline {
     @apply border-dashed border-slate-800;
   }
-  .hairline-b {
-    @apply border-b border-dashed border-slate-800;
-  }
-  .hairline-t {
-    @apply border-t border-dashed border-slate-800;
-  }
 
   /* Console panel — the standard surface chrome. Slate-950 fill,
      muted slate-800 border. Use .console-panel + utilities for layout. */
@@ -119,13 +118,11 @@
   .surface {
     @apply rounded border border-slate-800 bg-slate-900;
   }
-  .surface-strong {
-    @apply rounded border border-slate-700 bg-slate-900;
-  }
   .input {
     @apply mt-1 block w-full rounded border border-slate-700 bg-slate-900
       px-2 py-1 text-sm text-slate-100 placeholder-slate-400
-      focus:border-signal focus:outline-none focus:ring-1 focus:ring-signal/40;
+      focus:border-signal focus:outline-2 focus:outline-offset-2 focus:outline-transparent
+      focus:ring-1 focus:ring-signal/40;
   }
 
   /* Faint dot grid backdrop — fixed-positioned, sits behind page
@@ -135,13 +132,6 @@
     background-image: radial-gradient(circle at 1px 1px, rgb(148 163 184) 1px, transparent 0);
     background-size: 32px 32px;
     @apply pointer-events-none fixed inset-0 z-0 opacity-[0.06];
-  }
-
-  /* Hero numerals — single editorial moment per page. Apply on KPIs
-     that deserve weight (dashboard gauges, list-page totals, the big
-     metric in a detail page). */
-  .hero-numeral {
-    @apply font-display tabular-nums leading-none;
   }
 
   /* -------------------------------------------------------------------
@@ -232,7 +222,7 @@
  * the dark map. */
 .maplibregl-ctrl-attrib {
   background: rgba(2, 6, 23, 0.7) !important;
-  color: theme("colors.slate.500") !important;
+  color: theme("colors.slate.400") !important;
   font-family: "IBM Plex Mono", monospace !important;
   font-size: 10px !important;
 }
@@ -243,16 +233,15 @@
   color: theme("colors.signal.DEFAULT") !important;
 }
 
-/* Popup chrome — used by maplibre's Popup component. We don't use
- * popups much today (the AssetSidePanel handles asset clicks), but
- * styling them keeps anything that does pop one up consistent. */
+/* Popup chrome — flat border instead of drop shadow to stay consistent
+ * with the operations-console surface rules. */
 .maplibregl-popup-content {
   background: rgba(2, 6, 23, 0.95) !important;
-  border: 1px solid theme("colors.slate.800") !important;
+  border: 1px solid theme("colors.slate.700") !important;
   color: theme("colors.slate.100") !important;
   font-family: "IBM Plex Sans", system-ui, sans-serif;
   padding: 10px 12px !important;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6) !important;
+  box-shadow: none !important;
 }
 .maplibregl-popup-tip {
   border-top-color: rgba(2, 6, 23, 0.95) !important;
@@ -269,15 +258,94 @@
   color: theme("colors.signal.DEFAULT") !important;
 }
 
+/* Gloved field crews / coarse touch pointers: enforce 44px minimum target height. */
+@media (pointer: coarse) {
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger,
+  .btn-ghost,
+  .input {
+    min-height: 44px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+
   .animate-pulse-soft,
   .animate-ping-slow,
-  .animate-pulse {
+  .animate-pulse,
+  .animate-spin {
     animation: none !important;
   }
 
   .animate-arc-draw {
     animation: none !important;
     stroke-dashoffset: var(--arc-target);
+  }
+}
+
+/* Print stylesheet — strip chrome and invert the dark operations console
+ * to crisp dark-ink-on-white for field packets and compliance printouts. */
+@media print {
+  :root {
+    color-scheme: light;
+  }
+
+  html,
+  body,
+  #root,
+  main,
+  .console-panel,
+  .surface {
+    background: #fff !important;
+    color: #0f172a !important;
+  }
+
+  aside,
+  footer,
+  nav,
+  .dot-grid-bg,
+  [role="status"],
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost,
+  .btn-danger,
+  button,
+  input[type="file"] {
+    display: none !important;
+  }
+
+  * {
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  .console-panel,
+  .surface,
+  .overflow-x-auto,
+  .overflow-y-auto,
+  .overflow-hidden {
+    overflow: visible !important;
+  }
+
+  table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tr,
+  .console-panel {
+    break-inside: avoid;
   }
 }

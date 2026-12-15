@@ -1,14 +1,18 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Dash } from "../../components/Dash";
+import { Modal } from "../../components/Modal";
 import { PageHeader } from "../../components/PageHeader";
 import { ErrorState, LoadingState } from "../../components/States";
 import { StatusPill } from "../../components/StatusPill";
+import { isOfflineQueuedError } from "../../lib/apiClient";
 import { formatDateTime } from "../../lib/format";
+import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
+import { useAuth } from "../auth/useAuth";
 import { CreateScheduleDialog, type ScheduleTemplatePrefill } from "./CreateScheduleDialog";
 import { type ScheduleRead } from "./api";
 import { useDeleteSchedule, useSchedules, useTickSchedules, useUpdateSchedule } from "./hooks";
@@ -74,6 +78,8 @@ const SCHEDULE_TEMPLATES: Array<ScheduleTemplatePrefill & { blurb: string }> = [
 
 export function SchedulesPage() {
   const query = useSchedules();
+  const { user } = useAuth();
+  const canManage = !!user?.roles.some((r) => r.code === "admin" || r.code === "supervisor");
   const [createOpen, setCreateOpen] = useState(false);
   const [createInitial, setCreateInitial] = useState<ScheduleTemplatePrefill | undefined>();
   const [tickResult, setTickResult] = useState<string | null>(null);
@@ -81,6 +87,7 @@ export function SchedulesPage() {
   const tick = useTickSchedules();
 
   function openCreate(initial?: ScheduleTemplatePrefill) {
+    if (!canManage) return;
     setCreateInitial(initial);
     setCreateOpen(true);
   }
@@ -110,17 +117,19 @@ export function SchedulesPage() {
         title="Schedules"
         caption="Recurring work orders + inspections, expressed as iCalendar RRULE."
         trailing={
-          <>
-            <Button
-              variant="ghost"
-              onClick={fireTick}
-              disabled={tick.isPending}
-              title="Manually fire any due schedules"
-            >
-              {tick.isPending ? "Ticking…" : "Run tick now"}
-            </Button>
-            <Button onClick={() => openCreate()}>+ New schedule</Button>
-          </>
+          canManage ? (
+            <>
+              <Button
+                variant="ghost"
+                onClick={fireTick}
+                disabled={tick.isPending}
+                title="Manually fire any due schedules"
+              >
+                {tick.isPending ? "Ticking…" : "Run tick now"}
+              </Button>
+              <Button onClick={() => openCreate()}>+ New schedule</Button>
+            </>
+          ) : undefined
         }
       />
 
@@ -137,13 +146,27 @@ export function SchedulesPage() {
           <table className="w-full text-sm">
             <thead className="bg-slate-950/40 text-left text-xs uppercase text-slate-400">
               <tr>
-                <th scope="col" className="px-3 py-2">Name</th>
-                <th scope="col" className="px-3 py-2">Kind</th>
-                <th scope="col" className="px-3 py-2">RRULE</th>
-                <th scope="col" className="px-3 py-2">Asset</th>
-                <th scope="col" className="px-3 py-2">Next run</th>
-                <th scope="col" className="px-3 py-2">Last run</th>
-                <th scope="col" className="px-3 py-2">Active</th>
+                <th scope="col" className="px-3 py-2">
+                  Name
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Kind
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  RRULE
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Asset
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Next run
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Last run
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Active
+                </th>
                 <th scope="col" className="px-3 py-2 text-right">
                   <span className="sr-only">Actions</span>
                 </th>
@@ -151,29 +174,28 @@ export function SchedulesPage() {
             </thead>
             <tbody className="divide-y divide-slate-800">
               {query.data.items.map((s) => (
-                <Row key={s.id} schedule={s} />
+                <Row key={s.id} schedule={s} canManage={canManage} />
               ))}
             </tbody>
           </table>
         </div>
       )}
 
-      {/* Rich empty state — explains the value of recurring schedules
-          for a small water utility, then offers six concrete templates
-          drawn from real PM programs (AWWA flushing cadence, valve
-          exercising, lift station rounds, hydrant flow tests…).
-          Clicking a template prefills the Create dialog. */}
-      {query.data && query.data.items.length === 0 && <EmptySchedulesHero onPick={openCreate} />}
+      {query.data && query.data.items.length === 0 && (
+        <EmptySchedulesHero onPick={openCreate} canManage={canManage} />
+      )}
 
       {createOpen && <CreateScheduleDialog onClose={closeCreate} initial={createInitial} />}
     </div>
   );
 }
 
-function Row({ schedule }: { schedule: ScheduleRead }) {
+function Row({ schedule, canManage }: { schedule: ScheduleRead; canManage: boolean }) {
   const { slug } = useParams<{ slug: string }>();
+  const encSlug = encodeURIComponent(slug ?? "");
   const update = useUpdateSchedule(schedule.id);
   const remove = useDeleteSchedule();
+  const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   return (
@@ -194,7 +216,7 @@ function Row({ schedule }: { schedule: ScheduleRead }) {
         <td className="px-3 py-2 font-mono text-xs">
           {schedule.asset_uid && slug ? (
             <Link
-              to={`/${slug}/assets/${schedule.asset_uid}`}
+              to={`/${encSlug}/assets/${encodeURIComponent(schedule.asset_uid)}`}
               className="text-slate-300 hover:text-cyan-200 hover:underline"
             >
               {schedule.asset_uid}
@@ -210,32 +232,50 @@ function Row({ schedule }: { schedule: ScheduleRead }) {
           {schedule.last_run_at ? formatDateTime(schedule.last_run_at) : "never"}
         </td>
         <td className="px-3 py-2">
-          <button
-            type="button"
-            onClick={() => update.mutate({ active: !schedule.active })}
-            className={`text-xs hover:underline ${schedule.active ? "text-emerald-300" : "text-slate-400"}`}
-            aria-label={
-              schedule.active
-                ? `Active — pause ${schedule.name}`
-                : `Paused — activate ${schedule.name}`
-            }
-          >
-            {schedule.active ? "Active" : "Paused"}
-          </button>
+          {canManage ? (
+            <button
+              type="button"
+              onClick={() => update.mutate({ active: !schedule.active })}
+              className={`text-xs hover:underline ${schedule.active ? "text-emerald-300" : "text-slate-400"}`}
+              aria-label={
+                schedule.active
+                  ? `Active — pause ${schedule.name}`
+                  : `Paused — activate ${schedule.name}`
+              }
+            >
+              {schedule.active ? "Active" : "Paused"}
+            </button>
+          ) : (
+            <span className={`text-xs ${schedule.active ? "text-emerald-300" : "text-slate-400"}`}>
+              {schedule.active ? "Active" : "Paused"}
+            </span>
+          )}
         </td>
         <td className="px-3 py-2 text-right">
-          <button
-            type="button"
-            onClick={() => {
-              setDeleteError(null);
-              setDeleteOpen(true);
-            }}
-            className="text-xs text-rose-300 hover:text-rose-200 hover:underline"
-          >
-            Delete
-          </button>
+          {canManage && (
+            <div className="inline-flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setEditOpen(true)}
+                className="text-xs text-slate-300 hover:text-signal hover:underline"
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteError(null);
+                  setDeleteOpen(true);
+                }}
+                className="text-xs text-rose-300 hover:text-rose-200 hover:underline"
+              >
+                Delete
+              </button>
+            </div>
+          )}
         </td>
       </tr>
+      {editOpen && <EditScheduleDialog schedule={schedule} onClose={() => setEditOpen(false)} />}
       {deleteOpen && (
         <ConfirmDialog
           title={`Delete schedule "${schedule.name}"?`}
@@ -256,18 +296,128 @@ function Row({ schedule }: { schedule: ScheduleRead }) {
   );
 }
 
+function EditScheduleDialog({
+  schedule,
+  onClose,
+}: {
+  schedule: ScheduleRead;
+  onClose: () => void;
+}) {
+  const update = useUpdateSchedule(schedule.id);
+  const [name, setName] = useState(schedule.name);
+  const [description, setDescription] = useState(schedule.description ?? "");
+  const [rrule, setRrule] = useState(schedule.rrule);
+  const [assetUid, setAssetUid] = useState(schedule.asset_uid ?? "");
+  const [active, setActive] = useState(schedule.active);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!name.trim() || !rrule.trim()) return;
+    setErrorMessage(null);
+    try {
+      await update.mutateAsync({
+        name: name.trim(),
+        description: description.trim() || undefined,
+        rrule: rrule.trim(),
+        asset_uid: assetUid.trim() || undefined,
+        active,
+      });
+      showToast({ tone: "success", message: "Schedule updated." });
+      onClose();
+    } catch (err) {
+      if (isOfflineQueuedError(err)) {
+        showToast({ tone: "info", message: err.message });
+        onClose();
+        return;
+      }
+      setErrorMessage(translateApiError(err));
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Edit schedule`}
+      eyebrow={schedule.kind === "work_order" ? "Work order recurrence" : "Inspection recurrence"}
+      dismissible={!update.isPending}
+    >
+      <form onSubmit={onSubmit} className="space-y-3">
+        <label className="block text-sm">
+          <span className="text-slate-200">Name</span>
+          <input
+            data-autofocus
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="input"
+          />
+        </label>
+        <label className="block text-sm">
+          <span className="text-slate-200">Description</span>
+          <textarea
+            rows={2}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            className="input"
+          />
+        </label>
+        <label className="block text-sm">
+          <span className="text-slate-200">RRULE</span>
+          <input
+            required
+            value={rrule}
+            onChange={(e) => setRrule(e.target.value)}
+            className="input font-mono"
+          />
+        </label>
+        <label className="block text-sm">
+          <span className="text-slate-200">Asset UID (optional)</span>
+          <input
+            value={assetUid}
+            onChange={(e) => setAssetUid(e.target.value)}
+            className="input font-mono"
+          />
+        </label>
+        <label className="flex items-center gap-2 text-sm text-slate-200">
+          <input
+            type="checkbox"
+            checked={active}
+            onChange={(e) => setActive(e.target.checked)}
+            className="h-4 w-4 accent-signal"
+          />
+          <span>Active</span>
+        </label>
+        {errorMessage && <Alert>{errorMessage}</Alert>}
+        <div className="flex justify-end gap-2 pt-1">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={!name.trim() || !rrule.trim() || update.isPending}>
+            {update.isPending ? "Saving…" : "Save changes"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 /* -------------------------------------------------------------------------- */
 /* Empty-state hero — value pitch + suggested template cards.                 */
 /* -------------------------------------------------------------------------- */
 
-function EmptySchedulesHero({ onPick }: { onPick: (initial: ScheduleTemplatePrefill) => void }) {
+function EmptySchedulesHero({
+  onPick,
+  canManage,
+}: {
+  onPick: (initial: ScheduleTemplatePrefill) => void;
+  canManage: boolean;
+}) {
   return (
     <div className="space-y-6">
-      {/* Headline + the why */}
       <section className="rounded-md border border-slate-800 bg-slate-900 p-8 text-center">
-        <p className="section-label">
-          No schedules yet
-        </p>
+        <p className="section-label">No schedules yet</p>
         <h2 className="mt-2 text-2xl font-semibold text-slate-100">
           Stop forgetting the work that runs the utility.
         </h2>
@@ -279,36 +429,37 @@ function EmptySchedulesHero({ onPick }: { onPick: (initial: ScheduleTemplatePref
         </p>
       </section>
 
-      {/* Six template cards */}
-      <section>
-        <header className="mb-3 flex items-baseline justify-between">
-          <h3 className="text-sm font-medium uppercase tracking-wide text-slate-300">
-            Suggested schedules
-          </h3>
-          <p className="text-xs text-slate-400">Click a card to start with it pre-filled.</p>
-        </header>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {SCHEDULE_TEMPLATES.map((t) => (
-            <button
-              key={t.name}
-              type="button"
-              onClick={() => onPick(t)}
-              className="group flex flex-col gap-2 rounded-md border border-slate-800 bg-slate-900 p-4 text-left transition-colors hover:border-signal/40 hover:bg-slate-900/80"
-            >
-              <header className="flex items-start justify-between gap-2">
-                <h4 className="text-sm font-medium text-slate-100 group-hover:text-cyan-100">
-                  {t.name}
-                </h4>
-                <StatusPill tone={t.kind === "work_order" ? "info" : "neutral"}>
-                  {t.kind === "work_order" ? "WO" : "Inspection"}
-                </StatusPill>
-              </header>
-              <p className="text-xs leading-snug text-slate-400">{t.blurb}</p>
-              <p className="font-mono text-[11px] text-slate-400">{t.rrule}</p>
-            </button>
-          ))}
-        </div>
-      </section>
+      {canManage && (
+        <section>
+          <header className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-sm font-medium uppercase tracking-wide text-slate-300">
+              Suggested schedules
+            </h3>
+            <p className="text-xs text-slate-400">Click a card to start with it pre-filled.</p>
+          </header>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {SCHEDULE_TEMPLATES.map((t) => (
+              <button
+                key={t.name}
+                type="button"
+                onClick={() => onPick(t)}
+                className="group flex flex-col gap-2 rounded-md border border-slate-800 bg-slate-900 p-4 text-left transition-colors hover:border-signal/40 hover:bg-slate-900/80"
+              >
+                <header className="flex items-start justify-between gap-2">
+                  <h4 className="text-sm font-medium text-slate-100 group-hover:text-cyan-100">
+                    {t.name}
+                  </h4>
+                  <StatusPill tone={t.kind === "work_order" ? "info" : "neutral"}>
+                    {t.kind === "work_order" ? "WO" : "Inspection"}
+                  </StatusPill>
+                </header>
+                <p className="text-xs leading-snug text-slate-400">{t.blurb}</p>
+                <p className="font-mono text-[11px] text-slate-400">{t.rrule}</p>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

@@ -1,6 +1,9 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Alert } from "../../components/Alert";
-import { ApiError } from "../../lib/apiClient";
+import { Button } from "../../components/Button";
+import { ApiError, isOfflineQueuedError } from "../../lib/apiClient";
+import { showToast } from "../../lib/toast";
+import { translateApiError } from "../../lib/translateApiError";
 import { useAssets } from "../assets/hooks";
 import { ChecklistDraft } from "../tasks/ChecklistDraft";
 import { SmartCommentChips } from "../tasks/SmartCommentChips";
@@ -110,7 +113,13 @@ export function CommentComposer({
       // keep showing stale chips.
       onClearPendingAssetRefs?.();
     } catch (err) {
-      setErrorMessage(err instanceof ApiError ? err.message : String(err));
+      if (isOfflineQueuedError(err)) {
+        showToast({ tone: "info", message: err.message });
+        setBody("");
+        onClearPendingAssetRefs?.();
+        return;
+      }
+      setErrorMessage(err instanceof ApiError ? err.message : translateApiError(err));
     }
   }
 
@@ -209,13 +218,13 @@ export function CommentComposer({
             Clear
           </button>
         )}
-        <button
+        <Button
           type="submit"
           disabled={create.isPending || !body.trim()}
-          className="btn-primary min-h-11 px-5 py-2 text-sm"
+          className="min-h-11 px-5 py-2 text-sm"
         >
           {create.isPending ? "Posting…" : "Post comment"}
-        </button>
+        </Button>
       </div>
 
       {pickerOpen && (

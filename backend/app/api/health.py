@@ -54,8 +54,7 @@ def healthz_deep():
     """
     settings = current_app.config["SETTINGS"]
     expose_details = settings.environment in {"development", "test"} or (
-        bool(current_user and current_user.is_authenticated)
-        and "admin" in user_roles(current_user)
+        bool(current_user and current_user.is_authenticated) and "admin" in user_roles(current_user)
     )
     checks: dict[str, dict[str, str]] = {}
     overall_ok = True

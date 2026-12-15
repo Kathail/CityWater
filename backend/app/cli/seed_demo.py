@@ -915,9 +915,7 @@ def register(app: Flask) -> None:
     def seed_demo(force: bool):
         settings = current_app.config.get("SETTINGS")
         if settings and settings.environment == "production" and not force:
-            raise click.ClickException(
-                "Refusing to run seed-demo in production without --force"
-            )
+            raise click.ClickException("Refusing to run seed-demo in production without --force")
         # justified: CLI demo-seed checks whether the `demo` tenant slug exists before seeding
         existing = db.session.scalar(
             select(Tenant).where(Tenant.slug == DEMO_SLUG).execution_options(skip_tenant_filter=True)

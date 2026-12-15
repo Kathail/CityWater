@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { PageHeader } from "../../components/PageHeader";
 import { ErrorState, LoadingState } from "../../components/States";
 import { translateApiError } from "../../lib/translateApiError";
+import { useAssetClasses } from "../assets/hooks";
 import { downloadUrl } from "./api";
 import { useReport, useReportCatalog } from "./hooks";
 
@@ -20,6 +21,7 @@ export function ReportDetailPage() {
   const { slug, reportSlug } = useParams<{ slug: string; reportSlug: string }>();
   const [search, setSearch] = useSearchParams();
   const catalog = useReportCatalog();
+  const assetClassesQuery = useAssetClasses();
 
   const params = useMemo(() => {
     const out: Record<string, string> = {};
@@ -59,10 +61,20 @@ export function ReportDetailPage() {
                   browser handles the download attribute + content-disposition;
                   match the .btn-* utility styling for visual consistency
                   with the rest of the app. */}
-              <a href={downloadUrl(reportSlug, "csv", params)} className="btn-ghost" download>
+              <a
+                href={downloadUrl(reportSlug, "csv", params)}
+                className="btn-ghost"
+                aria-label={`Download ${report.data?.title ?? meta?.title ?? reportSlug} as CSV`}
+                download
+              >
                 Download CSV
               </a>
-              <a href={downloadUrl(reportSlug, "pdf", params)} className="btn-primary" download>
+              <a
+                href={downloadUrl(reportSlug, "pdf", params)}
+                className="btn-primary"
+                aria-label={`Download ${report.data?.title ?? meta?.title ?? reportSlug} as PDF`}
+                download
+              >
                 Download PDF
               </a>
             </>
@@ -79,6 +91,7 @@ export function ReportDetailPage() {
               type={f.type}
               value={search.get(f.name) ?? ""}
               onChange={(v) => setFilter(f.name, v)}
+              assetClasses={assetClassesQuery.data ?? []}
             />
           ))}
         </div>
@@ -95,7 +108,7 @@ export function ReportDetailPage() {
             <thead className="bg-slate-800/50 text-left text-xs uppercase text-slate-400">
               <tr>
                 {report.data.headers.map((h) => (
-                  <th key={h} className="px-3 py-2">
+                  <th key={h} scope="col" className="px-3 py-2">
                     {h}
                   </th>
                 ))}
@@ -134,13 +147,15 @@ function FilterField({
   type,
   value,
   onChange,
+  assetClasses,
 }: {
   name: string;
   type: string;
   value: string;
   onChange: (v: string) => void;
+  assetClasses: Array<{ code: string; name: string }>;
 }) {
-  const inputClass = "mt-1 rounded border border-slate-700 px-2 py-1 text-sm";
+  const inputClass = "mt-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-sm";
   if (type === "date") {
     return (
       <label>
@@ -184,14 +199,28 @@ function FilterField({
       </label>
     );
   }
-  // asset_class_code or unknown — free text
+  if (type === "asset_class_code" || name === "asset_class_code" || name === "class_code") {
+    return (
+      <label>
+        <span className="block text-slate-300">{name}</span>
+        <select value={value} onChange={(e) => onChange(e.target.value)} className={inputClass}>
+          <option value="">All classes</option>
+          {assetClasses.map((c) => (
+            <option key={c.code} value={c.code}>
+              {c.code} — {c.name}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
   return (
     <label>
       <span className="block text-slate-300">{name}</span>
       <input
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="WAT_MAIN"
+        placeholder={name}
         className={inputClass}
       />
     </label>

@@ -132,6 +132,7 @@ def create_task_definition():
         prefill=data.prefill,
         form=data.form,
         canned_comments=data.canned_comments,
+        smart_comments=data.smart_comments,
         procedure=data.procedure,
         completion=data.completion,
         spawns=data.spawns,
@@ -154,7 +155,14 @@ def create_task_definition():
         tenant_id=td.tenant_id,
         after={"code": td.code, "version": td.version},
     )
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError as e:
+        db.session.rollback()
+        raise ConflictError(
+            "could not activate task definition (concurrent activation?)",
+            code="activation_conflict",
+        ) from e
     db.session.refresh(td)
     return jsonify(_read_payload(td)), 201
 
@@ -184,6 +192,7 @@ def update_task_definition(td_id: int):
         "prefill",
         "form",
         "canned_comments",
+        "smart_comments",
         "procedure",
         "completion",
         "spawns",
@@ -193,7 +202,14 @@ def update_task_definition(td_id: int):
         if v is not None:
             setattr(td, field, v)
 
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError as e:
+        db.session.rollback()
+        raise ConflictError(
+            "could not activate task definition (concurrent activation?)",
+            code="activation_conflict",
+        ) from e
     db.session.refresh(td)
     return jsonify(_read_payload(td))
 
@@ -241,13 +257,22 @@ def fork_new_version(code: str):
         prefill=dict(active.prefill or {}),
         form=list(active.form or []),
         canned_comments=list(active.canned_comments or []),
+        smart_comments=list(active.smart_comments or []),
         procedure=dict(active.procedure or {}),
         completion=dict(active.completion or {}),
         spawns=list(active.spawns or []),
         clocks=list(active.clocks or []),
+        lang=active.lang,
     )
     db.session.add(draft)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError as e:
+        db.session.rollback()
+        raise ConflictError(
+            "could not fork task definition (duplicate version?)",
+            code="version_collision",
+        ) from e
     db.session.refresh(draft)
     return jsonify(_read_payload(draft)), 201
 
@@ -284,7 +309,14 @@ def activate_task_definition(td_id: int):
         after={"code": td.code, "version": td.version},
         before=({"replaced_version": prior.version} if prior and prior.id != td.id else None),
     )
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError as e:
+        db.session.rollback()
+        raise ConflictError(
+            "could not activate task definition (concurrent activation?)",
+            code="activation_conflict",
+        ) from e
     db.session.refresh(td)
     return jsonify(_read_payload(td))
 

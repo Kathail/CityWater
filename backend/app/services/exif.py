@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime
 from io import BytesIO
 from typing import BinaryIO
@@ -14,7 +15,8 @@ _GPS_TAG_ID = next((tag for tag, name in ExifTags.TAGS.items() if name == "GPSIn
 
 def _ratio_to_float(value) -> float | None:
     try:
-        return float(value)
+        val = float(value)
+        return val if math.isfinite(val) else None
     except (TypeError, ValueError, ZeroDivisionError):
         return None
 
@@ -25,6 +27,8 @@ def _dms_to_decimal(dms, ref) -> float | None:
         if d is None or m is None or s is None:
             return None
         decimal = d + m / 60 + s / 3600
+        if not math.isfinite(decimal):
+            return None
         if ref in ("S", "W"):
             decimal = -decimal
         return decimal
@@ -39,8 +43,8 @@ def extract_metadata(stream: BinaryIO) -> tuple[tuple[float, float] | None, date
     position before/after if it needs to read the bytes again."""
     pos = stream.tell()
     try:
-        img = Image.open(stream)
-        exif = img._getexif() if hasattr(img, "_getexif") else None
+        with Image.open(stream) as img:
+            exif = img._getexif() if hasattr(img, "_getexif") else None
     except (OSError, AttributeError, Image.UnidentifiedImageError, Image.DecompressionBombError):
         # Not a recognised image, exceeds pixel limit, or EXIF block is malformed.
         stream.seek(pos)
@@ -56,7 +60,14 @@ def extract_metadata(stream: BinaryIO) -> tuple[tuple[float, float] | None, date
             gps_tags = {ExifTags.GPSTAGS.get(k, k): v for k, v in gps.items()}
             lat = _dms_to_decimal(gps_tags.get("GPSLatitude"), gps_tags.get("GPSLatitudeRef"))
             lon = _dms_to_decimal(gps_tags.get("GPSLongitude"), gps_tags.get("GPSLongitudeRef"))
-            if lat is not None and lon is not None:
+            if (
+                lat is not None
+                and lon is not None
+                and math.isfinite(lat)
+                and math.isfinite(lon)
+                and -90.0 <= lat <= 90.0
+                and -180.0 <= lon <= 180.0
+            ):
                 coords = (lon, lat)
 
         for tag in ("DateTimeOriginal", "DateTime"):
@@ -80,14 +91,14 @@ def strip_non_gps_exif(stream: BinaryIO) -> bytes:
     the source of truth). Raises ValueError on unreadable or oversized images."""
     pos = stream.tell()
     try:
-        img = Image.open(stream)
-        out = BytesIO()
-        fmt = img.format or "JPEG"
-        save_kwargs = {}
-        if fmt == "JPEG":
-            save_kwargs["quality"] = 90
-        # No `exif=` parameter → no EXIF in output
-        img.save(out, format=fmt, **save_kwargs)
+        with Image.open(stream) as img:
+            out = BytesIO()
+            fmt = img.format or "JPEG"
+            save_kwargs: dict[str, int] = {}
+            if fmt == "JPEG":
+                save_kwargs["quality"] = 90
+            # No `exif=` parameter → no EXIF in output
+            img.save(out, format=fmt, **save_kwargs)
     except (OSError, Image.UnidentifiedImageError, Image.DecompressionBombError) as e:
         stream.seek(pos)
         raise ValueError(f"invalid or oversized image: {e}") from e

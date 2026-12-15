@@ -2,7 +2,7 @@
 
 Canonical reference for the database schema. Source of truth is `backend/app/models/` (SQLAlchemy declarative `Mapped[...]`) plus `backend/migrations/versions/` (Alembic). This doc is a high-level overview for onboarding.
 
-## Conventions (enforced repo-wide; see CLAUDE.md)
+## Conventions (enforced repo-wide; see AGENTS.md)
 
 - Every table: `id BIGSERIAL PK`, `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`, `updated_at TIMESTAMPTZ NOT NULL DEFAULT now()` (exception: append-only event tables — `audit_log` — use `occurred_at` and omit `updated_at`).
 - Every domain table: `tenant_id BIGINT NOT NULL REFERENCES tenant(id)` and the session-level filter (`app/services/tenancy.py`) ensures every ORM query is tenant-scoped.
@@ -17,42 +17,46 @@ Canonical reference for the database schema. Source of truth is `backend/app/mod
 ### Tenancy + Identity
 
 - `tenant` — top-level isolation boundary
-- `user`, `role`, `user_role` — user identity and role assignment (per-tenant role rows)
+- `tenant_sequence` — atomic per-tenant sequence counters for human-readable identifiers (`wo_number`, `sr_number`, `inspection_number`, etc.; added in `0037`)
+- `user`, `role`, `user_role` — user identity (including `employee_number` and profile fields from `0032`/`0034`) and per-tenant role assignment
 - `invitation` — admin-initiated user provisioning with single-use tokens
 - `audit_log` — append-only event stream; not tenant-scoped via the listener (queries must scope explicitly)
 
-### Catalog (global, shared across tenants)
+### Catalogs (global, shared across tenants)
 
-- `asset_class` — the only global catalog. Defines geometry type + JSON Schema for `asset.attrs`. Edits are gated by `ALLOW_ASSET_CLASS_EDITS` env because the table has no `tenant_id`.
-- `pacp_code` — NASSCO PACP defect code reference for CCTV inspections.
+Two reference tables have no `tenant_id` and are shared across all tenants:
+
+- `asset_class` — defines geometry type + JSON Schema for `asset.attrs`. Edits are gated by `ALLOW_ASSET_CLASS_EDITS` env because changes affect every tenant.
+- `pacp_code` — NASSCO PACP defect code reference catalog for CCTV inspections.
 
 ### Operational entities
 
 - `asset` — Point/LineString/Polygon assets (hydrants, valves, mains, manholes, catch basins, lift stations, …). `attrs JSONB` validated against `asset_class.attribute_schema`.
 - `service_area` — polygon overlays (maintenance districts, water systems, sewer systems, storm systems). `kind` discriminator + GIST index for spatial intersect.
-- `work_order` — the core unit of work. `category`, `priority`, `status` enums (extended by 0026). Soft-delete. JSONB `attrs` and `task_data`. Carries optional `template_id`, `service_request_id`, `schedule_id` foreign keys.
-  - `work_order_asset` — M:N: WO ↔ asset with `role`, `sequence`, per-stop `completed_at`. Carries denorm `tenant_id` (added in 0029).
+- `work_order` — the core unit of work. `category`, `priority`, `status` enums (extended by `0026`). Soft-delete. JSONB `attrs` and `task_data`. Carries optional `template_id`, `service_request_id`, `schedule_id` foreign keys.
+  - `work_order_asset` — M:N: WO ↔ asset with `role`, `sequence`, per-stop `completed_at`, and per-stop `task_data` (`0031`). Carries denormalised `tenant_id` (`0029`).
   - `work_order_task` — checklist items
-  - `work_order_time_log` — labour
+  - `work_order_time_log` — labour (carries `tenant_id`, added in `0030`)
   - `work_order_material` — materials consumed
   - `work_order_attachment` — uploaded files (S3 key + EXIF)
 - `wo_template` — reusable WO blueprints (used by recurring schedules)
-- `inspection` — typed inspections (hydrant flow, valve exercise, manhole, catch basin, lift station round, CCTV/PACP). Per-kind payload in `data JSONB`.
+- `inspection` — typed inspections (hydrant flow, valve exercise, manhole, catch basin, lift station round, CCTV/PACP) with workflow `status` lifecycle (`0035`) and per-kind payload in `data JSONB`.
 - `service_request` — citizen/intake-driven requests; can be dispatched as a WO. `attrs JSONB`, polymorphic `task_definition_id`.
 - `comment` — polymorphic comments on WO/SR/Inspection
 - `entity_link` — polymorphic links between WO/SR/Inspection (e.g. "this inspection produced this WO")
 - `schedule` — RRULE-driven (RFC 5545) recurring spawner for WO/inspection
 - `task_definition` — tenant-customisable task catalog with versioning (draft/active/archived), prefill, validation, completion rules
 - `crew`, `crew_member` — operational crew lists for assignment
+- `daily_assignment` — daily operator/crew dispatch assignments (`0033`)
 - `geocode_queue` — async geocoding work queue
 
 ## Migrations
 
-Linear chain `0001_postgis_extension` → `0029_audit_hardening`. Every revision has a matching `downgrade()`. Never edit a migration after it ships — add a new one. Two-phase rollouts for destructive column drops:
+Linear chain `0001_postgis_extension` → `0037` (including `daily_assignment` in `0033`, `inspection.status` in `0035`, audit/MVT perf indexes in `0036`, and `tenant_sequence` in `0037`). Every revision has a matching `downgrade()` verified in CI (`db upgrade` → `db downgrade base` → `db upgrade`). Never edit a migration after it ships — add a new one. Two-phase rollouts for destructive column drops:
 
 1. Deploy code that ignores the column (read + write paths bypass it).
 2. Deploy migration that drops the column.
 
 ## Spatial
 
-PostGIS 3.4+. SRID 4326 everywhere. Spatial work uses `ST_*` functions in SQL, never haversine in Python. MVT vector tiles served via `assets_mvt(tenant_id, z, x, y)` PL/pgSQL function (see migration 0007).
+PostGIS 3.4+. SRID 4326 everywhere. Spatial work uses `ST_*` functions in SQL, never haversine in Python. MVT vector tiles are served via the `assets_mvt(tenant_id, z, x, y)` PL/pgSQL function (created in `0008_assets_mvt_function` and optimised in `0036_audit_perf_indexes_and_mvt`).

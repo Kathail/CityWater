@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 from flask import Blueprint, jsonify, request
@@ -191,6 +192,16 @@ def list_service_requests():
     if status:
         stmt = stmt.where(ServiceRequest.status == status)
 
+    status_in_raw = request.args.get("status_in")
+    if status_in_raw:
+        wanted = {s.strip() for s in status_in_raw.split(",") if s.strip()}
+        if wanted:
+            stmt = stmt.where(ServiceRequest.status.in_(wanted))
+
+    priority = request.args.get("priority")
+    if priority:
+        stmt = stmt.where(ServiceRequest.priority == priority)
+
     category = request.args.get("category")
     if category:
         stmt = stmt.where(ServiceRequest.category == category)
@@ -303,31 +314,31 @@ def create_service_request():
     last_error: IntegrityError | None = None
     sr: ServiceRequest | None = None
     for _attempt in range(3):
-        sr = ServiceRequest(
-            tenant_id=current_user.tenant_id,
-            sr_number=sr_number,
-            category=data.category,
-            domain=data.domain,
-            priority=data.priority,
-            status="new",
-            reported_at=reported_at,
-            caller_name=data.caller_name,
-            caller_phone=data.caller_phone,
-            caller_email=data.caller_email,
-            reported_address=data.reported_address,
-            asset_id=asset_id,
-            location=location_wkb,
-            description=data.description,
-            intake_user_id=current_user.id,
-            attrs=data.attrs,
-            task_definition_id=matched_task.id if matched_task else None,
-        )
-        db.session.add(sr)
         try:
-            db.session.flush()
+            with db.session.begin_nested():
+                sr = ServiceRequest(
+                    tenant_id=current_user.tenant_id,
+                    sr_number=sr_number,
+                    category=data.category,
+                    domain=data.domain,
+                    priority=data.priority,
+                    status="new",
+                    reported_at=reported_at,
+                    caller_name=data.caller_name,
+                    caller_phone=data.caller_phone,
+                    caller_email=data.caller_email,
+                    reported_address=data.reported_address,
+                    asset_id=asset_id,
+                    location=location_wkb,
+                    description=data.description,
+                    intake_user_id=current_user.id,
+                    attrs=data.attrs,
+                    task_definition_id=matched_task.id if matched_task else None,
+                )
+                db.session.add(sr)
+                db.session.flush()
             break
         except IntegrityError as e:
-            db.session.rollback()
             last_error = e
             sr_number = next_sr_number(current_user.tenant_id)
             sr = None
@@ -430,9 +441,7 @@ def update_service_request(sr_number: str):
                 code="forbidden_fields",
             )
         if sr.intake_user_id != current_user.id:
-            raise ForbiddenError(
-                "only the intake user or a supervisor/admin can edit this service request"
-            )
+            raise ForbiddenError("only the intake user or a supervisor/admin can edit this service request")
 
     prev_status = sr.status
     prev_priority = sr.priority
@@ -468,6 +477,11 @@ def update_service_request(sr_number: str):
                 raise ValidationError(
                     f"duplicate parent {data.duplicate_of_sr_number} not found",
                     code="unknown_parent",
+                )
+            if parent.id == sr.id:
+                raise ValidationError(
+                    "a service request cannot be marked as a duplicate of itself",
+                    code="self_duplicate",
                 )
             sr.duplicate_of_id = parent.id
 
@@ -584,9 +598,7 @@ def dispatch_service_request(sr_number: str):
             )
         )
         if not found:
-            raise ValidationError(
-                f"user {assigned_to} not found", code="unknown_assignee"
-            )
+            raise ValidationError(f"user {assigned_to} not found", code="unknown_assignee")
     if assigned_to is None:
         from app.services.territory import primary_operator_for
 
@@ -719,42 +731,36 @@ def bulk_dispatch_service_requests():
             )
         )
         if not found:
-            raise ValidationError(
-                f"user {defaults.assigned_to} not found", code="unknown_assignee"
-            )
+            raise ValidationError(f"user {defaults.assigned_to} not found", code="unknown_assignee")
     if defaults.crew_id is not None:
         _require_crew_in_tenant(defaults.crew_id)
 
-    # Load all SRs in one query with row locks so concurrent dispatches cannot race.
+    # Load all SRs in one query with deterministic lock order so concurrent
+    # dispatches cannot race or deadlock.
     srs_by_number = {
         sr.sr_number: sr
         for sr in db.session.scalars(
             select(ServiceRequest)
             .where(ServiceRequest.sr_number.in_(data.sr_numbers))
+            .order_by(ServiceRequest.id)
             .with_for_update(of=ServiceRequest)
         ).all()
     }
 
     dispatched: list[BulkDispatchResultRow] = []
     skipped: list[BulkDispatchResultRow] = []
-    notify_after_commit: list[WorkOrder] = []
+    notify_after_commit: list[tuple[SimpleNamespace, int]] = []
 
     for sr_number in data.sr_numbers:
         sr = srs_by_number.get(sr_number)
         if sr is None:
-            skipped.append(BulkDispatchResultRow(
-                sr_number=sr_number, skipped=True, reason="not_found"
-            ))
+            skipped.append(BulkDispatchResultRow(sr_number=sr_number, skipped=True, reason="not_found"))
             continue
         if sr.status in {"closed", "duplicate"}:
-            skipped.append(BulkDispatchResultRow(
-                sr_number=sr_number, skipped=True, reason=f"sr_{sr.status}"
-            ))
+            skipped.append(BulkDispatchResultRow(sr_number=sr_number, skipped=True, reason=f"sr_{sr.status}"))
             continue
         if sr.status == "dispatched":
-            skipped.append(BulkDispatchResultRow(
-                sr_number=sr_number, skipped=True, reason="already_dispatched"
-            ))
+            skipped.append(BulkDispatchResultRow(sr_number=sr_number, skipped=True, reason="already_dispatched"))
             continue
 
         # Priority: shared default sets a floor (never downgrade a higher-
@@ -818,11 +824,13 @@ def bulk_dispatch_service_requests():
                 wo = None
                 continue
         if wo is None:
-            skipped.append(BulkDispatchResultRow(
-                sr_number=sr_number,
-                skipped=True,
-                reason="wo_number_collision",
-            ))
+            skipped.append(
+                BulkDispatchResultRow(
+                    sr_number=sr_number,
+                    skipped=True,
+                    reason="wo_number_collision",
+                )
+            )
             continue
 
         prev_status = sr.status
@@ -842,13 +850,28 @@ def bulk_dispatch_service_requests():
             },
         )
 
-        dispatched.append(BulkDispatchResultRow(
-            sr_number=sr_number,
-            wo_number=wo.wo_number,
-            assigned_to=wo.assigned_to,
-        ))
+        dispatched.append(
+            BulkDispatchResultRow(
+                sr_number=sr_number,
+                wo_number=wo.wo_number,
+                assigned_to=wo.assigned_to,
+            )
+        )
         if wo.assigned_to is not None:
-            notify_after_commit.append(wo)
+            # Capture primitive fields pre-commit so post-commit fanout doesn't
+            # trigger lazy-load SELECTs on expired ORM instances.
+            notify_after_commit.append(
+                (
+                    SimpleNamespace(
+                        tenant_id=wo.tenant_id,
+                        wo_number=wo.wo_number,
+                        priority=wo.priority,
+                        title=wo.title,
+                        due_by=wo.due_by,
+                    ),
+                    wo.assigned_to,
+                )
+            )
 
     db.session.commit()
 
@@ -858,8 +881,8 @@ def bulk_dispatch_service_requests():
     if notify_after_commit:
         from app.services.notifications import notify_work_order_assigned
 
-        for wo in notify_after_commit:
-            notify_work_order_assigned(work_order=wo, assignee_id=wo.assigned_to)
+        for wo_snapshot, assignee_id in notify_after_commit:
+            notify_work_order_assigned(work_order=wo_snapshot, assignee_id=assignee_id)
 
     return jsonify(
         ServiceRequestBulkDispatchResponse(

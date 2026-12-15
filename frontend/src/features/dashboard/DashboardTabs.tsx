@@ -50,6 +50,7 @@ export function DashboardTabs({ active, onChange }: Props) {
         return (
           <button
             key={t.id}
+            id={`dash-tab-${t.id}`}
             ref={(el) => {
               tabRefs.current[idx] = el;
             }}
@@ -57,6 +58,7 @@ export function DashboardTabs({ active, onChange }: Props) {
             role="tab"
             tabIndex={selected ? 0 : -1}
             aria-selected={selected}
+            aria-controls={`dash-tabpanel-${t.id}`}
             onClick={() => onChange(t.id)}
             onKeyDown={(e) => onKeyDown(e, idx)}
             className={`group relative flex flex-col items-start rounded px-4 py-1.5 text-left transition-colors ${

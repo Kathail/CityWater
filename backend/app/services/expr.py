@@ -138,17 +138,13 @@ _KEYWORDS = {
 
 def _tokenize(src: str) -> list[tuple[str, Any]]:
     if len(src) > MAX_EXPR_LENGTH:
-        raise ExpressionParseError(
-            f"expression exceeds maximum length of {MAX_EXPR_LENGTH} characters"
-        )
+        raise ExpressionParseError(f"expression exceeds maximum length of {MAX_EXPR_LENGTH} characters")
     out: list[tuple[str, Any]] = []
     i = 0
     n = len(src)
     while i < n:
         if len(out) >= MAX_EXPR_TOKENS:
-            raise ExpressionParseError(
-                f"expression exceeds maximum of {MAX_EXPR_TOKENS} tokens"
-            )
+            raise ExpressionParseError(f"expression exceeds maximum of {MAX_EXPR_TOKENS} tokens")
         c = src[i]
         if c.isspace():
             i += 1
@@ -239,9 +235,7 @@ class _Parser:
     def _enter(self) -> None:
         self.depth += 1
         if self.depth > MAX_EXPR_DEPTH:
-            raise ExpressionParseError(
-                f"expression exceeds maximum nesting depth of {MAX_EXPR_DEPTH}"
-            )
+            raise ExpressionParseError(f"expression exceeds maximum nesting depth of {MAX_EXPR_DEPTH}")
 
     def _leave(self) -> None:
         self.depth -= 1
@@ -349,9 +343,7 @@ def _parse_cached(expression: str) -> Node:
 
 def parse(expression: str) -> Node:
     if len(expression) > MAX_EXPR_LENGTH:
-        raise ExpressionParseError(
-            f"expression exceeds maximum length of {MAX_EXPR_LENGTH} characters"
-        )
+        raise ExpressionParseError(f"expression exceeds maximum length of {MAX_EXPR_LENGTH} characters")
     return _parse_cached(expression)
 
 

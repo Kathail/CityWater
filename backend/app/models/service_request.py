@@ -83,7 +83,9 @@ class ServiceRequest(Base, TenantScopedMixin, TimestampMixin, SoftDeleteMixin, A
     # OR the operator-typed `address_override`.
     reported_address: Mapped[str | None] = mapped_column(Text, nullable=True)
     address_override: Mapped[str | None] = mapped_column(Text, nullable=True)
-    location: Mapped[Any | None] = mapped_column(Geometry(geometry_type="POINT", srid=4326), nullable=True)
+    location: Mapped[Any | None] = mapped_column(
+        Geometry(geometry_type="POINT", srid=4326, spatial_index=False), nullable=True
+    )
     asset_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("asset.id", ondelete="SET NULL"), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     intake_user_id: Mapped[int | None] = mapped_column(

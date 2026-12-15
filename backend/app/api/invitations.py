@@ -72,7 +72,7 @@ def create_invitation():
     # Reject if there's an active (unaccepted, unrevoked, unexpired) invite
     # for this email, OR an existing user with this email in the tenant.
     existing_user = db.session.scalar(
-        select(User).where(User.email == email).execution_options(skip_tenant_filter=False)
+        select(User).where(User.email == email).execution_options(skip_tenant_filter=False, include_deleted=True)
     )
     if existing_user:
         raise ConflictError(
@@ -227,7 +227,11 @@ def accept_invitation():
 
     # Check for an existing user with the same email in the tenant — the
     # admin may have created one manually since the invite was sent.
-    existing = db.session.scalar(select(User).where(User.tenant_id == inv.tenant_id, User.email == inv.email))
+    existing = db.session.scalar(
+        select(User)
+        .where(User.tenant_id == inv.tenant_id, User.email == inv.email)
+        .execution_options(include_deleted=True)
+    )
     if existing:
         raise ConflictError(
             "a user with this email already exists",

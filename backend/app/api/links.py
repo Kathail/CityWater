@@ -15,6 +15,7 @@ from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import joinedload
 
 from app.api import validate_request as _validate
 from app.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
@@ -27,6 +28,7 @@ from app.services.permissions import (
     can_view_work_order,
     is_supervisor_or_admin,
     require_roles,
+    user_roles,
 )
 
 links_bp = Blueprint("links", __name__, url_prefix="/api/v1/links")
@@ -48,7 +50,9 @@ def _verify_entity(kind: str, entity_id: int) -> str:
             raise NotFoundError(f"work_order {entity_id} not found", code="unknown_target")
         return wo.wo_number
     if kind == "inspection":
-        ins = db.session.scalar(select(Inspection).where(Inspection.id == entity_id))
+        ins = db.session.scalar(
+            select(Inspection).options(joinedload(Inspection.work_order_obj)).where(Inspection.id == entity_id)
+        )
         if not ins or not can_view_inspection(current_user, ins):
             raise NotFoundError(f"inspection {entity_id} not found", code="unknown_target")
         return ins.inspection_number
@@ -70,31 +74,23 @@ def _batch_refs(links: list[EntityLink]) -> dict[tuple[str, int], str]:
     refs: dict[tuple[str, int], str] = {}
     if "work_order" in by_type:
         for wo_id, num in db.session.execute(
-            select(WorkOrder.id, WorkOrder.wo_number).where(
-                WorkOrder.id.in_(by_type["work_order"])
-            )
+            select(WorkOrder.id, WorkOrder.wo_number).where(WorkOrder.id.in_(by_type["work_order"]))
         ).all():
             refs[("work_order", wo_id)] = num
     if "inspection" in by_type:
         for ins_id, num in db.session.execute(
-            select(Inspection.id, Inspection.inspection_number).where(
-                Inspection.id.in_(by_type["inspection"])
-            )
+            select(Inspection.id, Inspection.inspection_number).where(Inspection.id.in_(by_type["inspection"]))
         ).all():
             refs[("inspection", ins_id)] = num
     if "service_request" in by_type:
         for sr_id, num in db.session.execute(
-            select(ServiceRequest.id, ServiceRequest.sr_number).where(
-                ServiceRequest.id.in_(by_type["service_request"])
-            )
+            select(ServiceRequest.id, ServiceRequest.sr_number).where(ServiceRequest.id.in_(by_type["service_request"]))
         ).all():
             refs[("service_request", sr_id)] = num
     return refs
 
 
-def _payload(
-    link: EntityLink, *, refs: dict[tuple[str, int], str] | None = None
-) -> dict[str, Any]:
+def _payload(link: EntityLink, *, refs: dict[tuple[str, int], str] | None = None) -> dict[str, Any]:
     if refs is None:
         refs = _batch_refs([link])
     return {
@@ -141,11 +137,66 @@ def list_links():
         .order_by(EntityLink.created_at.desc())
     )
     rows = list(db.session.scalars(stmt).all())
+
+    # Restricted roles (tech/intake) must not see links pointing to WOs or
+    # inspections they are not permitted to view.
+    if rows and not (user_roles(current_user) & {"admin", "supervisor", "readonly"}):
+        wo_ids: set[int] = set()
+        ins_ids: set[int] = set()
+        for link in rows:
+            if link.source_type == "work_order":
+                wo_ids.add(link.source_id)
+            elif link.source_type == "inspection":
+                ins_ids.add(link.source_id)
+            if link.target_type == "work_order":
+                wo_ids.add(link.target_id)
+            elif link.target_type == "inspection":
+                ins_ids.add(link.target_id)
+
+        visible_wo_ids: set[int] = set()
+        if wo_ids:
+            visible_wo_ids = set(
+                db.session.scalars(
+                    select(WorkOrder.id).where(
+                        WorkOrder.id.in_(wo_ids),
+                        WorkOrder.assigned_to == current_user.id,
+                    )
+                ).all()
+            )
+
+        visible_ins_ids: set[int] = set()
+        if ins_ids:
+            visible_ins_ids = set(
+                db.session.scalars(
+                    select(Inspection.id)
+                    .outerjoin(WorkOrder, Inspection.work_order_id == WorkOrder.id)
+                    .where(
+                        Inspection.id.in_(ins_ids),
+                        or_(
+                            Inspection.performed_by == current_user.id,
+                            WorkOrder.assigned_to == current_user.id,
+                        ),
+                    )
+                ).all()
+            )
+
+        def _endpoint_visible(kind: str, eid: int) -> bool:
+            if kind == "work_order":
+                return eid in visible_wo_ids
+            if kind == "inspection":
+                return eid in visible_ins_ids
+            return True
+
+        rows = [
+            link
+            for link in rows
+            if _endpoint_visible(link.source_type, link.source_id)
+            and _endpoint_visible(link.target_type, link.target_id)
+        ]
+
     refs = _batch_refs(rows)
     return jsonify(
-        LinkListResponse(
-            items=[LinkRead.model_validate(_payload(r, refs=refs)) for r in rows]
-        ).model_dump(mode="json")
+        LinkListResponse(items=[LinkRead.model_validate(_payload(r, refs=refs)) for r in rows]).model_dump(mode="json")
     )
 
 

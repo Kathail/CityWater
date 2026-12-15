@@ -8,13 +8,15 @@ to the centroid of their linked asset so the pin still shows up.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
-from flask import Blueprint, jsonify
+from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 from sqlalchemy import case, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 
+from app.errors import ValidationError
 from app.extensions import db
 from app.models import Asset, ServiceArea, ServiceRequest, WorkOrder
 from app.services.permissions import user_roles
@@ -24,35 +26,58 @@ map_overlays_bp = Blueprint("map_overlays", __name__, url_prefix="/api/v1/map")
 
 WO_ACTIVE_STATUSES = ("open", "assigned", "in_progress", "on_hold")
 SR_ACTIVE_STATUSES = ("new", "triaged", "dispatched")
+_MAX_OVERLAY_FEATURES = 2000
+
+
+def _parse_bbox(raw: str | None) -> Any | None:
+    if not raw:
+        return None
+    try:
+        parts = [float(x) for x in raw.split(",")]
+    except (ValueError, AttributeError) as e:
+        raise ValidationError("bbox must be 'minLon,minLat,maxLon,maxLat'", code="bad_bbox") from e
+    if len(parts) != 4 or not all(math.isfinite(p) for p in parts):
+        raise ValidationError("bbox must be 'minLon,minLat,maxLon,maxLat'", code="bad_bbox")
+    min_lon, min_lat, max_lon, max_lat = parts
+    if not (
+        -180.0 <= min_lon <= 180.0
+        and -180.0 <= max_lon <= 180.0
+        and -90.0 <= min_lat <= 90.0
+        and -90.0 <= max_lat <= 90.0
+    ):
+        raise ValidationError("bbox coordinates out of WGS84 range", code="bad_bbox")
+    return func.ST_MakeEnvelope(min_lon, min_lat, max_lon, max_lat, 4326)
 
 
 @map_overlays_bp.get("/overlays")
 @login_required
 def get_overlays():
+    envelope = _parse_bbox(request.args.get("bbox"))
     return jsonify(
         {
-            "open_wos": _wo_features(),
-            "active_srs": _sr_features(),
-            "service_areas": _service_area_features(),
+            "open_wos": _wo_features(envelope=envelope),
+            "active_srs": _sr_features(envelope=envelope),
+            "service_areas": _service_area_features(envelope=envelope),
         }
     )
 
 
-def _service_area_features() -> dict[str, Any]:
+def _service_area_features(*, envelope: Any | None = None) -> dict[str, Any]:
     # Cast ST_AsGeoJSON's text result to JSONB so psycopg returns a
-    # parsed dict and we skip a per-row json.loads in Python. For
-    # tenants with thousands of overlay features this is the dominant
-    # cost on the endpoint. MAP-P1-9.
-    rows = db.session.execute(
-        select(
-            ServiceArea.id,
-            ServiceArea.code,
-            ServiceArea.name,
-            ServiceArea.kind,
-            ServiceArea.color,
-            cast(func.ST_AsGeoJSON(ServiceArea.geom), JSONB).label("geom_json"),
-        ).where(ServiceArea.deleted_at.is_(None))
-    ).all()
+    # parsed dict and we skip a per-row json.loads in Python. Simplify
+    # polygon vertices while preserving topology to keep overlay payloads lean.
+    simplified = func.ST_SimplifyPreserveTopology(ServiceArea.geom, 0.0001)
+    stmt = select(
+        ServiceArea.id,
+        ServiceArea.code,
+        ServiceArea.name,
+        ServiceArea.kind,
+        ServiceArea.color,
+        cast(func.ST_AsGeoJSON(simplified), JSONB).label("geom_json"),
+    ).where(ServiceArea.deleted_at.is_(None))
+    if envelope is not None:
+        stmt = stmt.where(func.ST_Intersects(ServiceArea.geom, envelope))
+    rows = db.session.execute(stmt.limit(_MAX_OVERLAY_FEATURES)).all()
 
     features: list[dict[str, Any]] = []
     for r in rows:
@@ -75,7 +100,7 @@ def _service_area_features() -> dict[str, Any]:
     return {"type": "FeatureCollection", "features": features}
 
 
-def _wo_features() -> dict[str, Any]:
+def _wo_features(*, envelope: Any | None = None) -> dict[str, Any]:
     # Use ST_AsGeoJSON on a coalesced point: WO.location > asset.location centroid.
     asset_pt = func.ST_AsGeoJSON(func.ST_PointOnSurface(Asset.geom))
     wo_pt = func.ST_AsGeoJSON(WorkOrder.location)
@@ -99,9 +124,11 @@ def _wo_features() -> dict[str, Any]:
             case((WorkOrder.location.is_not(None), True), else_=Asset.id.is_not(None))
         )
     )
+    if envelope is not None:
+        stmt = stmt.where(func.ST_Intersects(func.coalesce(WorkOrder.location, Asset.geom), envelope))
     if not (user_roles(current_user) & {"admin", "supervisor", "readonly"}):
         stmt = stmt.where(WorkOrder.assigned_to == current_user.id)
-    rows = db.session.execute(stmt).all()
+    rows = db.session.execute(stmt.order_by(WorkOrder.created_at.desc()).limit(_MAX_OVERLAY_FEATURES)).all()
 
     features: list[dict[str, Any]] = []
     for r in rows:
@@ -127,10 +154,10 @@ def _wo_features() -> dict[str, Any]:
     return {"type": "FeatureCollection", "features": features}
 
 
-def _sr_features() -> dict[str, Any]:
+def _sr_features(*, envelope: Any | None = None) -> dict[str, Any]:
     asset_pt = func.ST_AsGeoJSON(func.ST_PointOnSurface(Asset.geom))
     sr_pt = func.ST_AsGeoJSON(ServiceRequest.location)
-    rows = db.session.execute(
+    stmt = (
         select(
             ServiceRequest.sr_number,
             ServiceRequest.category,
@@ -145,7 +172,10 @@ def _sr_features() -> dict[str, Any]:
         .outerjoin(Asset, Asset.id == ServiceRequest.asset_id)
         .where(ServiceRequest.status.in_(SR_ACTIVE_STATUSES))
         .where(case((ServiceRequest.location.is_not(None), True), else_=Asset.id.is_not(None)))
-    ).all()
+    )
+    if envelope is not None:
+        stmt = stmt.where(func.ST_Intersects(func.coalesce(ServiceRequest.location, Asset.geom), envelope))
+    rows = db.session.execute(stmt.order_by(ServiceRequest.reported_at.desc()).limit(_MAX_OVERLAY_FEATURES)).all()
 
     features: list[dict[str, Any]] = []
     for r in rows:

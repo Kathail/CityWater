@@ -11,9 +11,15 @@ import { StatusPill } from "../../components/StatusPill";
 import { SummaryBar } from "../../components/SummaryBar";
 import { formatDateTime } from "../../lib/format";
 import { translateApiError } from "../../lib/translateApiError";
+import { useAuth } from "../auth/useAuth";
 import { CreateInspectionDialog } from "./CreateInspectionDialog";
 import { ImportPacpDialog } from "./ImportPacpDialog";
-import { exportInspectionsUrl, type InspectionKind, type InspectionListParams } from "./api";
+import {
+  exportInspectionsUrl,
+  type InspectionKind,
+  type InspectionListParams,
+  type InspectionStatus,
+} from "./api";
 import { useInspections } from "./hooks";
 
 const KINDS: { value: InspectionKind; label: string }[] = [
@@ -31,16 +37,32 @@ const KIND_LABEL: Record<InspectionKind, string> = Object.fromEntries(
 
 export function InspectionListPage() {
   const { slug } = useParams<{ slug: string }>();
+  const encSlug = encodeURIComponent(slug ?? "");
   const [search, setSearch] = useSearchParams();
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const { user } = useAuth();
+  const canWrite = !!user?.roles.some((r) =>
+    ["admin", "supervisor", "dispatcher", "tech"].includes(r.code),
+  );
+
+  const [assetUidInput, setAssetUidInput] = useState(search.get("asset_uid") ?? "");
+  const [searchInput, setSearchInput] = useState(search.get("q") ?? "");
+  useEffect(() => {
+    setAssetUidInput(search.get("asset_uid") ?? "");
+    setSearchInput(search.get("q") ?? "");
+  }, [search]);
+
+  const rawPage = Number.parseInt(search.get("page") ?? "1", 10);
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
 
   const params: InspectionListParams = {
     kind: (search.get("kind") as InspectionKind) || undefined,
+    status: (search.get("status") as InspectionStatus) || undefined,
     asset_uid: search.get("asset_uid") || undefined,
     pass: (search.get("pass") as "true" | "false") || undefined,
     q: search.get("q") || undefined,
-    page: Number(search.get("page") ?? 1),
+    page,
     page_size: 50,
   };
 
@@ -98,9 +120,17 @@ export function InspectionListPage() {
 
   function clearFilters() {
     setSearch(new URLSearchParams());
+    setAssetUidInput("");
+    setSearchInput("");
   }
 
-  const hasFilters = !!(params.kind || params.asset_uid || params.pass || params.q);
+  const hasFilters = !!(
+    params.kind ||
+    params.status ||
+    params.asset_uid ||
+    params.pass ||
+    params.q
+  );
 
   return (
     <div className="p-4 sm:p-8 space-y-4">
@@ -121,10 +151,14 @@ export function InspectionListPage() {
             >
               Export CSV
             </a>
-            <Button variant="ghost" onClick={() => setImportOpen(true)}>
-              Import PACP…
-            </Button>
-            <Button onClick={() => setCreateOpen(true)}>New inspection</Button>
+            {canWrite && (
+              <>
+                <Button variant="ghost" onClick={() => setImportOpen(true)}>
+                  Import PACP…
+                </Button>
+                <Button onClick={() => setCreateOpen(true)}>New inspection</Button>
+              </>
+            )}
           </>
         }
       />
@@ -180,11 +214,22 @@ export function InspectionListPage() {
             ))}
           </select>
         </label>
+        <label className="block">
+          <span className="text-xs text-slate-300">Status</span>
+          <select
+            value={params.status ?? ""}
+            onChange={(e) => setParam("status", e.target.value || null)}
+            className="mt-1 rounded border border-slate-700 px-2 py-1 text-sm bg-slate-900"
+          >
+            <option value="">Any</option>
+            <option value="submitted">Submitted</option>
+            <option value="approved">Approved</option>
+          </select>
+        </label>
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            const input = e.currentTarget.elements.namedItem("asset_uid") as HTMLInputElement;
-            setParam("asset_uid", input.value || null);
+            setParam("asset_uid", assetUidInput.trim() || null);
           }}
           className="flex items-end gap-2"
         >
@@ -192,10 +237,11 @@ export function InspectionListPage() {
             <span className="text-xs text-slate-300">Asset UID</span>
             <input
               name="asset_uid"
-              defaultValue={search.get("asset_uid") ?? ""}
-              onBlur={(e) => setParam("asset_uid", e.target.value || null)}
+              value={assetUidInput}
+              onChange={(e) => setAssetUidInput(e.target.value)}
+              onBlur={() => setParam("asset_uid", assetUidInput.trim() || null)}
               placeholder="e.g. HYD-00001"
-              className="mt-1 w-48 rounded border border-slate-700 px-2 py-1 text-sm"
+              className="mt-1 w-44 rounded border border-slate-700 px-2 py-1 text-sm"
             />
           </label>
           {params.asset_uid && (
@@ -203,7 +249,10 @@ export function InspectionListPage() {
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => setParam("asset_uid", null)}
+              onClick={() => {
+                setAssetUidInput("");
+                setParam("asset_uid", null);
+              }}
             >
               Clear
             </Button>
@@ -221,25 +270,56 @@ export function InspectionListPage() {
             <option value="false">Fail only</option>
           </select>
         </label>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setParam("q", searchInput.trim() || null);
+          }}
+          className="block w-full sm:w-auto"
+        >
+          <label className="block">
+            <span className="text-xs text-slate-300">Search</span>
+            <input
+              name="q"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              onBlur={() => setParam("q", searchInput.trim() || null)}
+              placeholder="Number, asset, notes…"
+              className="mt-1 w-full sm:w-64 rounded border border-slate-700 px-2 py-1 text-sm"
+            />
+          </label>
+        </form>
       </div>
 
       {insQuery.isError && (
-        <ErrorState
-          message={translateApiError(insQuery.error)}
-          retry={() => insQuery.refetch()}
-        />
+        <ErrorState message={translateApiError(insQuery.error)} retry={() => insQuery.refetch()} />
       )}
 
       <div className="overflow-x-auto rounded-md border border-slate-800 bg-slate-900">
         <table className="w-full text-sm">
           <thead className="bg-slate-800/50 text-slate-300">
             <tr>
-              <th scope="col" className="px-3 py-2 text-left">Number</th>
-              <th scope="col" className="px-3 py-2 text-left">Kind</th>
-              <th scope="col" className="px-3 py-2 text-left">Asset</th>
-              <th scope="col" className="px-3 py-2 text-left">Performed</th>
-              <th scope="col" className="px-3 py-2 text-left">Condition</th>
-              <th scope="col" className="px-3 py-2 text-left">Pass</th>
+              <th scope="col" className="px-3 py-2 text-left">
+                Number
+              </th>
+              <th scope="col" className="px-3 py-2 text-left">
+                Kind
+              </th>
+              <th scope="col" className="px-3 py-2 text-left">
+                Status
+              </th>
+              <th scope="col" className="px-3 py-2 text-left">
+                Asset
+              </th>
+              <th scope="col" className="px-3 py-2 text-left">
+                Performed
+              </th>
+              <th scope="col" className="px-3 py-2 text-left">
+                Condition
+              </th>
+              <th scope="col" className="px-3 py-2 text-left">
+                Pass
+              </th>
               <th scope="col" className="px-3 py-2 text-right">
                 <span className="sr-only">Actions</span>
               </th>
@@ -248,14 +328,14 @@ export function InspectionListPage() {
           <tbody>
             {insQuery.isLoading && (
               <tr>
-                <td colSpan={7} className="px-3 py-6 text-center text-slate-400">
+                <td colSpan={8} className="px-3 py-6 text-center text-slate-400">
                   Loading…
                 </td>
               </tr>
             )}
             {insQuery.data?.items.length === 0 && (
               <tr>
-                <td colSpan={7} className="p-0">
+                <td colSpan={8} className="p-0">
                   <EmptyState
                     title={
                       hasFilters ? "No inspections match these filters." : "No inspections yet."
@@ -270,109 +350,123 @@ export function InspectionListPage() {
                         <Button variant="ghost" size="sm" onClick={clearFilters}>
                           Clear filters
                         </Button>
-                      ) : (
+                      ) : canWrite ? (
                         <Button size="sm" onClick={() => setCreateOpen(true)}>
                           New inspection
                         </Button>
-                      )
+                      ) : undefined
                     }
                   />
                 </td>
               </tr>
             )}
-            {insQuery.data?.items.map((i) => (
-              <tr
-                key={i.inspection_number}
-                className={`border-t border-slate-800 transition-colors hover:bg-slate-800/30 ${
-                  i.pass === false ? "bg-rose-500/[0.04]" : ""
-                }`}
-              >
-                <td className="px-3 py-2 font-mono text-xs">
-                  <Link to={`./${i.inspection_number}`} className="text-slate-100 hover:underline">
-                    {i.inspection_number}
-                  </Link>
-                </td>
-                <td className="px-3 py-2 text-slate-100">{KIND_LABEL[i.kind] ?? i.kind}</td>
-                <td className="px-3 py-2 font-mono text-xs">
-                  {i.asset_uid ? (
-                    <Link
-                      to={`/${slug}/assets/${i.asset_uid}`}
-                      className="text-slate-200 hover:text-cyan-200 hover:underline"
-                    >
-                      {i.asset_uid}
+            {insQuery.data?.items.map((i) => {
+              const encNum = encodeURIComponent(i.inspection_number);
+              return (
+                <tr
+                  key={i.inspection_number}
+                  className={`border-t border-slate-800 transition-colors hover:bg-slate-800/30 ${
+                    i.pass === false ? "bg-rose-500/[0.04]" : ""
+                  }`}
+                >
+                  <td className="px-3 py-2 font-mono text-xs">
+                    <Link to={`./${encNum}`} className="text-slate-100 hover:underline">
+                      {i.inspection_number}
                     </Link>
-                  ) : (
-                    <Dash />
-                  )}
-                </td>
-                <td className="px-3 py-2">{formatDateTime(i.performed_at)}</td>
-                <td className="px-3 py-2">
-                  {i.overall_condition === null ? (
-                    <Dash />
-                  ) : (
-                    <ConditionBadge value={i.overall_condition} />
-                  )}
-                </td>
-                <td className="px-3 py-2">
-                  {i.pass === null ? (
-                    <Dash />
-                  ) : i.pass ? (
-                    <StatusPill tone="success" dot>
-                      Pass
+                  </td>
+                  <td className="px-3 py-2 text-slate-100">{KIND_LABEL[i.kind] ?? i.kind}</td>
+                  <td className="px-3 py-2">
+                    <StatusPill tone={i.status === "approved" ? "success" : "info"} dot>
+                      {i.status}
                     </StatusPill>
-                  ) : (
-                    <StatusPill tone="danger" dot>
-                      Fail
-                    </StatusPill>
-                  )}
-                </td>
-                <td className="px-3 py-2 text-right">
-                  <RowActions label={`${i.inspection_number} actions`}>
-                    <RowActions.Link to={`./${i.inspection_number}`}>View details</RowActions.Link>
-                    {i.asset_uid && (
-                      <>
-                        <RowActions.Separator />
-                        {/* Failed inspection? Pre-bias the follow-up WO at
-                            high priority and a "repair" category — a
-                            failed valve exercise almost always implies
-                            corrective work. */}
-                        <RowActions.Link
-                          to={
-                            `/${slug}/work-orders?new=1` +
-                            `&asset_uid=${i.asset_uid}` +
-                            `&title=${encodeURIComponent(
-                              `Follow-up: ${KIND_LABEL[i.kind] ?? i.kind} on ${i.asset_uid}`,
-                            )}` +
-                            (i.pass === false
-                              ? `&priority=high&category=repair`
-                              : `&category=repair`)
-                          }
-                        >
-                          Create follow-up work order
-                        </RowActions.Link>
-                        <RowActions.Link
-                          to={`/${slug}/inspections?new=1&asset_uid=${i.asset_uid}&kind=${i.kind}`}
-                        >
-                          Re-inspect this asset
-                        </RowActions.Link>
-                        <RowActions.Separator />
-                        <RowActions.Link to={`/${slug}/assets/${i.asset_uid}`}>
-                          View asset
-                        </RowActions.Link>
-                        <RowActions.Link to={`/${slug}/inspections?asset_uid=${i.asset_uid}`}>
-                          All inspections for this asset
-                        </RowActions.Link>
-                      </>
+                  </td>
+                  <td className="px-3 py-2 font-mono text-xs">
+                    {i.asset_uid ? (
+                      <Link
+                        to={`/${encSlug}/assets/${encodeURIComponent(i.asset_uid)}`}
+                        className="text-slate-200 hover:text-cyan-200 hover:underline"
+                      >
+                        {i.asset_uid}
+                      </Link>
+                    ) : (
+                      <Dash />
                     )}
-                    {i.work_order_number && (
-                      <RowActions.Link to={`/${slug}/work-orders/${i.work_order_number}`}>
-                        View linked WO
-                      </RowActions.Link>
+                  </td>
+                  <td className="px-3 py-2">{formatDateTime(i.performed_at)}</td>
+                  <td className="px-3 py-2">
+                    {i.overall_condition === null ? (
+                      <Dash />
+                    ) : (
+                      <ConditionBadge value={i.overall_condition} />
                     )}
-                  </RowActions>
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td className="px-3 py-2">
+                    {i.pass === null ? (
+                      <Dash />
+                    ) : i.pass ? (
+                      <StatusPill tone="success" dot>
+                        Pass
+                      </StatusPill>
+                    ) : (
+                      <StatusPill tone="danger" dot>
+                        Fail
+                      </StatusPill>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-right">
+                    <RowActions label={`${i.inspection_number} actions`}>
+                      <RowActions.Link to={`./${encNum}`}>View details</RowActions.Link>
+                      {i.asset_uid && (
+                        <>
+                          {canWrite && (
+                            <>
+                              <RowActions.Separator />
+                              <RowActions.Link
+                                to={
+                                  `/${encSlug}/work-orders?new=1` +
+                                  `&asset_uid=${encodeURIComponent(i.asset_uid)}` +
+                                  `&title=${encodeURIComponent(
+                                    `Follow-up: ${KIND_LABEL[i.kind] ?? i.kind} on ${i.asset_uid}`,
+                                  )}` +
+                                  (i.pass === false
+                                    ? `&priority=high&category=repair`
+                                    : `&category=repair`)
+                                }
+                              >
+                                Create follow-up work order
+                              </RowActions.Link>
+                              <RowActions.Link
+                                to={`/${encSlug}/inspections?new=1&asset_uid=${encodeURIComponent(i.asset_uid)}&kind=${encodeURIComponent(i.kind)}`}
+                              >
+                                Re-inspect this asset
+                              </RowActions.Link>
+                            </>
+                          )}
+                          <RowActions.Separator />
+                          <RowActions.Link
+                            to={`/${encSlug}/assets/${encodeURIComponent(i.asset_uid)}`}
+                          >
+                            View asset
+                          </RowActions.Link>
+                          <RowActions.Link
+                            to={`/${encSlug}/inspections?asset_uid=${encodeURIComponent(i.asset_uid)}`}
+                          >
+                            All inspections for this asset
+                          </RowActions.Link>
+                        </>
+                      )}
+                      {i.work_order_number && (
+                        <RowActions.Link
+                          to={`/${encSlug}/work-orders/${encodeURIComponent(i.work_order_number)}`}
+                        >
+                          View linked WO
+                        </RowActions.Link>
+                      )}
+                    </RowActions>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

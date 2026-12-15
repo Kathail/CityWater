@@ -22,7 +22,7 @@ from sqlalchemy import select
 
 from app.errors import ValidationError
 from app.extensions import db
-from app.models import Crew, Inspection, Schedule, User, WorkOrder, WorkOrderTask, WoTemplate
+from app.models import Crew, Inspection, Schedule, User, WorkOrder, WorkOrderAsset, WorkOrderTask, WoTemplate
 from app.services.inspection_number import next_inspection_number
 from app.services.wo_number import next_wo_number
 
@@ -75,9 +75,7 @@ def next_occurrence_after(rule: str, after: datetime) -> datetime | None:
     return nxt
 
 
-def _instantiate_work_order(
-    schedule: Schedule, now: datetime, *, cross_tenant: bool = False
-) -> WorkOrder:
+def _instantiate_work_order(schedule: Schedule, now: datetime, *, cross_tenant: bool = False) -> WorkOrder:
     spec = schedule.spec or {}
 
     # If the schedule references a WO template, pull category/priority
@@ -101,12 +99,8 @@ def _instantiate_work_order(
                 tpl_stmt = tpl_stmt.execution_options(skip_tenant_filter=True)
             template = db.session.scalar(tpl_stmt)
 
-    assigned_to = _verify_tenant_ref(
-        User, spec.get("assigned_to"), schedule.tenant_id, cross_tenant=cross_tenant
-    )
-    crew_id = _verify_tenant_ref(
-        Crew, spec.get("crew_id"), schedule.tenant_id, cross_tenant=cross_tenant
-    )
+    assigned_to = _verify_tenant_ref(User, spec.get("assigned_to"), schedule.tenant_id, cross_tenant=cross_tenant)
+    crew_id = _verify_tenant_ref(Crew, spec.get("crew_id"), schedule.tenant_id, cross_tenant=cross_tenant)
 
     wo_number = next_wo_number(tenant_id=schedule.tenant_id)
     wo = WorkOrder(
@@ -131,6 +125,18 @@ def _instantiate_work_order(
     db.session.add(wo)
     db.session.flush()
 
+    if schedule.asset_id is not None:
+        db.session.add(
+            WorkOrderAsset(
+                work_order_id=wo.id,
+                asset_id=schedule.asset_id,
+                tenant_id=wo.tenant_id,
+                role="primary",
+                sequence=1,
+                created_at=now,
+            )
+        )
+
     if template and template.task_template:
         for idx, task_def in enumerate(template.task_template):
             title = (task_def or {}).get("title")
@@ -148,9 +154,7 @@ def _instantiate_work_order(
     return wo
 
 
-def _instantiate_inspection(
-    schedule: Schedule, now: datetime, *, cross_tenant: bool = False
-) -> Inspection:
+def _instantiate_inspection(schedule: Schedule, now: datetime, *, cross_tenant: bool = False) -> Inspection:
     spec = schedule.spec or {}
     kind = spec.get("kind") or "manhole"
     # Validate the per-kind data shape with the same logic the API uses.
@@ -170,9 +174,7 @@ def _instantiate_inspection(
             code="bad_schedule_spec",
         ) from exc
 
-    performed_by = _verify_tenant_ref(
-        User, spec.get("performed_by"), schedule.tenant_id, cross_tenant=cross_tenant
-    )
+    performed_by = _verify_tenant_ref(User, spec.get("performed_by"), schedule.tenant_id, cross_tenant=cross_tenant)
 
     n = next_inspection_number(tenant_id=schedule.tenant_id)
     ins = Inspection(
@@ -207,11 +209,16 @@ def tick(
     when = now or datetime.now(UTC)
     cross_tenant = tenant_id is None
 
-    stmt = select(Schedule).where(
-        Schedule.active.is_(True),
-        Schedule.deleted_at.is_(None),
-        Schedule.next_run_at.is_not(None),
-        Schedule.next_run_at <= when,
+    stmt = (
+        select(Schedule)
+        .where(
+            Schedule.active.is_(True),
+            Schedule.deleted_at.is_(None),
+            Schedule.next_run_at.is_not(None),
+            Schedule.next_run_at <= when,
+        )
+        .order_by(Schedule.id)
+        .with_for_update(skip_locked=True)
     )
     if tenant_id is not None:
         stmt = stmt.where(Schedule.tenant_id == tenant_id)
@@ -233,9 +240,7 @@ def tick(
                     ins = _instantiate_inspection(s, when, cross_tenant=cross_tenant)
                     instance_num = ins.inspection_number
                 else:
-                    logger.warning(
-                        "schedule %s has unknown kind=%r — skipping", s.id, s.kind
-                    )
+                    logger.warning("schedule %s has unknown kind=%r — skipping", s.id, s.kind)
                     continue
 
                 s.last_run_at = when

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
@@ -6,7 +6,7 @@ import { PageHeader } from "../../components/PageHeader";
 import { ErrorState, LoadingState } from "../../components/States";
 import { UnsavedChangesGuard } from "../../components/UnsavedChangesGuard";
 import { translateApiError } from "../../lib/translateApiError";
-import { getMe, updateMe, type UserSelfUpdateInput } from "../admin/api";
+import { changePassword, getMe, updateMe, type UserSelfUpdateInput } from "../admin/api";
 import { listServiceAreas } from "../planning/api";
 
 /**
@@ -65,9 +65,7 @@ export function ProfilePage() {
 
   if (meQuery.isLoading) return <LoadingState />;
   if (meQuery.isError || !meQuery.data) {
-    return (
-      <ErrorState message="Could not load your profile." retry={() => meQuery.refetch()} />
-    );
+    return <ErrorState message="Could not load your profile." retry={() => meQuery.refetch()} />;
   }
 
   const me = meQuery.data;
@@ -98,7 +96,7 @@ export function ProfilePage() {
   }
 
   return (
-    <div className="p-4 sm:p-8 space-y-4">
+    <div className="p-4 sm:p-8 max-w-2xl space-y-6">
       <UnsavedChangesGuard dirty={isDirty} />
       <PageHeader
         eyebrow="You"
@@ -111,7 +109,7 @@ export function ProfilePage() {
       <form onSubmit={onSubmit} className="space-y-6">
         {/* ----- Identity (read-only) ----- */}
         <section className="rounded-md border border-slate-800 bg-slate-900/60 p-4">
-          <h3 className="section-label-strong mb-3">Identity</h3>
+          <h2 className="section-label-strong mb-3">Identity</h2>
           <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <ReadOnlyRow label="Email" value={me.email} hint="Contact your admin to change." />
             <ReadOnlyRow
@@ -125,18 +123,14 @@ export function ProfilePage() {
             />
             <ReadOnlyRow
               label="Last sign-in"
-              value={
-                me.last_login_at
-                  ? new Date(me.last_login_at).toLocaleString()
-                  : "—"
-              }
+              value={me.last_login_at ? new Date(me.last_login_at).toLocaleString() : "—"}
             />
           </dl>
         </section>
 
         {/* ----- Editable contact ----- */}
         <section className="rounded-md border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-          <h3 className="section-label-strong">Contact</h3>
+          <h2 className="section-label-strong">Contact</h2>
           <Field label="Full name">
             <input
               type="text"
@@ -168,7 +162,7 @@ export function ProfilePage() {
 
         {/* ----- Preferences ----- */}
         <section className="rounded-md border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-          <h3 className="section-label-strong">Notifications &amp; territory</h3>
+          <h2 className="section-label-strong">Notifications &amp; territory</h2>
           <label className="flex cursor-pointer items-start gap-3 rounded border border-slate-800 bg-slate-950/40 p-3">
             <input
               type="checkbox"
@@ -177,7 +171,9 @@ export function ProfilePage() {
               className="mt-0.5"
             />
             <div>
-              <div className="text-sm text-slate-100">Email me when a work order is assigned to me</div>
+              <div className="text-sm text-slate-100">
+                Email me when a work order is assigned to me
+              </div>
               <p className="mt-0.5 text-xs text-slate-400">
                 Sent to <span className="font-mono">{me.email}</span>. The email includes the WO
                 number, title, priority, and a deep link.
@@ -185,7 +181,10 @@ export function ProfilePage() {
             </div>
           </label>
 
-          <Field label="Default home territory" hint="Informational. Future: tie-breaker for territory routing.">
+          <Field
+            label="Default home territory"
+            hint="Informational. Future: tie-breaker for territory routing."
+          >
             <select
               value={draft.default_area_id ?? ""}
               onChange={(e) =>
@@ -214,19 +213,102 @@ export function ProfilePage() {
           )}
         </div>
       </form>
+
+      <ChangePasswordSection />
     </div>
   );
 }
 
-function ReadOnlyRow({
-  label,
-  value,
-  hint,
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-}) {
+function ChangePasswordSection() {
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  const change = useMutation({
+    mutationFn: () => changePassword({ current: currentPassword, new: newPassword }),
+    onSuccess: () => {
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setErrorMessage(null);
+      setSuccessMessage("Password updated.");
+    },
+    onError: (err) => {
+      setSuccessMessage(null);
+      setErrorMessage(translateApiError(err));
+    },
+  });
+
+  function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    if (newPassword.length < 12) {
+      setErrorMessage("New password must be at least 12 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setErrorMessage("New password and confirmation do not match.");
+      return;
+    }
+    change.mutate();
+  }
+
+  return (
+    <form
+      onSubmit={onSubmit}
+      className="rounded-md border border-slate-800 bg-slate-900/60 p-4 space-y-3"
+    >
+      <h2 className="section-label-strong">Change password</h2>
+      <Field label="Current password">
+        <input
+          type="password"
+          autoComplete="current-password"
+          required
+          value={currentPassword}
+          onChange={(e) => setCurrentPassword(e.target.value)}
+          className="input"
+        />
+      </Field>
+      <Field label="New password" hint="Minimum 12 characters.">
+        <input
+          type="password"
+          autoComplete="new-password"
+          required
+          minLength={12}
+          value={newPassword}
+          onChange={(e) => setNewPassword(e.target.value)}
+          className="input"
+        />
+      </Field>
+      <Field label="Confirm new password">
+        <input
+          type="password"
+          autoComplete="new-password"
+          required
+          minLength={12}
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+          className="input"
+        />
+      </Field>
+      {errorMessage && <Alert>{errorMessage}</Alert>}
+      {successMessage && <Alert variant="success">{successMessage}</Alert>}
+      <div>
+        <Button
+          type="submit"
+          disabled={!currentPassword || !newPassword || !confirmPassword || change.isPending}
+        >
+          {change.isPending ? "Updating…" : "Update password"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function ReadOnlyRow({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <div className="flex flex-col">
       <dt className="section-label">{label}</dt>

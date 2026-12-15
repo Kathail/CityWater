@@ -12,6 +12,20 @@ repos:
 
   - repo: local
     hooks:
+      - id: mt-iso
+        name: tenant isolation scan (backend)
+        entry: python3 tools/audit/mt_iso_scan.py
+        language: system
+        files: ^backend/app/.*\.py$
+        pass_filenames: false
+
+      - id: frontend-tsc
+        name: tsc --noEmit (frontend)
+        entry: bash -c 'cd frontend && npx tsc --noEmit'
+        language: system
+        files: ^frontend/src/.*\.(ts|tsx)$
+        pass_filenames: false
+
       - id: eslint
         name: eslint (frontend)
         entry: bash -c 'cd frontend && npm run lint'

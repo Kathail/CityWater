@@ -9,6 +9,7 @@ from xml.sax.saxutils import escape as xml_escape
 
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 _CSV_STRIPPED_PREFIXES = ("=", "+", "-", "@")
+MAX_PDF_ROWS = 2_000
 
 
 def sanitize_csv_cell(value: Any) -> Any:
@@ -23,10 +24,7 @@ def sanitize_csv_cell(value: Any) -> Any:
     if (
         isinstance(value, str)
         and value
-        and (
-            value[0] in _CSV_FORMULA_PREFIXES
-            or value.lstrip(" \t\r\n")[:1] in _CSV_STRIPPED_PREFIXES
-        )
+        and (value[0] in _CSV_FORMULA_PREFIXES or value.lstrip(" \t\r\n")[:1] in _CSV_STRIPPED_PREFIXES)
     ):
         return "'" + value
     return value
@@ -123,8 +121,11 @@ def render_pdf(
         ),
     ]
 
-    if rows:
-        data: list[list[Any]] = [list(headers)] + [["" if v is None else v for v in row] for row in rows]
+    truncated = len(rows) > MAX_PDF_ROWS
+    rendered_rows = rows[:MAX_PDF_ROWS]
+
+    if rendered_rows:
+        data: list[list[Any]] = [list(headers)] + [["" if v is None else v for v in row] for row in rendered_rows]
         table = Table(data, repeatRows=1)
         table.setStyle(
             TableStyle(
@@ -156,5 +157,15 @@ def render_pdf(
         story.append(Paragraph("No data for the selected filters.", subtitle_style))
 
     story.append(Spacer(1, 12))
+    if truncated:
+        story.append(
+            Paragraph(
+                xml_escape(
+                    f"Truncated: showing first {MAX_PDF_ROWS:,} of {len(rows):,} rows. "
+                    "Export as CSV for the full dataset."
+                ),
+                subtitle_style,
+            )
+        )
     doc.build(story)
     return buffer.getvalue()

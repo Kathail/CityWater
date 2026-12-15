@@ -173,11 +173,19 @@ export function AdminInvitationsPage() {
           <table className="w-full text-sm">
             <thead className="bg-slate-800/50 text-left text-xs uppercase text-slate-400">
               <tr>
-                <th className="px-3 py-2">Email</th>
-                <th className="px-3 py-2">Roles</th>
-                <th className="px-3 py-2">Status</th>
-                <th className="px-3 py-2">Expires</th>
-                <th className="px-3 py-2 text-right">
+                <th scope="col" className="px-3 py-2">
+                  Email
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Roles
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Status
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Expires
+                </th>
+                <th scope="col" className="px-3 py-2 text-right">
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>

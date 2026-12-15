@@ -34,7 +34,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libpq5 \
-        curl \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -m -u 1000 citywater
 
@@ -54,13 +53,13 @@ USER citywater
 EXPOSE 5000
 
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-    CMD curl -f http://localhost:${PORT:-5000}/healthz || exit 1
+    CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"5000\")}/healthz', timeout=4)"
 
 # Shell-form CMD so $PORT / $WEB_CONCURRENCY / $FORWARDED_ALLOW_IPS expand at
 # runtime — Railway (and most PaaS) inject PORT and expect the app to bind to
 # it. Defaults to 5000 for `docker run` locally.
 #
-# Migrations run once via Railway's `preDeployCommand` (see infra/railway.toml)
+# Migrations run once via Railway's `preDeployCommand` (see backend/railway.toml)
 # rather than on every replica boot, avoiding rolling-deploy migration races.
 # `exec` makes gunicorn PID 1 so SIGTERM triggers graceful shutdown directly.
 #

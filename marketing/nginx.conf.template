@@ -12,6 +12,13 @@ server {
     access_log /dev/stdout;
     error_log /dev/stderr warn;
 
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 5;
+    gzip_min_length 256;
+    gzip_types text/plain text/css application/javascript application/json image/svg+xml;
+
     # Branded 404 page instead of stock nginx error HTML.
     error_page 404 /404.html;
 
@@ -28,6 +35,12 @@ server {
         add_header Cache-Control "public, max-age=300, must-revalidate" always;
     }
 
+    location ~* \.(png|svg|ico|txt|xml)$ {
+        try_files $uri =404;
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "public, max-age=86400" always;
+    }
+
     location = /404.html {
         internal;
         include /etc/nginx/snippets/security-headers.conf;
@@ -42,6 +55,7 @@ server {
     # engines which to index.
     location / {
         include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
         try_files $uri $uri.html $uri/ =404;
     }
 }

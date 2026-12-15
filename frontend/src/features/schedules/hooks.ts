@@ -49,6 +49,12 @@ export function useTickSchedules() {
   const qc = useQueryClient();
   return useMutation<ScheduleTickResponse, Error>({
     mutationFn: tickSchedules,
-    onSuccess: () => qc.invalidateQueries({ queryKey: [KEY] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [KEY] });
+      qc.invalidateQueries({ queryKey: ["work-orders"] });
+      qc.invalidateQueries({ queryKey: ["inspections"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      qc.invalidateQueries({ queryKey: ["map-overlays"] });
+    },
   });
 }

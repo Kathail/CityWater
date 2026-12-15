@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { Modal } from "../../components/Modal";
+import { isOfflineQueuedError } from "../../lib/apiClient";
 import { formatDateTime } from "../../lib/format";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
@@ -38,6 +39,7 @@ interface Props {
 export function IntakeDialog({ onClose, defaultCoords }: Props) {
   const navigate = useNavigate();
   const { slug } = useParams<{ slug: string }>();
+  const encSlug = encodeURIComponent(slug ?? "");
   const create = useCreateServiceRequest();
 
   const [form, setForm] = useState({
@@ -97,10 +99,10 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
       setDuplicates(dupes);
       if (dupes.length === 0) {
         // No warnings — go straight to detail
-        navigate(`/${slug}/service-requests/${encodeURIComponent(srNumber)}`);
+        navigate(`/${encSlug}/service-requests/${encodeURIComponent(srNumber)}`);
       }
     } catch (err) {
-      if (err instanceof Error && err.name === "OfflineQueuedError") {
+      if (isOfflineQueuedError(err)) {
         showToast({
           tone: "info",
           message:
@@ -115,12 +117,7 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
 
   if (createdSrNumber && duplicates.length > 0) {
     return (
-      <Modal
-        open
-        onClose={onClose}
-        title={`Created ${createdSrNumber}`}
-        maxWidthClass="max-w-xl"
-      >
+      <Modal open onClose={onClose} title={`Created ${createdSrNumber}`} maxWidthClass="max-w-xl">
         <div className="space-y-3">
           <Alert variant="warning">
             Found {duplicates.length} possible duplicate
@@ -130,7 +127,13 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
             {duplicates.map((d) => (
               <li key={d.sr_number} className="p-3 text-sm">
                 <div className="flex items-center justify-between">
-                  <span className="font-medium">{d.sr_number}</span>
+                  <Link
+                    to={`/${encSlug}/service-requests/${encodeURIComponent(d.sr_number)}`}
+                    onClick={onClose}
+                    className="font-mono font-medium text-signal hover:text-cyan-100 hover:underline"
+                  >
+                    {d.sr_number}
+                  </Link>
                   <span className="text-xs text-slate-400">
                     {Math.round(d.distance_m)} m · {d.status}
                   </span>
@@ -150,7 +153,7 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
             </Button>
             <Button
               onClick={() =>
-                navigate(`/${slug}/service-requests/${encodeURIComponent(createdSrNumber)}`)
+                navigate(`/${encSlug}/service-requests/${encodeURIComponent(createdSrNumber)}`)
               }
             >
               Open new SR
@@ -174,7 +177,7 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Field label="Category" required>
             <select
-              className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+              className="input"
               value={form.category}
               onChange={(e) => update("category", e.target.value as SrCategory)}
             >
@@ -187,7 +190,7 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
           </Field>
           <Field label="Domain" required>
             <select
-              className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+              className="input"
               value={form.domain}
               onChange={(e) => update("domain", e.target.value as SrDomain)}
             >
@@ -200,7 +203,7 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
           </Field>
           <Field label="Priority" required>
             <select
-              className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+              className="input"
               value={form.priority}
               onChange={(e) => update("priority", e.target.value as SrPriority)}
             >
@@ -216,14 +219,14 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Caller name">
             <input
-              className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+              className="input"
               value={form.caller_name}
               onChange={(e) => update("caller_name", e.target.value)}
             />
           </Field>
           <Field label="Caller phone">
             <input
-              className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+              className="input"
               value={form.caller_phone}
               onChange={(e) => update("caller_phone", e.target.value)}
             />
@@ -233,7 +236,7 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
         <Field label="Caller email">
           <input
             type="email"
-            className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+            className="input"
             value={form.caller_email}
             onChange={(e) => update("caller_email", e.target.value)}
           />
@@ -241,7 +244,7 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
 
         <Field label="Address">
           <input
-            className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+            className="input"
             value={form.address}
             onChange={(e) => update("address", e.target.value)}
           />
@@ -250,7 +253,7 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Longitude">
             <input
-              className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+              className="input"
               value={form.lon}
               placeholder="-76.5"
               onChange={(e) => update("lon", e.target.value)}
@@ -258,7 +261,7 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
           </Field>
           <Field label="Latitude">
             <input
-              className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+              className="input"
               value={form.lat}
               placeholder="39.3"
               onChange={(e) => update("lat", e.target.value)}
@@ -268,7 +271,7 @@ export function IntakeDialog({ onClose, defaultCoords }: Props) {
 
         <Field label="Description">
           <textarea
-            className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm"
+            className="input"
             rows={3}
             value={form.description}
             onChange={(e) => update("description", e.target.value)}

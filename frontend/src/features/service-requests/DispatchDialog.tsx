@@ -1,8 +1,12 @@
 import { useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { Modal } from "../../components/Modal";
+import { isOfflineQueuedError } from "../../lib/apiClient";
+import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
+import { listUsers } from "../admin/api";
 import type { DispatchInput, SrPriority } from "./api";
 import { useDispatchServiceRequest } from "./hooks";
 
@@ -71,12 +75,21 @@ export function DispatchDialog({
   onDispatched,
 }: Props) {
   const dispatch = useDispatchServiceRequest(srNumber);
+  const usersQuery = useQuery({
+    queryKey: ["users"],
+    queryFn: listUsers,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+  const activeUsers = (usersQuery.data?.items ?? []).filter((u) => u.is_active);
+
   const [form, setForm] = useState<DispatchInput["work_order"]>({
     title: deriveTitle(srNumber, srDescription),
     description: "",
     category: (srCategory && SR_TO_WO_CATEGORY[srCategory]) || "repair",
     priority: defaultPriority,
     asset_uid: srAssetUid ?? "",
+    assigned_to: undefined,
     scheduled_for: "",
     due_by: "",
   });
@@ -93,30 +106,28 @@ export function DispatchDialog({
           category: form.category,
           priority: form.priority,
           asset_uid: form.asset_uid || undefined,
-          // SR-P1: surface scheduled_for + due_by so dispatchers don't
-          // have to bounce into the WO detail page just to set a date
-          // after dispatching. Local datetime-input values are passed
-          // straight to the backend, which interprets them as the
-          // tenant's local timezone.
-          scheduled_for: form.scheduled_for || undefined,
-          due_by: form.due_by || undefined,
+          assigned_to: form.assigned_to || undefined,
+          scheduled_for: form.scheduled_for
+            ? new Date(form.scheduled_for).toISOString()
+            : undefined,
+          due_by: form.due_by ? new Date(form.due_by).toISOString() : undefined,
         },
       });
       if (sr.work_order_number) onDispatched(sr.work_order_number);
     } catch (err) {
+      if (isOfflineQueuedError(err)) {
+        showToast({ tone: "info", message: err.message });
+        onClose();
+        return;
+      }
       setErrorMessage(translateApiError(err));
     }
   }
 
-  const inputClass = "mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm";
+  const inputClass = "input";
 
   return (
-    <Modal
-      open
-      onClose={onClose}
-      title="Dispatch as work order"
-      dismissible={!dispatch.isPending}
-    >
+    <Modal open onClose={onClose} title="Dispatch as work order" dismissible={!dispatch.isPending}>
       <form onSubmit={onSubmit} className="space-y-3">
         <p className="text-xs text-slate-400">
           Creates a new WO linked to {srNumber} and moves the SR to{" "}
@@ -185,6 +196,30 @@ export function DispatchDialog({
             className={inputClass}
           />
         </label>
+
+        {activeUsers.length > 0 && (
+          <label className="block text-sm">
+            <span className="text-slate-200">Assign operator (optional)</span>
+            <select
+              value={form.assigned_to ?? ""}
+              onChange={(e) =>
+                setForm((f) => ({
+                  ...f,
+                  assigned_to: e.target.value ? Number(e.target.value) : undefined,
+                }))
+              }
+              className={inputClass}
+            >
+              <option value="">Auto-route / unassigned</option>
+              {activeUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.full_name}
+                  {u.employee_number ? ` (#${u.employee_number})` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="block text-sm">

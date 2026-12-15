@@ -59,4 +59,3 @@ export interface ServiceAreaListResponse {
 export function listServiceAreas(): Promise<ServiceAreaListResponse> {
   return apiJson<ServiceAreaListResponse>("/api/v1/service-areas");
 }
-

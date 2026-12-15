@@ -39,6 +39,7 @@ export interface InspectionListResponse {
 
 export interface InspectionListParams {
   kind?: InspectionKind;
+  status?: InspectionStatus;
   asset_uid?: string;
   work_order?: string;
   performed_after?: string;
@@ -84,9 +85,14 @@ export function createInspection(input: InspectionCreateInput): Promise<Inspecti
 
 export function updateInspection(
   n: string,
-  patch: Partial<
-    Pick<InspectionCreateInput, "performed_at" | "overall_condition" | "pass" | "notes" | "data">
-  > & { task_data?: Record<string, unknown> },
+  patch: {
+    performed_at?: string;
+    overall_condition?: number | null;
+    pass?: boolean | null;
+    notes?: string | null;
+    data?: Record<string, unknown>;
+    task_data?: Record<string, unknown>;
+  },
 ): Promise<InspectionRead> {
   return apiJson<InspectionRead>(`/api/v1/inspections/${encodeURIComponent(n)}`, {
     method: "PATCH",
@@ -99,13 +105,10 @@ export function transitionInspection(
   to: InspectionStatus,
   note?: string,
 ): Promise<InspectionRead> {
-  return apiJson<InspectionRead>(
-    `/api/v1/inspections/${encodeURIComponent(n)}/transition`,
-    {
-      method: "POST",
-      body: JSON.stringify({ to, note }),
-    },
-  );
+  return apiJson<InspectionRead>(`/api/v1/inspections/${encodeURIComponent(n)}/transition`, {
+    method: "POST",
+    body: JSON.stringify({ to, note }),
+  });
 }
 
 export function exportInspectionsUrl(kind?: InspectionKind): string {

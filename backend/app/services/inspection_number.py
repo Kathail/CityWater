@@ -7,13 +7,12 @@ from sqlalchemy import select
 
 from app.extensions import db
 from app.models.inspection import Inspection
+from app.services.sequences import next_sequence_value
 
 _SUFFIX = re.compile(r"-(\d+)$")
 
 
-def next_inspection_number(tenant_id: int) -> str:
-    year = datetime.now(UTC).year
-    prefix = f"INS-{year}-"
+def _bootstrap_max(tenant_id: int, prefix: str) -> int:
     rows = db.session.scalars(
         select(Inspection.inspection_number)
         .where(
@@ -30,4 +29,15 @@ def next_inspection_number(tenant_id: int) -> str:
             v = int(m.group(1))
             if v > max_num:
                 max_num = v
-    return f"{prefix}{max_num + 1:05d}"
+    return max_num
+
+
+def next_inspection_number(tenant_id: int) -> str:
+    year = datetime.now(UTC).year
+    prefix = f"INS-{year}-"
+    seq = next_sequence_value(
+        tenant_id,
+        f"ins:{year}",
+        lambda: _bootstrap_max(tenant_id, prefix),
+    )
+    return f"{prefix}{seq:05d}"

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from datetime import date
 
-import pytest
 from flask import g
 
 from app.extensions import db
@@ -91,20 +90,14 @@ def test_bulk_dispatch_priority_floor(admin_client, supervisor_client):
     by_sr = {r["sr_number"]: r for r in body["dispatched"]}
 
     # emergency SR keeps priority=emergency
-    em_wo = admin_client.get(
-        f"/api/v1/work-orders/{by_sr[emergency_sr]['wo_number']}"
-    ).get_json()
+    em_wo = admin_client.get(f"/api/v1/work-orders/{by_sr[emergency_sr]['wo_number']}").get_json()
     assert em_wo["priority"] == "emergency"
     # low SR is bumped to normal
-    low_wo = admin_client.get(
-        f"/api/v1/work-orders/{by_sr[low_sr]['wo_number']}"
-    ).get_json()
+    low_wo = admin_client.get(f"/api/v1/work-orders/{by_sr[low_sr]['wo_number']}").get_json()
     assert low_wo["priority"] == "normal"
 
 
-def test_bulk_dispatch_explicit_assignee_overrides_routing(
-    admin_client, supervisor_client, tech_user
-):
+def test_bulk_dispatch_explicit_assignee_overrides_routing(admin_client, supervisor_client, tech_user):
     """When defaults.assigned_to is set, every WO gets that assignee
     regardless of territory routing."""
     sr1 = _create_sr(admin_client)
@@ -121,9 +114,7 @@ def test_bulk_dispatch_explicit_assignee_overrides_routing(
         assert row["assigned_to"] == tech_user.id
 
 
-def test_bulk_dispatch_auto_routes_per_sr(
-    admin_client, supervisor_client, tech_user, tenant
-):
+def test_bulk_dispatch_auto_routes_per_sr(admin_client, supervisor_client, tech_user, tenant):
     """Without explicit assignee, each SR's location runs through
     territory routing independently."""
     g.skip_tenant_filter = True
@@ -132,13 +123,22 @@ def test_bulk_dispatch_auto_routes_per_sr(
         code="TEST-BULK",
         name="Bulk test area",
         kind="maintenance",
-        geom=geojson_to_wkb({
-            "type": "MultiPolygon",
-            "coordinates": [[[
-                [-77.0, 38.0], [-76.0, 38.0], [-76.0, 39.0],
-                [-77.0, 39.0], [-77.0, 38.0],
-            ]]],
-        }),
+        geom=geojson_to_wkb(
+            {
+                "type": "MultiPolygon",
+                "coordinates": [
+                    [
+                        [
+                            [-77.0, 38.0],
+                            [-76.0, 38.0],
+                            [-76.0, 39.0],
+                            [-77.0, 39.0],
+                            [-77.0, 38.0],
+                        ]
+                    ]
+                ],
+            }
+        ),
         color="#3b82f6",
     )
     db.session.add(area)
@@ -200,9 +200,7 @@ def test_bulk_dispatch_rejects_cross_tenant_assignee(admin_client, supervisor_cl
 
 
 def test_bulk_dispatch_role_gate(tech_client):
-    resp = tech_client.post(
-        "/api/v1/service-requests/bulk-dispatch", json={"sr_numbers": ["SR-1"]}
-    )
+    resp = tech_client.post("/api/v1/service-requests/bulk-dispatch", json={"sr_numbers": ["SR-1"]})
     assert resp.status_code == 403
 
 
@@ -224,7 +222,5 @@ def test_bulk_dispatch_unknown_sr_skipped(admin_client, supervisor_client):
 
 
 def test_bulk_dispatch_empty_list_rejected(supervisor_client):
-    resp = supervisor_client.post(
-        "/api/v1/service-requests/bulk-dispatch", json={"sr_numbers": []}
-    )
+    resp = supervisor_client.post("/api/v1/service-requests/bulk-dispatch", json={"sr_numbers": []})
     assert resp.status_code == 422

@@ -6,15 +6,14 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      // autoUpdate ensures returning visitors always get the latest bundle;
-      // registration is handled explicitly by `src/lib/offline/registerSW.ts`
-      // via `workbox-window` so we don't double-register.
-      registerType: "autoUpdate",
+      // prompt lets `src/lib/offline/registerSW.ts` wait for user confirmation
+      // via `waiting` / `messageSkipWaiting()` instead of swapping workers
+      // mid-session and breaking lazy-loaded route chunks.
+      registerType: "prompt",
       injectRegister: null,
       // Disable in dev — service workers + Vite HMR don't mix gracefully and
       // we want field testing to use the actual production-built worker.
       devOptions: { enabled: false },
-      includeAssets: ["favicon.svg"],
       manifest: {
         name: "CityWater",
         short_name: "CityWater",

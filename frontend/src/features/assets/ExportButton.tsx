@@ -61,7 +61,7 @@ export function ExportButton() {
           ref={popoverRef}
           role="region"
           aria-label="Export options"
-          className="absolute right-0 mt-1 w-64 rounded-md border border-slate-700 bg-slate-900 z-20 p-3 space-y-2"
+          className="absolute left-0 sm:left-auto sm:right-0 mt-1 w-64 max-w-[calc(100vw-2rem)] rounded-md border border-slate-700 bg-slate-900 z-20 p-3 space-y-2"
         >
           <label className="flex items-center gap-2 text-xs text-slate-200">
             <input

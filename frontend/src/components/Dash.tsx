@@ -6,8 +6,9 @@
  */
 export function Dash({ label = "—" }: { label?: string }) {
   return (
-    <span aria-label="no value" className="text-slate-500">
-      {label}
+    <span className="text-slate-400">
+      <span aria-hidden="true">{label}</span>
+      <span className="sr-only">No value</span>
     </span>
   );
 }

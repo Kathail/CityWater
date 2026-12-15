@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 /**
  * Module-level toast store. Anywhere in the tree can call `showToast()`
@@ -25,14 +25,26 @@ export interface Toast {
   ttl?: number;
 }
 
-type Listener = (toasts: Toast[]) => void;
+type Listener = () => void;
 
 let counter = 0;
 let toasts: Toast[] = [];
 const listeners = new Set<Listener>();
+const timers = new Map<number, number>();
 
 function emit() {
-  for (const l of listeners) l(toasts);
+  for (const l of listeners) l();
+}
+
+function subscribe(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function getSnapshot(): Toast[] {
+  return toasts;
 }
 
 export function showToast(toast: Omit<Toast, "id">): number {
@@ -41,24 +53,24 @@ export function showToast(toast: Omit<Toast, "id">): number {
   toasts = [...toasts, t];
   emit();
   if (t.ttl) {
-    window.setTimeout(() => dismissToast(id), t.ttl);
+    const timerId = window.setTimeout(() => dismissToast(id), t.ttl);
+    timers.set(id, timerId);
   }
   return id;
 }
 
 export function dismissToast(id: number) {
-  toasts = toasts.filter((t) => t.id !== id);
+  const timerId = timers.get(id);
+  if (timerId !== undefined) {
+    window.clearTimeout(timerId);
+    timers.delete(id);
+  }
+  const next = toasts.filter((t) => t.id !== id);
+  if (next.length === toasts.length) return;
+  toasts = next;
   emit();
 }
 
 export function useToasts(): Toast[] {
-  const [snapshot, setSnapshot] = useState<Toast[]>(toasts);
-  useEffect(() => {
-    const l: Listener = (next) => setSnapshot(next);
-    listeners.add(l);
-    return () => {
-      listeners.delete(l);
-    };
-  }, []);
-  return snapshot;
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }

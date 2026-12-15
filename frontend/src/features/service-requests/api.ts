@@ -84,6 +84,9 @@ export interface ServiceRequestListResponse {
 
 export interface ServiceRequestListParams {
   status?: SrStatus;
+  /** Comma-separated multi-status filter — e.g. "new,triaged". */
+  status_in?: string;
+  priority?: SrPriority;
   category?: SrCategory;
   domain?: SrDomain;
   asset_uid?: string;

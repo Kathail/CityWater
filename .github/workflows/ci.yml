@@ -5,6 +5,13 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   backend:
     name: backend (lint + test)
@@ -23,12 +30,22 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
     env:
       PGHOST: localhost
       PGPORT: "5432"
       PGUSER: citywater
       PGPASSWORD: citywater
       DATABASE_URL: postgresql+psycopg://citywater:citywater@localhost:5432/citywater
+      REDIS_URL: redis://localhost:6379/0
     defaults:
       run:
         working-directory: backend
@@ -38,18 +55,26 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install uv
-        run: pip install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.11.9"
+          enable-cache: true
+          cache-dependency-glob: "backend/uv.lock"
       - name: Install deps
-        run: uv sync
+        run: uv sync --frozen
       - name: Lint
         run: uv run ruff check .
       - name: Format check
         run: uv run ruff format --check .
+      - name: Tenant isolation scan
+        run: python3 ../tools/audit/mt_iso_scan.py
+      - name: Migration reversibility check
+        run: uv run flask --app app.wsgi db upgrade && uv run flask --app app.wsgi db downgrade base && uv run flask --app app.wsgi db upgrade
       - name: Test
         run: uv run pytest -ra
 
   frontend:
-    name: frontend (lint + test + build)
+    name: frontend (typecheck + lint + test + build)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -58,12 +83,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
       - name: Install
-        run: |
-          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+        run: npm ci
+      - name: Typecheck
+        run: npx tsc --noEmit
       - name: Lint
         run: npm run lint
       - name: Format check
@@ -83,37 +109,30 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: marketing/package-lock.json
       - name: Install
-        run: |
-          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+        run: npm ci
       - name: Build
         run: npm run build
 
   docker:
-    name: docker (image builds)
+    name: docker (${{ matrix.service }})
     runs-on: ubuntu-latest
     needs: [backend, frontend, marketing]
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [backend, frontend, marketing]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
-      - name: Build backend image
+      - name: Build ${{ matrix.service }} image
         uses: docker/build-push-action@v5
         with:
-          context: ./backend
+          context: ./${{ matrix.service }}
           push: false
           load: false
-      - name: Build frontend image
-        uses: docker/build-push-action@v5
-        with:
-          context: ./frontend
-          push: false
-          load: false
-      - name: Build marketing image
-        uses: docker/build-push-action@v5
-        with:
-          context: ./marketing
-          push: false
-          load: false
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}

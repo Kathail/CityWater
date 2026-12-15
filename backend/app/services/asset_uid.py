@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from app.extensions import db
 from app.models import Asset
+from app.services.sequences import next_sequence_value
 
 _NUMERIC_SUFFIX = re.compile(r"-(\d+)$")
 
@@ -27,13 +28,7 @@ def derive_prefix(class_code: str) -> str:
     return suffix
 
 
-def next_asset_uid(*, tenant_id: int, class_code: str) -> str:
-    """Compute the next sequential asset_uid for `(tenant, prefix)` of the form
-    `{PREFIX}-{NNNNN}`. Searches *all* assets in the tenant with the same
-    prefix (not just same class) so we never collide with another class that
-    happens to share a suffix. Concurrent writers may still collide on the
-    unique constraint; the caller is expected to retry."""
-    prefix = derive_prefix(class_code)
+def _bootstrap_max(tenant_id: int, prefix: str) -> int:
     pattern = f"{prefix}-%"
     rows = db.session.scalars(
         select(Asset.asset_uid)
@@ -52,5 +47,16 @@ def next_asset_uid(*, tenant_id: int, class_code: str) -> str:
             n = int(match.group(1))
             if n > max_num:
                 max_num = n
+    return max_num
 
-    return f"{prefix}-{max_num + 1:05d}"
+
+def next_asset_uid(*, tenant_id: int, class_code: str) -> str:
+    """Compute the next sequential asset_uid for `(tenant, prefix)` of the form
+    `{PREFIX}-{NNNNN}` using the atomic per-tenant sequence table."""
+    prefix = derive_prefix(class_code)
+    seq = next_sequence_value(
+        tenant_id,
+        f"asset:{prefix}"[:64],
+        lambda: _bootstrap_max(tenant_id, prefix),
+    )
+    return f"{prefix}-{seq:05d}"

@@ -3,13 +3,14 @@
 The CSP is intentionally tight. Notable allowances:
 - `connect-src 'self'` — covers /api and the SW's runtime cache; no third-
   party APIs are permitted client-side.
-- `img-src 'self' data: blob: https://*.tile.openstreetmap.org` —
-  raster basemap tiles render via OSM in S3.
+- `img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org` —
+  raster basemap tiles render via OSM.
 - `worker-src 'self' blob:` — vite-plugin-pwa's service worker plus any
   MapLibre worker chunks bundled by Vite.
-- `style-src 'self' 'unsafe-inline'` — Tailwind's compiled CSS doesn't
-  need inline, but MapLibre injects a few inline styles for popups; we
-  accept that exposure for v1 and revisit in v2 with a nonce.
+- `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com` — Tailwind's
+  compiled CSS doesn't need inline, but MapLibre injects a few inline styles
+  for popups and Google Fonts stylesheets are loaded from fonts.googleapis.com.
+- `font-src 'self' data: https://fonts.gstatic.com` — Google Fonts assets.
 - HSTS only set when the request is HTTPS or the environment is
   production; we skip it in dev so localhost http works.
 """
@@ -29,11 +30,10 @@ _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 CSP = "; ".join(
     [
         "default-src 'self'",
-        "img-src 'self' data: blob: https://*.tile.openstreetmap.org "
-        "https://server.arcgisonline.com https://*.basemaps.cartocdn.com",
+        "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org",
         "script-src 'self'",
-        "style-src 'self' 'unsafe-inline'",
-        "font-src 'self' data:",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' data: https://fonts.gstatic.com",
         "connect-src 'self'",
         "worker-src 'self' blob:",
         "frame-ancestors 'none'",

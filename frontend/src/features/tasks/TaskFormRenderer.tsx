@@ -77,9 +77,8 @@ function FieldRow({
   const baseId = useId();
   const helpId = `${baseId}-help`;
   const errorId = `${baseId}-error`;
-  const describedBy = [field.help ? helpId : null, error ? errorId : null]
-    .filter(Boolean)
-    .join(" ") || undefined;
+  const describedBy =
+    [field.help ? helpId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined;
 
   const labelEl = (
     <span className="block text-sm font-medium text-slate-200">

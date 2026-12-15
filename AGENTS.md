@@ -86,7 +86,7 @@ Cross-tenant data leaks and auth bypasses are **P0 blockers**. Never violate the
 
 ## 4. Verification Checklist Before Completing Changes
 
-- Backend: `cd backend && uv run ruff check app && uv run pytest`
+- Backend: `cd backend && uv run ruff check . && uv run ruff format --check . && uv run pytest`
 - Tenant scan: `python3 tools/audit/mt_iso_scan.py`
-- Frontend: `cd frontend && npx tsc --noEmit && npm run lint && npx vitest run && npm run build`
+- Frontend: `cd frontend && npx tsc --noEmit && npm run lint && npm run format:check && npx vitest run && npm run build`
 - Security deps: `npm audit --omit=dev` and `uv export --no-hashes --no-dev | uv tool run pip-audit -r /dev/stdin`

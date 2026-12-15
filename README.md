@@ -4,13 +4,13 @@ Asset & work management for water distribution, wastewater collection, and storm
 
 **Status:** Live in production at [citywater.ca](https://citywater.ca) (marketing) and [app.citywater.ca](https://app.citywater.ca) (app). Try the demo: [app.citywater.ca/try-demo](https://app.citywater.ca/try-demo).
 
-See `CLAUDE.md` for conventions and `docs/SPEC.md` for the functional spec.
+See `AGENTS.md` for conventions and `docs/SPEC.md` for the functional spec.
 
 ## Prerequisites
 
 - Docker + Docker Compose (postgres, redis, minio, pg_tileserv run as containers)
 - Python 3.12 with [`uv`](https://github.com/astral-sh/uv) (`pip install uv`)
-- Node.js 20 LTS + npm
+- Node.js 22 LTS + npm
 - GNU Make
 
 ## Port map
@@ -19,7 +19,6 @@ See `CLAUDE.md` for conventions and `docs/SPEC.md` for the functional spec.
 |---------------|------:|--------------------------------------------|
 | Backend       | 5000  | Flask dev server / gunicorn in prod        |
 | Frontend      | 5173  | Vite dev server (proxies `/api`, `/healthz`)|
-| Marketing     | 5174  | Static brochure served via Vite preview     |
 | Postgres      | 5432  | PostGIS-enabled                            |
 | Redis         | 6379  |                                            |
 | MinIO         | 9000  | S3-compatible API                          |
@@ -46,9 +45,9 @@ cp .env.example .env
 npm install
 npm run dev
 
-# 4. Marketing brochure (optional, in another terminal)
+# 4. Marketing brochure (optional — compiles Tailwind CSS in watch mode; open index.html or serve dist/)
 cd marketing
-npm install
+npm ci
 npm run dev
 ```
 
@@ -60,6 +59,9 @@ Open http://localhost:5173 — you'll land on the login page. Register a tenant 
 make test               # backend + frontend tests
 make lint               # ruff + eslint
 make fmt                # ruff format + prettier
+make typecheck          # frontend TypeScript check (tsc --noEmit)
+make mt-iso             # multi-tenant isolation static scan
+make audit-deps         # pip-audit + npm audit on locked prod deps
 make db-upgrade         # apply pending migrations
 make db-revision NAME=add_assets   # autogenerate a new migration
 make seed-demo          # seed the demo tenant (admin@demo.citywater.io / DemoPassword123!)
@@ -94,6 +96,6 @@ Production runs on Railway. See `docs/DEPLOY.md`. Five services:
 
 1. **marketing** — `marketing/` Docker image at citywater.ca
 2. **frontend** — `frontend/` Docker image at app.citywater.ca (nginx serves the SPA + proxies `/api/*` to backend over the private network)
-3. **backend** — `backend/` Docker image (Flask + gunicorn, runs `flask db upgrade` on boot)
+3. **backend** — `backend/` Docker image (Flask + gunicorn; runs `flask --app app.wsgi db upgrade` once per release via Railway's `preDeployCommand` in `backend/railway.toml`)
 4. **PostgreSQL + PostGIS** — Railway template
 5. **Redis** — Flask-Limiter rate-limit storage

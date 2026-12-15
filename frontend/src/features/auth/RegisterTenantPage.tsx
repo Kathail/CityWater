@@ -48,7 +48,7 @@ export function RegisterTenantPage() {
   }
 
   return (
-    <main className="relative min-h-screen flex items-center justify-center bg-slate-950 text-slate-100">
+    <main className="relative min-h-screen flex items-center justify-center bg-slate-950 px-4 py-8 text-slate-100">
       <div aria-hidden className="dot-grid-bg" />
       <form
         onSubmit={onSubmit}

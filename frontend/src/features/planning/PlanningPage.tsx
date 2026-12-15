@@ -101,9 +101,7 @@ export function PlanningPage() {
   const operators = useMemo(() => {
     const list = usersQuery.data?.items ?? [];
     return list.filter(
-      (u) =>
-        u.is_active &&
-        u.roles.some((r) => r.code === "tech" || r.code === "supervisor"),
+      (u) => u.is_active && u.roles.some((r) => r.code === "tech" || r.code === "supervisor"),
     );
   }, [usersQuery.data]);
 
@@ -229,7 +227,10 @@ function AreaColumn({
       <header className="mb-3 flex items-baseline justify-between border-b border-dashed border-slate-800 pb-2">
         <div>
           <div className="flex items-baseline gap-2">
-            <span aria-hidden className={`inline-block h-1.5 w-1.5 translate-y-[1px] rounded-full ${dot}`} />
+            <span
+              aria-hidden
+              className={`inline-block h-1.5 w-1.5 translate-y-[1px] rounded-full ${dot}`}
+            />
             <h3 className="section-label-strong">{area.name}</h3>
           </div>
           <p className="mt-0.5 font-mono text-[11px] uppercase tracking-wider text-slate-400">

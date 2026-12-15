@@ -1,17 +1,20 @@
 import { Suspense, lazy } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { ErrorBoundary } from "../../components/ErrorBoundary";
 import { ErrorState, LoadingState } from "../../components/States";
+import { StatusPill } from "../../components/StatusPill";
+import { PRIORITY_TEXT } from "../../lib/theme";
 import type { TenantOut, UserOut } from "../auth/api";
+import { WO_STATUS_TONE } from "../work-orders/tones";
+import type { WoStatus } from "../work-orders/api";
 import { CockpitGauges } from "./CockpitGauges";
 import { LiveFeed } from "./LiveFeed";
 import { SystemPulseStrip } from "./SystemPulseStrip";
 import { DashboardTabs, type DashTab } from "./DashboardTabs";
-import { type DashboardResponse, getDashboard } from "./api";
+import { type DashboardQueueItem, type DashboardResponse, getDashboard } from "./api";
 
-const MapPreview = lazy(() =>
-  import("./MapPreview").then((m) => ({ default: m.MapPreview })),
-);
+const MapPreview = lazy(() => import("./MapPreview").then((m) => ({ default: m.MapPreview })));
 
 /**
  * Operations-console dashboard.
@@ -48,7 +51,15 @@ interface Props {
 
 export function Dashboard({ user, tenant }: Props) {
   const [search, setSearch] = useSearchParams();
-  const tab = (search.get("tab") as DashTab) ?? "supervisor";
+  const isTechDefault =
+    user.roles.some((r) => r.code === "tech") &&
+    !user.roles.some((r) => r.code === "admin" || r.code === "supervisor");
+  const defaultTab: DashTab = isTechDefault ? "crew" : "supervisor";
+  const tabParam = search.get("tab");
+  const tab: DashTab =
+    tabParam === "supervisor" || tabParam === "crew" || tabParam === "manager"
+      ? tabParam
+      : defaultTab;
 
   const dash = useQuery<DashboardResponse, Error>({
     queryKey: ["dashboard"],
@@ -58,10 +69,15 @@ export function Dashboard({ user, tenant }: Props) {
   });
 
   function setTab(next: DashTab) {
-    const nextSearch = new URLSearchParams(search);
-    if (next === "supervisor") nextSearch.delete("tab");
-    else nextSearch.set("tab", next);
-    setSearch(nextSearch, { replace: true });
+    setSearch(
+      (prev) => {
+        const nextSearch = new URLSearchParams(prev);
+        if (next === defaultTab) nextSearch.delete("tab");
+        else nextSearch.set("tab", next);
+        return nextSearch;
+      },
+      { replace: true },
+    );
   }
 
   return (
@@ -97,13 +113,13 @@ function DashboardHeader({ user, tenant }: Props) {
   });
   const time = now.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   return (
-    <header className="flex items-baseline justify-between gap-4 border-b border-slate-800/60 pb-3">
-      <div className="flex items-baseline gap-3">
+    <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 border-b border-slate-800/60 pb-3">
+      <div className="flex flex-wrap items-baseline gap-3">
         <h1 className="section-label">{tenant.name}</h1>
         <span className="text-slate-700">/</span>
         <span className="section-label-strong">Operations</span>
       </div>
-      <div className="flex items-baseline gap-3 section-label">
+      <div className="flex flex-wrap items-baseline gap-3 section-label">
         <span>{date}</span>
         <span className="text-slate-700">·</span>
         <span className="tabular-nums text-slate-300">{time}</span>
@@ -126,21 +142,81 @@ function DashboardGrid({
   userId: number;
 }) {
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)_minmax(0,18rem)]">
+    <div
+      id={`dash-tabpanel-${tab}`}
+      role="tabpanel"
+      aria-labelledby={`dash-tab-${tab}`}
+      className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)_minmax(0,18rem)]"
+    >
       <LiveFeed activity={data.recent_activity} slug={slug} tab={tab} userId={userId} />
       <div className="space-y-4">
-        <Suspense
-          fallback={
-            <section aria-label="Map preview" className="console-panel">
-              <LoadingState label="Loading map preview…" />
-            </section>
-          }
-        >
-          <MapPreview slug={slug} tab={tab} />
-        </Suspense>
+        <ErrorBoundary>
+          <Suspense
+            fallback={
+              <section aria-label="Map preview" className="console-panel">
+                <LoadingState label="Loading map preview…" />
+              </section>
+            }
+          >
+            <MapPreview slug={slug} tab={tab} />
+          </Suspense>
+        </ErrorBoundary>
         <SystemPulseStrip data={data} slug={slug} tab={tab} />
+        {data.today_queue.length > 0 && <TodayQueuePanel items={data.today_queue} slug={slug} />}
       </div>
       <CockpitGauges data={data} slug={slug} tab={tab} />
     </div>
+  );
+}
+
+function TodayQueuePanel({ items, slug }: { items: DashboardQueueItem[]; slug: string }) {
+  const encSlug = encodeURIComponent(slug);
+  return (
+    <section aria-label="Today's queue" className="console-panel">
+      <header className="console-panel-header">
+        <h2 className="section-label-strong">Today&apos;s queue</h2>
+        <span className="section-label tabular-nums">
+          {items.length} {items.length === 1 ? "work order" : "work orders"}
+        </span>
+      </header>
+      <ul className="divide-y divide-dashed divide-slate-800">
+        {items.map((item) => {
+          const tone = WO_STATUS_TONE[item.status as WoStatus] ?? "neutral";
+          return (
+            <li key={item.wo_number}>
+              <Link
+                to={`/${encSlug}/work-orders/${encodeURIComponent(item.wo_number)}`}
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm transition-colors hover:bg-slate-900/60"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs text-signal">{item.wo_number}</span>
+                    <span
+                      className={`font-mono text-[10px] uppercase tracking-wider ${PRIORITY_TEXT[item.priority] ?? "text-slate-400"}`}
+                    >
+                      {item.priority}
+                    </span>
+                    {item.is_overdue && (
+                      <span className="font-mono text-[10px] uppercase tracking-wider text-rose-300">
+                        overdue
+                      </span>
+                    )}
+                  </div>
+                  <p className="truncate text-slate-200">{item.title}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {item.asset_total > 0 && (
+                    <span className="font-mono text-xs tabular-nums text-slate-400">
+                      {item.asset_done}/{item.asset_total} stops
+                    </span>
+                  )}
+                  <StatusPill tone={tone}>{item.status.replace(/_/g, " ")}</StatusPill>
+                </div>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

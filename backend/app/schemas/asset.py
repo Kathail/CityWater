@@ -42,8 +42,8 @@ class AssetCreate(BaseModel):
     decommission_date: date | None = None
     material: str | None = Field(default=None, max_length=200)
     diameter_mm: int | None = Field(default=None, ge=0, le=10000)
-    length_m: Decimal | None = Field(default=None, ge=0)
-    depth_m: Decimal | None = Field(default=None, ge=0)
+    length_m: Decimal | None = Field(default=None, ge=0, le=Decimal("10000000"))
+    depth_m: Decimal | None = Field(default=None, ge=0, le=Decimal("1000"))
     manufacturer: str | None = Field(default=None, max_length=200)
     model: str | None = Field(default=None, max_length=200)
     serial_number: str | None = Field(default=None, max_length=200)
@@ -64,8 +64,8 @@ class AssetUpdate(BaseModel):
     decommission_date: date | None = None
     material: str | None = Field(default=None, max_length=200)
     diameter_mm: int | None = Field(default=None, ge=0, le=10000)
-    length_m: Decimal | None = Field(default=None, ge=0)
-    depth_m: Decimal | None = Field(default=None, ge=0)
+    length_m: Decimal | None = Field(default=None, ge=0, le=Decimal("10000000"))
+    depth_m: Decimal | None = Field(default=None, ge=0, le=Decimal("1000"))
     manufacturer: str | None = Field(default=None, max_length=200)
     model: str | None = Field(default=None, max_length=200)
     serial_number: str | None = Field(default=None, max_length=200)

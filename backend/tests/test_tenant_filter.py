@@ -72,12 +72,8 @@ def test_tenant_filter_sequential_compilation_no_cache_poisoning():
                 column_keys=[],
             )
             bound = compiled.construct_params(extracted_parameters=extracted_params)
-            tenant_binds = [
-                v for k, v in bound.items() if k.startswith("tenant_id")
-            ]
-            assert tenant_binds == [tid], (
-                f"Expected bound tenant_id={tid}, got {bound}"
-            )
+            tenant_binds = [v for k, v in bound.items() if k.startswith("tenant_id")]
+            assert tenant_binds == [tid], f"Expected bound tenant_id={tid}, got {bound}"
             compiled_params.append(tenant_binds[0])
 
     assert compiled_params == [10, 20, 30]
