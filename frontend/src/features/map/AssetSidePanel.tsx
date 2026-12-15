@@ -1,5 +1,9 @@
 import { Link, useParams } from "react-router-dom";
+import { Alert } from "../../components/Alert";
+import { Button } from "../../components/Button";
+import { StatusPill } from "../../components/StatusPill";
 import { PRIORITY_TEXT } from "../../lib/theme";
+import type { IsolationAssetSummary, IsolationTraceResponse } from "../assets/api";
 
 export type ClickedFeature =
   | {
@@ -32,9 +36,33 @@ export type ClickedFeature =
 interface Props {
   feature: ClickedFeature;
   onClose: () => void;
+  /** Optional valve-isolation trace controls for water assets on the map. */
+  isolationTrace?: IsolationTraceResponse | null;
+  isolationLoading?: boolean;
+  isolationError?: string | null;
+  isolationRadiusM?: number;
+  canCreateWo?: boolean;
+  onRunIsolation?: (assetUid: string, radiusM?: number) => void;
+  onClearIsolation?: () => void;
+  onFocusIsolationAsset?: (asset: IsolationAssetSummary) => void;
+  onCreateIsolationWo?: (trace: IsolationTraceResponse) => void;
 }
 
-export function AssetSidePanel({ feature, onClose }: Props) {
+const RADIUS_OPTIONS = [50, 150, 300, 500];
+
+export function AssetSidePanel({
+  feature,
+  onClose,
+  isolationTrace,
+  isolationLoading = false,
+  isolationError = null,
+  isolationRadiusM = 150,
+  canCreateWo = false,
+  onRunIsolation,
+  onClearIsolation,
+  onFocusIsolationAsset,
+  onCreateIsolationWo,
+}: Props) {
   const { slug } = useParams<{ slug: string }>();
   const encSlug = encodeURIComponent(slug ?? "");
 
@@ -103,6 +131,10 @@ export function AssetSidePanel({ feature, onClose }: Props) {
   }
 
   // Asset
+  const isWaterAsset = feature.domain === "water" || feature.class_code.startsWith("WAT_");
+  const activeTraceForThisAsset =
+    isolationTrace && isolationTrace.target.asset_uid === feature.asset_uid ? isolationTrace : null;
+
   return (
     <PanelShell
       onClose={onClose}
@@ -114,7 +146,181 @@ export function AssetSidePanel({ feature, onClose }: Props) {
         <Tag label="Status" value={feature.status} />
         <Tag label="Condition" value={feature.condition ?? "—"} />
       </dl>
-      <div className="mt-4 flex flex-col gap-2">
+
+      {isWaterAsset && onRunIsolation && (
+        <div className="mt-4 space-y-2.5 border-t border-dashed border-slate-800 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="section-label-signal">Valve isolation</span>
+            {activeTraceForThisAsset && onClearIsolation && (
+              <button
+                type="button"
+                onClick={onClearIsolation}
+                className="font-mono text-[10px] uppercase tracking-wider text-slate-400 hover:text-slate-100"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+
+          {!activeTraceForThisAsset ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              className="w-full"
+              disabled={isolationLoading}
+              onClick={() => onRunIsolation(feature.asset_uid, isolationRadiusM)}
+            >
+              {isolationLoading ? "Tracing isolation valves…" : "Find valves to isolate"}
+            </Button>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <StatusPill
+                  tone={activeTraceForThisAsset.mode === "topology" ? "success" : "warning"}
+                >
+                  {activeTraceForThisAsset.mode === "topology"
+                    ? "Topology trace"
+                    : `Nearby (${activeTraceForThisAsset.radius_m ?? isolationRadiusM}m)`}
+                </StatusPill>
+                {activeTraceForThisAsset.mode === "spatial_fallback" && (
+                  <div className="flex items-center gap-1" role="group" aria-label="Search radius">
+                    {RADIUS_OPTIONS.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => onRunIsolation(feature.asset_uid, r)}
+                        disabled={isolationLoading}
+                        className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                          (activeTraceForThisAsset.radius_m ?? isolationRadiusM) === r
+                            ? "bg-signal/20 text-signal"
+                            : "bg-slate-800 text-slate-400 hover:text-slate-100"
+                        }`}
+                      >
+                        {r}m
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5 text-center">
+                <div className="rounded border border-rose-500/40 bg-rose-500/10 px-1.5 py-1.5">
+                  <p className="font-mono text-base font-semibold text-rose-200 tabular-nums">
+                    {activeTraceForThisAsset.summary.valves_to_close}
+                  </p>
+                  <p className="font-mono text-[9px] uppercase tracking-wider text-slate-300">
+                    Valves
+                  </p>
+                </div>
+                <div className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-1.5">
+                  <p className="font-mono text-base font-semibold text-amber-200 tabular-nums">
+                    {activeTraceForThisAsset.summary.affected_hydrants}
+                  </p>
+                  <p className="font-mono text-[9px] uppercase tracking-wider text-slate-300">
+                    Hydrants
+                  </p>
+                </div>
+                <div className="rounded border border-slate-700 bg-slate-950/60 px-1.5 py-1.5">
+                  <p className="font-mono text-base font-semibold text-slate-100 tabular-nums">
+                    {activeTraceForThisAsset.summary.affected_mains}
+                  </p>
+                  <p className="font-mono text-[9px] uppercase tracking-wider text-slate-300">
+                    Mains
+                  </p>
+                </div>
+              </div>
+
+              {activeTraceForThisAsset.isolation_valves.length === 0 ? (
+                <p className="rounded border border-dashed border-slate-700 bg-slate-950/60 p-2 text-xs text-slate-400">
+                  No operable valves found in range. Try widening the radius or adding network
+                  connections on the asset detail page.
+                </p>
+              ) : (
+                <div className="space-y-1">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-rose-300">
+                    Valves to close ({activeTraceForThisAsset.isolation_valves.length})
+                  </p>
+                  <ul className="max-h-36 space-y-1 overflow-y-auto pr-0.5">
+                    {activeTraceForThisAsset.isolation_valves.map((v) => (
+                      <li key={v.id}>
+                        <button
+                          type="button"
+                          onClick={() => onFocusIsolationAsset?.(v)}
+                          className="flex w-full items-center justify-between gap-2 rounded border border-rose-500/30 bg-slate-950/70 px-2 py-1.5 text-left text-xs transition-colors hover:border-rose-400 hover:bg-rose-500/10"
+                        >
+                          <span className="min-w-0">
+                            <span className="block font-mono font-medium text-rose-200">
+                              {v.asset_uid}
+                            </span>
+                            <span className="block truncate text-[11px] text-slate-400">
+                              {[
+                                v.diameter_mm ? `${v.diameter_mm}mm` : null,
+                                v.address_cached ?? null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ") || "Water valve"}
+                            </span>
+                          </span>
+                          {v.distance_m !== undefined && (
+                            <span className="shrink-0 font-mono text-[10px] text-slate-400">
+                              {Math.round(v.distance_m)}m
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {activeTraceForThisAsset.affected_hydrants.length > 0 && (
+                <div className="space-y-1">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-amber-300">
+                    Affected hydrants ({activeTraceForThisAsset.affected_hydrants.length})
+                  </p>
+                  <ul className="max-h-24 space-y-1 overflow-y-auto pr-0.5">
+                    {activeTraceForThisAsset.affected_hydrants.map((h) => (
+                      <li key={h.id}>
+                        <button
+                          type="button"
+                          onClick={() => onFocusIsolationAsset?.(h)}
+                          className="flex w-full items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950/60 px-2 py-1 text-left text-xs hover:border-amber-400/50"
+                        >
+                          <span className="font-mono text-amber-200">{h.asset_uid}</span>
+                          {h.distance_m !== undefined && (
+                            <span className="font-mono text-[10px] text-slate-400">
+                              {Math.round(h.distance_m)}m
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {canCreateWo &&
+                onCreateIsolationWo &&
+                activeTraceForThisAsset.isolation_valves.length > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="danger"
+                    className="w-full"
+                    onClick={() => onCreateIsolationWo(activeTraceForThisAsset)}
+                  >
+                    Create emergency shutoff WO
+                  </Button>
+                )}
+            </div>
+          )}
+
+          {isolationError && <Alert>{isolationError}</Alert>}
+        </div>
+      )}
+
+      <div className="mt-4 flex flex-col gap-2 border-t border-dashed border-slate-800 pt-3">
         <div className="flex flex-wrap gap-2">
           <Link
             to={`/${encSlug}/work-orders?new=1&asset_uid=${encodeURIComponent(feature.asset_uid)}`}
@@ -163,7 +369,7 @@ function PanelShell({
       // edge-to-edge (minus 8px) anchored bottom, max-height 60vh with
       // overflow-y so a long body still scrolls within the sheet
       // instead of pushing the map off-screen.
-      className="absolute inset-x-2 bottom-2 z-10 max-h-[60vh] overflow-y-auto rounded-md border border-slate-700 bg-slate-900 p-4 md:inset-x-auto md:bottom-auto md:right-4 md:top-16 md:max-h-[calc(100%-5rem)] md:w-80 md:overflow-y-auto"
+      className="absolute inset-x-2 bottom-2 z-20 max-h-[65vh] overflow-y-auto rounded-md border border-slate-700 bg-slate-900/95 p-4 backdrop-blur md:inset-x-auto md:bottom-auto md:right-4 md:top-16 md:max-h-[calc(100%-5rem)] md:w-80 md:overflow-y-auto"
       role="region"
       aria-label="Selected feature"
     >

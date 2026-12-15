@@ -1,0 +1,337 @@
+import type maplibregl from "maplibre-gl";
+import type { IsolationAssetSummary, IsolationTraceResponse } from "../assets/api";
+import type { TileLayerDescriptor } from "./api";
+
+export type MapPresetId = "operations" | "water" | "sewer" | "storm" | "all";
+
+export interface MapPreset {
+  id: MapPresetId;
+  label: string;
+  description: string;
+}
+
+export const MAP_PRESETS: MapPreset[] = [
+  {
+    id: "operations",
+    label: "Ops",
+    description: "Open WOs, clustered SRs, and primary trunk mains",
+  },
+  {
+    id: "water",
+    label: "Water",
+    description: "Water distribution network & work orders",
+  },
+  {
+    id: "sewer",
+    label: "Sewer",
+    description: "Sanitary collection network & work orders",
+  },
+  {
+    id: "storm",
+    label: "Storm",
+    description: "Storm drainage network & work orders",
+  },
+  {
+    id: "all",
+    label: "All",
+    description: "All asset classes with zoom-based detail",
+  },
+];
+
+/** Primary trunk lines visible at city/regional zoom. */
+export const PRIMARY_TRUNK_CLASSES = new Set(["WAT_MAIN", "SAN_MAIN", "SAN_FM", "STR_MAIN"]);
+
+/** Major pump/station/facility assets visible at regional zoom. */
+export const MAJOR_FACILITY_CLASSES = new Set([
+  "WAT_PMP",
+  "WAT_PRV",
+  "WAT_RES",
+  "SAN_LFT",
+  "STR_POND",
+]);
+
+/** High-density lot/customer fixtures hidden until parcel zoom (z15+). */
+export const FINE_FIXTURE_CLASSES = new Set(["WAT_SVC", "SAN_LAT", "WAT_MTR", "SAN_CO", "SAN_GT"]);
+
+/** Minimum zoom level at which an asset class starts rendering.
+ * Keeps city/district views clean while revealing street and lot detail
+ * smoothly as the operator zooms in. */
+export function getLayerMinZoom(classCode: string, geometryType: string): number {
+  if (PRIMARY_TRUNK_CLASSES.has(classCode) || MAJOR_FACILITY_CLASSES.has(classCode)) {
+    return 0;
+  }
+  if (FINE_FIXTURE_CLASSES.has(classCode)) {
+    return 15;
+  }
+  if (geometryType === "Point") {
+    return 13.5;
+  }
+  return 12;
+}
+
+/** Human-readable zoom badge shown in LayerPanel for zoom-gated layers. */
+export function getLayerZoomHint(classCode: string, geometryType: string): string | null {
+  const mz = getLayerMinZoom(classCode, geometryType);
+  if (mz <= 0) return null;
+  return `z${Math.ceil(mz)}+`;
+}
+
+/** Compute layer & overlay visibility for a 1-click view preset. */
+export function getPresetConfig(
+  preset: MapPresetId,
+  layers: TileLayerDescriptor[],
+): {
+  visibleClasses: Set<string>;
+  showWos: boolean;
+  showSrs: boolean;
+  showHydrantFlow: boolean;
+} {
+  if (preset === "operations") {
+    const primary = layers
+      .filter(
+        (l) =>
+          PRIMARY_TRUNK_CLASSES.has(l.class_code) ||
+          (MAJOR_FACILITY_CLASSES.has(l.class_code) && l.geometry_type === "Point"),
+      )
+      .map((l) => l.class_code);
+    return {
+      visibleClasses: new Set(primary.length > 0 ? primary : layers.map((l) => l.class_code)),
+      showWos: true,
+      showSrs: true,
+      showHydrantFlow: false,
+    };
+  }
+  if (preset === "water" || preset === "sewer" || preset === "storm") {
+    return {
+      visibleClasses: new Set(layers.filter((l) => l.domain === preset).map((l) => l.class_code)),
+      showWos: true,
+      showSrs: false,
+      showHydrantFlow: false,
+    };
+  }
+  return {
+    visibleClasses: new Set(layers.map((l) => l.class_code)),
+    showWos: true,
+    showSrs: true,
+    showHydrantFlow: false,
+  };
+}
+
+/** Detect which preset matches the current layer/overlay toggles, or null if custom. */
+export function detectActivePreset(
+  layers: TileLayerDescriptor[],
+  visibleClasses: Set<string>,
+  showWos: boolean,
+  showSrs: boolean,
+): MapPresetId | null {
+  if (layers.length === 0) return null;
+  for (const preset of MAP_PRESETS) {
+    const cfg = getPresetConfig(preset.id, layers);
+    if (cfg.showWos !== showWos || cfg.showSrs !== showSrs) continue;
+    if (cfg.visibleClasses.size !== visibleClasses.size) continue;
+    let same = true;
+    for (const c of cfg.visibleClasses) {
+      if (!visibleClasses.has(c)) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return preset.id;
+  }
+  return null;
+}
+
+/** Companion outline layer ID for polygon asset classes. */
+export function polygonOutlineLayerId(layerId: string): string {
+  return `${layerId}-outline`;
+}
+
+/** Build MapLibre style layer specification(s) with zoom-tiered cartography. */
+export function buildAssetLayerSpecs(layer: TileLayerDescriptor): maplibregl.AddLayerObject[] {
+  const color = layer.color ?? "#64748b";
+  const filter = layer.filter as maplibregl.FilterSpecification;
+  const minzoom = getLayerMinZoom(layer.class_code, layer.geometry_type);
+  const isFine = FINE_FIXTURE_CLASSES.has(layer.class_code);
+  const isMajor = MAJOR_FACILITY_CLASSES.has(layer.class_code);
+
+  if (layer.geometry_type === "Point") {
+    return [
+      {
+        id: layer.id,
+        type: "circle",
+        source: "assets",
+        "source-layer": layer.source_layer,
+        filter,
+        minzoom,
+        paint: {
+          "circle-radius": isMajor
+            ? ["interpolate", ["linear"], ["zoom"], 10, 3, 14, 5, 17, 7.5]
+            : isFine
+              ? ["interpolate", ["linear"], ["zoom"], 15, 2.2, 17, 3.8, 19, 5]
+              : ["interpolate", ["linear"], ["zoom"], 13.5, 2.5, 15.5, 4.5, 18, 6.5],
+          "circle-color": color,
+          "circle-opacity": isMajor
+            ? 0.92
+            : ["interpolate", ["linear"], ["zoom"], minzoom, 0.35, minzoom + 1, 0.92],
+          "circle-stroke-width": isFine ? 0.75 : 1.25,
+          "circle-stroke-color": "rgba(2, 6, 23, 0.88)",
+        },
+      },
+    ];
+  }
+
+  if (layer.geometry_type === "LineString") {
+    return [
+      {
+        id: layer.id,
+        type: "line",
+        source: "assets",
+        "source-layer": layer.source_layer,
+        filter,
+        minzoom,
+        layout: {
+          "line-cap": "round",
+          "line-join": "round",
+        },
+        paint: {
+          "line-color": color,
+          "line-width": isFine
+            ? ["interpolate", ["linear"], ["zoom"], 15, 0.9, 18, 2]
+            : ["interpolate", ["linear"], ["zoom"], 10, 1.1, 13, 1.8, 16, 3.2],
+          "line-opacity": isFine
+            ? 0.55
+            : ["interpolate", ["linear"], ["zoom"], 10, 0.55, 13.5, 0.85],
+        },
+      },
+    ];
+  }
+
+  // Polygon: subtle low-opacity footprint + crisp dashed engineering border
+  // so overlapping tanks/ponds/chambers never stack into opaque solid blocks.
+  return [
+    {
+      id: layer.id,
+      type: "fill",
+      source: "assets",
+      "source-layer": layer.source_layer,
+      filter,
+      minzoom,
+      paint: {
+        "fill-color": color,
+        "fill-opacity": 0.12,
+      },
+    },
+    {
+      id: polygonOutlineLayerId(layer.id),
+      type: "line",
+      source: "assets",
+      "source-layer": layer.source_layer,
+      filter,
+      minzoom,
+      paint: {
+        "line-color": color,
+        "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1, 15, 1.75],
+        "line-opacity": 0.65,
+        "line-dasharray": [2, 1.5],
+      },
+    },
+  ];
+}
+
+export type IsolationOverlayRole = "target" | "valve" | "hydrant" | "main" | "other";
+
+function _collectLonLatPairs(coords: unknown, out: [number, number][]): void {
+  if (!Array.isArray(coords) || coords.length === 0) return;
+  if (typeof coords[0] === "number" && typeof coords[1] === "number") {
+    out.push([coords[0], coords[1]]);
+    return;
+  }
+  for (const item of coords) {
+    _collectLonLatPairs(item, out);
+  }
+}
+
+/** Convert an IsolationTraceResponse into a GeoJSON FeatureCollection for
+ * MapLibre highlighting of target asset, shutoff valves, affected hydrants,
+ * and affected water mains. */
+export function isolationToFeatureCollection(
+  trace: IsolationTraceResponse | null,
+): GeoJSON.FeatureCollection {
+  if (!trace) return { type: "FeatureCollection", features: [] };
+
+  const features: GeoJSON.Feature[] = [];
+  const push = (item: IsolationAssetSummary, role: IsolationOverlayRole) => {
+    const geom = item.geometry;
+    if (!geom || !geom.type || !geom.coordinates) return;
+    const domain = item.class_code.startsWith("SAN_")
+      ? "sewer"
+      : item.class_code.startsWith("STM_")
+        ? "storm"
+        : "water";
+    features.push({
+      type: "Feature",
+      geometry: geom as unknown as GeoJSON.Geometry,
+      properties: {
+        role,
+        asset_uid: item.asset_uid,
+        class_code: item.class_code,
+        domain,
+        status: item.status,
+        diameter_mm: item.diameter_mm ?? null,
+        distance_m: item.distance_m ?? null,
+        address_cached: item.address_cached ?? null,
+      },
+    });
+  };
+
+  for (const m of trace.affected_mains) push(m, "main");
+  for (const o of trace.other_affected) push(o, "other");
+  for (const h of trace.affected_hydrants) push(h, "hydrant");
+  push(trace.target, "target");
+  for (const v of trace.isolation_valves) push(v, "valve");
+
+  return { type: "FeatureCollection", features };
+}
+
+/** Compute [[west, south], [east, north]] bounds framing an isolation trace. */
+export function isolationBounds(
+  trace: IsolationTraceResponse | null,
+): [[number, number], [number, number]] | null {
+  if (!trace) return null;
+  const pts: [number, number][] = [];
+  const items = [
+    trace.target,
+    ...trace.isolation_valves,
+    ...trace.affected_hydrants,
+    ...trace.affected_mains,
+    ...trace.other_affected,
+  ];
+  for (const item of items) {
+    if (item.geometry?.coordinates) {
+      _collectLonLatPairs(item.geometry.coordinates, pts);
+    }
+  }
+  if (pts.length === 0) return null;
+  let west = Infinity;
+  let south = Infinity;
+  let east = -Infinity;
+  let north = -Infinity;
+  for (const [lon, lat] of pts) {
+    if (lon < west) west = lon;
+    if (lon > east) east = lon;
+    if (lat < south) south = lat;
+    if (lat > north) north = lat;
+  }
+  if (!Number.isFinite(west)) return null;
+  // Pad single-point traces slightly so fitBounds doesn't zoom past maxZoom awkwardly
+  if (west === east && south === north) {
+    return [
+      [west - 0.001, south - 0.001],
+      [east + 0.001, north + 0.001],
+    ];
+  }
+  return [
+    [west, south],
+    [east, north],
+  ];
+}

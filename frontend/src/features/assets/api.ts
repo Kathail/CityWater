@@ -228,6 +228,7 @@ export interface IsolationAssetSummary {
   criticality: number | null;
   diameter_mm: number | null;
   distance_m?: number;
+  geometry?: { type: string; coordinates: unknown } | null;
 }
 
 export interface IsolationTraceResponse {

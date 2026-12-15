@@ -30,6 +30,9 @@ def test_asset_connections_and_isolation_trace(app, client, tenant, admin_user, 
     assert fb["mode"] == "spatial_fallback"
     assert [v["asset_uid"] for v in fb["isolation_valves"]] == ["VLV-ISO-1"]
     assert [h["asset_uid"] for h in fb["affected_hydrants"]] == ["HYD-ISO-1"]
+    assert fb["target"]["geometry"]["type"] == "Point"
+    assert fb["isolation_valves"][0]["geometry"]["type"] == "Point"
+    assert fb["affected_hydrants"][0]["geometry"]["type"] == "Point"
 
     # Connect topology: MAIN-ISO-1 -> VLV-ISO-1 -> MAIN-ISO-SAFE, MAIN-ISO-1 -> HYD-ISO-1.
     r1 = client.post(

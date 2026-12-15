@@ -5,8 +5,14 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
 import { showToast } from "../../lib/toast";
+import { translateApiError } from "../../lib/translateApiError";
 import { useAuth } from "../auth/useAuth";
-import { getAsset } from "../assets/api";
+import {
+  getAsset,
+  getIsolationTrace,
+  type IsolationAssetSummary,
+  type IsolationTraceResponse,
+} from "../assets/api";
 import { useMapOverlays, useTileLayers } from "./hooks";
 import { LayerPanel } from "./LayerPanel";
 import type { BasemapId } from "./basemap";
@@ -19,6 +25,16 @@ import { IntakeDialog } from "../service-requests/IntakeDialog";
 import { scopedStorageKey, setSerde, usePersistedState } from "../../lib/persistedState";
 import { TONE_HEX } from "../../lib/theme";
 import { DEFAULT_BASEMAP, HAS_SATELLITE_BASEMAP } from "./basemap";
+import {
+  buildAssetLayerSpecs,
+  detectActivePreset,
+  getPresetConfig,
+  isolationBounds,
+  isolationToFeatureCollection,
+  MAP_PRESETS,
+  type MapPresetId,
+  polygonOutlineLayerId,
+} from "./mapStyles";
 
 const SATELLITE_TILE_URL = (import.meta as { env: { VITE_SATELLITE_TILE_URL?: string } }).env
   .VITE_SATELLITE_TILE_URL;
@@ -47,16 +63,16 @@ const BASEMAP_STYLES: Record<BasemapId, maplibregl.StyleSpecification> = {
         type: "raster",
         source: "osm",
         paint: {
-          "raster-saturation": -1,
-          "raster-contrast": -0.4,
-          "raster-brightness-min": 0.08,
-          "raster-brightness-max": 0.32,
+          "raster-saturation": -0.9,
+          "raster-contrast": -0.22,
+          "raster-brightness-min": 0.1,
+          "raster-brightness-max": 0.42,
         },
       },
       {
         id: "tint",
         type: "background",
-        paint: { "background-color": "rgba(2, 6, 23, 0.5)" },
+        paint: { "background-color": "rgba(2, 6, 23, 0.35)" },
       },
     ],
   },
@@ -255,6 +271,11 @@ export function MapPage() {
   const [routeSelectMode, setRouteSelectMode] = useState(false);
   const [routeSelectedUids, setRouteSelectedUids] = useState<string[]>([]);
   const [routeWoOpen, setRouteWoOpen] = useState(false);
+  const [isolationTrace, setIsolationTrace] = useState<IsolationTraceResponse | null>(null);
+  const [isolationLoading, setIsolationLoading] = useState(false);
+  const [isolationError, setIsolationError] = useState<string | null>(null);
+  const [isolationRadiusM, setIsolationRadiusM] = useState(150);
+  const [isolationWoTrace, setIsolationWoTrace] = useState<IsolationTraceResponse | null>(null);
   const routeSelectModeRef = useRef(routeSelectMode);
   useEffect(() => {
     routeSelectModeRef.current = routeSelectMode;
@@ -296,6 +317,7 @@ export function MapPage() {
   const [newWoCoords, setNewWoCoords] = useState<[number, number] | null>(null);
   const [newSrCoords, setNewSrCoords] = useState<[number, number] | null>(null);
   const [mapInitError, setMapInitError] = useState<string | null>(null);
+  const [currentZoom, setCurrentZoom] = useState<number>(initialView.current.zoom);
   // Layers-drawer state — used on mobile (<md) and as a hide-toggle
   // on desktop. On mobile, the panel slides over the map; on desktop,
   // it's the left rail. Persisted so an operator who hides it stays
@@ -330,12 +352,19 @@ export function MapPage() {
     if (layerInitRan.current) return;
     if (!tileLayersQuery.data) return;
     layerInitRan.current = true;
-    const SENTINEL = scopedStorageKey("map.classesInitialized", slug);
+    // v2 sentinel defaults operators into the clean "operations" preset
+    // (primary trunk mains + clustered WOs/SRs) instead of turning all 20+
+    // asset classes on at once.
+    const SENTINEL = scopedStorageKey("map.classesInitV2", slug);
     if (window.localStorage.getItem(SENTINEL) === null) {
-      setVisibleClasses(new Set(tileLayersQuery.data.map((l) => l.class_code)));
+      const preset = getPresetConfig("operations", tileLayersQuery.data);
+      setVisibleClasses(preset.visibleClasses);
+      setShowWos(preset.showWos);
+      setShowSrs(preset.showSrs);
+      setShowHydrantFlow(preset.showHydrantFlow);
       window.localStorage.setItem(SENTINEL, "1");
     }
-  }, [tileLayersQuery.data, setVisibleClasses, slug]);
+  }, [tileLayersQuery.data, setVisibleClasses, setShowWos, setShowSrs, setShowHydrantFlow, slug]);
 
   // Track the applied basemap so the swap effect below can skip its
   // first run — the map was created with this style already, and a
@@ -383,6 +412,7 @@ export function MapPage() {
     // (not push) so the back button doesn't accumulate every nudge.
     let urlWriteTimer: number | null = null;
     function onMoveEnd() {
+      setCurrentZoom(map.getZoom());
       if (suppressUrlWrite.current) {
         suppressUrlWrite.current = false;
         return;
@@ -396,11 +426,14 @@ export function MapPage() {
         urlSyncRef.current?.(c.lng.toFixed(5), c.lat.toFixed(5), z.toFixed(2));
       }, 300);
     }
+    const onZoom = () => setCurrentZoom(map.getZoom());
     map.on("moveend", onMoveEnd);
+    map.on("zoomend", onZoom);
 
     return () => {
       if (urlWriteTimer !== null) window.clearTimeout(urlWriteTimer);
       map.off("moveend", onMoveEnd);
+      map.off("zoomend", onZoom);
       map.remove();
       mapRef.current = null;
     };
@@ -583,21 +616,38 @@ export function MapPage() {
     function ensureLayers() {
       if (!map || !layers) return;
       if (map.getSource("assets")) return;
-      // Operational overlay sources (empty until overlaysQuery resolves;
-      // a separate effect syncs the data).
+      // Operational overlay sources — cluster WOs and SRs at district zoom so
+      // hundreds of pins collapse into clean proportional cluster circles
+      // instead of visual confetti, expanding smoothly as the operator zooms in.
       map.addSource("op-wos", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
+        cluster: true,
+        clusterMaxZoom: 14,
+        clusterRadius: 44,
+        clusterProperties: {
+          emergency_count: ["+", ["case", ["==", ["get", "priority"], "emergency"], 1, 0]],
+        },
       });
       map.addSource("op-srs", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
+        cluster: true,
+        clusterMaxZoom: 14,
+        clusterRadius: 50,
+        clusterProperties: {
+          emergency_count: ["+", ["case", ["==", ["get", "priority"], "emergency"], 1, 0]],
+        },
       });
       map.addSource("op-hydrants", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
       });
       map.addSource("op-areas", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      });
+      map.addSource("isolation-overlay", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
       });
@@ -617,7 +667,7 @@ export function MapPage() {
         source: "op-areas",
         paint: {
           "fill-color": ["coalesce", ["get", "color"], "#475569"],
-          "fill-opacity": 0.15,
+          "fill-opacity": 0.1,
         },
       });
       map.addLayer({
@@ -626,55 +676,19 @@ export function MapPage() {
         source: "op-areas",
         paint: {
           "line-color": ["coalesce", ["get", "color"], "#475569"],
-          "line-width": 2,
+          "line-width": 1.5,
           "line-dasharray": [3, 2],
         },
       });
       for (const layer of layers) {
-        const color = layer.color ?? "#475569";
-        const filter = layer.filter as maplibregl.FilterSpecification;
-        if (layer.geometry_type === "Point") {
-          map.addLayer({
-            id: layer.id,
-            type: "circle",
-            source: "assets",
-            "source-layer": layer.source_layer,
-            filter,
-            paint: {
-              "circle-radius": 5,
-              "circle-color": color,
-              "circle-stroke-width": 1,
-              "circle-stroke-color": "#ffffff",
-            },
-          });
-        } else if (layer.geometry_type === "LineString") {
-          map.addLayer({
-            id: layer.id,
-            type: "line",
-            source: "assets",
-            "source-layer": layer.source_layer,
-            filter,
-            paint: { "line-color": color, "line-width": 2 },
-          });
-        } else {
-          map.addLayer({
-            id: layer.id,
-            type: "fill",
-            source: "assets",
-            "source-layer": layer.source_layer,
-            filter,
-            paint: {
-              "fill-color": color,
-              "fill-opacity": 0.4,
-              "fill-outline-color": "#1f2937",
-            },
-          });
+        for (const spec of buildAssetLayerSpecs(layer)) {
+          map.addLayer(spec);
         }
       }
 
-      // Operational overlay layers — open WOs (ring, color by priority)
-      // and active SRs (filled pin, color by priority), aligned with TONE_HEX.
-      // Drawn on top of assets so they're always clickable first.
+      // Operational overlay layers — clustered at low zoom, individual priority-colored
+      // pins as you zoom in. No external glyphs needed (CSP & offline safe):
+      // hover tooltip shows exact counts and click zooms straight into the cluster.
       const priorityColor: maplibregl.ExpressionSpecification = [
         "match",
         ["get", "priority"],
@@ -693,7 +707,7 @@ export function MapPage() {
         type: "circle",
         source: "op-hydrants",
         paint: {
-          "circle-radius": 7,
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 3.5, 14, 5.5, 17, 7.5],
           "circle-color": [
             "match",
             ["get", "color_class"],
@@ -707,51 +721,196 @@ export function MapPage() {
             "#ef4444",
             "#64748b",
           ],
-          "circle-stroke-width": 1.5,
+          "circle-stroke-width": 1.25,
           "circle-stroke-color": "#020617",
         },
       });
+
+      // Clustered SRs — translucent amber halo + crisp core (crimson ring if any emergency inside)
       map.addLayer({
-        id: "op-wos-layer",
+        id: "op-srs-clusters-halo",
         type: "circle",
-        source: "op-wos",
+        source: "op-srs",
+        filter: ["has", "point_count"],
         paint: {
-          "circle-radius": 7,
-          "circle-color": "#1e293b",
-          "circle-stroke-width": 3,
-          "circle-stroke-color": priorityColor,
+          "circle-radius": ["step", ["get", "point_count"], 15, 10, 21, 50, 28],
+          "circle-color": [
+            "case",
+            [">", ["get", "emergency_count"], 0],
+            "rgba(251, 113, 133, 0.22)",
+            "rgba(245, 158, 11, 0.20)",
+          ],
+        },
+      });
+      map.addLayer({
+        id: "op-srs-clusters",
+        type: "circle",
+        source: "op-srs",
+        filter: ["has", "point_count"],
+        paint: {
+          "circle-radius": ["step", ["get", "point_count"], 9, 10, 12, 50, 16],
+          "circle-color": "rgba(15, 23, 42, 0.92)",
+          "circle-stroke-width": 2.25,
+          "circle-stroke-color": [
+            "case",
+            [">", ["get", "emergency_count"], 0],
+            TONE_HEX.danger,
+            TONE_HEX.warn,
+          ],
         },
       });
       map.addLayer({
         id: "op-srs-layer",
         type: "circle",
         source: "op-srs",
+        filter: ["!", ["has", "point_count"]],
         paint: {
-          "circle-radius": 6,
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 4.5, 15, 6.5],
           "circle-color": priorityColor,
           "circle-stroke-width": 1.5,
-          "circle-stroke-color": "#0f172a",
+          "circle-stroke-color": "#020617",
+        },
+      });
+
+      // Clustered WOs — translucent cyan halo + crisp ringed badge
+      map.addLayer({
+        id: "op-wos-clusters-halo",
+        type: "circle",
+        source: "op-wos",
+        filter: ["has", "point_count"],
+        paint: {
+          "circle-radius": ["step", ["get", "point_count"], 16, 10, 22, 30, 28],
+          "circle-color": [
+            "case",
+            [">", ["get", "emergency_count"], 0],
+            "rgba(251, 113, 133, 0.26)",
+            "rgba(103, 232, 249, 0.20)",
+          ],
+        },
+      });
+      map.addLayer({
+        id: "op-wos-clusters",
+        type: "circle",
+        source: "op-wos",
+        filter: ["has", "point_count"],
+        paint: {
+          "circle-radius": ["step", ["get", "point_count"], 10, 10, 13, 30, 16],
+          "circle-color": "#0f172a",
+          "circle-stroke-width": 2.75,
+          "circle-stroke-color": [
+            "case",
+            [">", ["get", "emergency_count"], 0],
+            TONE_HEX.danger,
+            TONE_HEX.signal,
+          ],
+        },
+      });
+      map.addLayer({
+        id: "op-wos-layer",
+        type: "circle",
+        source: "op-wos",
+        filter: ["!", ["has", "point_count"]],
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 5.5, 15, 7.5],
+          "circle-color": "#0f172a",
+          "circle-stroke-width": 2.5,
+          "circle-stroke-color": priorityColor,
+        },
+      });
+
+      // Live valve isolation highlight layers — rendered on top of everything
+      // when an operator traces shutoff valves for a selected water asset.
+      map.addLayer({
+        id: "isolation-affected-lines",
+        type: "line",
+        source: "isolation-overlay",
+        filter: ["all", ["==", ["geometry-type"], "LineString"], ["!=", ["get", "role"], "target"]],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": "#f97316",
+          "line-width": 4,
+          "line-opacity": 0.9,
+          "line-dasharray": [2, 1.5],
+        },
+      });
+      map.addLayer({
+        id: "isolation-target-line",
+        type: "line",
+        source: "isolation-overlay",
+        filter: ["all", ["==", ["geometry-type"], "LineString"], ["==", ["get", "role"], "target"]],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": "#fb7185",
+          "line-width": 5.5,
+          "line-opacity": 0.95,
+        },
+      });
+      map.addLayer({
+        id: "isolation-target-halo",
+        type: "circle",
+        source: "isolation-overlay",
+        filter: ["all", ["==", ["get", "role"], "target"], ["==", ["geometry-type"], "Point"]],
+        paint: {
+          "circle-radius": 16,
+          "circle-color": "rgba(251, 113, 133, 0.25)",
+          "circle-stroke-width": 2.5,
+          "circle-stroke-color": "#fb7185",
+        },
+      });
+      map.addLayer({
+        id: "isolation-hydrants",
+        type: "circle",
+        source: "isolation-overlay",
+        filter: ["==", ["get", "role"], "hydrant"],
+        paint: {
+          "circle-radius": 10,
+          "circle-color": "rgba(245, 158, 11, 0.22)",
+          "circle-stroke-width": 2.25,
+          "circle-stroke-color": "#f59e0b",
+        },
+      });
+      map.addLayer({
+        id: "isolation-valves-halo",
+        type: "circle",
+        source: "isolation-overlay",
+        filter: ["==", ["get", "role"], "valve"],
+        paint: {
+          "circle-radius": 18,
+          "circle-color": "rgba(244, 63, 94, 0.26)",
+        },
+      });
+      map.addLayer({
+        id: "isolation-valves",
+        type: "circle",
+        source: "isolation-overlay",
+        filter: ["==", ["get", "role"], "valve"],
+        paint: {
+          "circle-radius": 8.5,
+          "circle-color": "#020617",
+          "circle-stroke-width": 3.5,
+          "circle-stroke-color": "#fb7185",
         },
       });
 
       // Apply the persisted toggle state to the freshly-added layers.
-      // Without this, the layer is created with maplibre's default
-      // visibility (visible), and the visibility effect doesn't catch
-      // up until the user toggles the checkbox — so a user who had
-      // SRs hidden last session sees them re-appear until they toggle.
-      // Read from refs so a state change between the effect setup and
-      // styledata firing still wins.
       for (const l of layers) {
+        const vis = visibleClassesRef.current.has(l.class_code) ? "visible" : "none";
         if (map.getLayer(l.id)) {
-          map.setLayoutProperty(
-            l.id,
-            "visibility",
-            visibleClassesRef.current.has(l.class_code) ? "visible" : "none",
-          );
+          map.setLayoutProperty(l.id, "visibility", vis);
+        }
+        const outlineId = polygonOutlineLayerId(l.id);
+        if (map.getLayer(outlineId)) {
+          map.setLayoutProperty(outlineId, "visibility", vis);
         }
       }
-      map.setLayoutProperty("op-wos-layer", "visibility", showWosRef.current ? "visible" : "none");
-      map.setLayoutProperty("op-srs-layer", "visibility", showSrsRef.current ? "visible" : "none");
+      const woVis = showWosRef.current ? "visible" : "none";
+      const srVis = showSrsRef.current ? "visible" : "none";
+      for (const id of ["op-wos-layer", "op-wos-clusters", "op-wos-clusters-halo"]) {
+        if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", woVis);
+      }
+      for (const id of ["op-srs-layer", "op-srs-clusters", "op-srs-clusters-halo"]) {
+        if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", srVis);
+      }
       map.setLayoutProperty(
         "op-hydrants-layer",
         "visibility",
@@ -809,12 +968,14 @@ export function MapPage() {
     const layers = tileLayersQuery.data;
     if (!map || !layers) return;
     for (const layer of layers) {
-      if (!map.getLayer(layer.id)) continue;
-      map.setLayoutProperty(
-        layer.id,
-        "visibility",
-        visibleClasses.has(layer.class_code) ? "visible" : "none",
-      );
+      const vis = visibleClasses.has(layer.class_code) ? "visible" : "none";
+      if (map.getLayer(layer.id)) {
+        map.setLayoutProperty(layer.id, "visibility", vis);
+      }
+      const outlineId = polygonOutlineLayerId(layer.id);
+      if (map.getLayer(outlineId)) {
+        map.setLayoutProperty(outlineId, "visibility", vis);
+      }
     }
   }, [visibleClasses, tileLayersQuery.data, basemap, layersAddedTick]);
 
@@ -874,11 +1035,13 @@ export function MapPage() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (map.getLayer("op-wos-layer")) {
-      map.setLayoutProperty("op-wos-layer", "visibility", showWos ? "visible" : "none");
+    const woVis = showWos ? "visible" : "none";
+    const srVis = showSrs ? "visible" : "none";
+    for (const id of ["op-wos-layer", "op-wos-clusters", "op-wos-clusters-halo"]) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", woVis);
     }
-    if (map.getLayer("op-srs-layer")) {
-      map.setLayoutProperty("op-srs-layer", "visibility", showSrs ? "visible" : "none");
+    for (const id of ["op-srs-layer", "op-srs-clusters", "op-srs-clusters-halo"]) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", srVis);
     }
     if (map.getLayer("op-hydrants-layer")) {
       map.setLayoutProperty(
@@ -888,6 +1051,24 @@ export function MapPage() {
       );
     }
   }, [showWos, showSrs, showHydrantFlow, tileLayersQuery.data, basemap, layersAddedTick]);
+
+  // Sync live isolation overlay GeoJSON whenever the trace updates (or basemap reloads).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const fc = isolationToFeatureCollection(isolationTrace);
+    const apply = () => {
+      (map.getSource("isolation-overlay") as maplibregl.GeoJSONSource | undefined)?.setData(fc);
+    };
+    if (map.isStyleLoaded() && map.getSource("isolation-overlay")) {
+      apply();
+      return;
+    }
+    map.once("idle", apply);
+    return () => {
+      map.off("idle", apply);
+    };
+  }, [isolationTrace, basemap, layersAddedTick]);
 
   // Bind click + contextmenu handlers
   useEffect(() => {
@@ -910,6 +1091,42 @@ export function MapPage() {
               return [...prev, uid];
             });
           }
+        }
+        setContextMenu(null);
+        return;
+      }
+
+      // Check cluster circles first — clicking a cluster smoothly expands it.
+      const clusterLayers = ["op-wos-clusters", "op-srs-clusters"].filter((id) => map.getLayer(id));
+      const clusterHits = clusterLayers.length
+        ? map.queryRenderedFeatures(e.point, { layers: clusterLayers })
+        : [];
+      if (clusterHits.length > 0) {
+        const hit = clusterHits[0];
+        const clusterId = Number(hit.properties?.cluster_id);
+        const sourceId = hit.layer.id === "op-wos-clusters" ? "op-wos" : "op-srs";
+        const src = map.getSource(sourceId) as maplibregl.GeoJSONSource | undefined;
+        const coords =
+          hit.geometry.type === "Point"
+            ? (hit.geometry.coordinates as [number, number])
+            : [e.lngLat.lng, e.lngLat.lat];
+        if (src && Number.isFinite(clusterId)) {
+          void src
+            .getClusterExpansionZoom(clusterId)
+            .then((zoom) => {
+              map.easeTo({
+                center: coords as [number, number],
+                zoom: Math.min(18, Math.max(zoom, map.getZoom() + 1.5)),
+                duration: 350,
+              });
+            })
+            .catch(() => {
+              map.easeTo({
+                center: coords as [number, number],
+                zoom: Math.min(18, map.getZoom() + 2),
+                duration: 350,
+              });
+            });
         }
         setContextMenu(null);
         return;
@@ -978,25 +1195,79 @@ export function MapPage() {
     };
     map.on("click", onClick);
     map.on("contextmenu", onContext);
-    // Pointer cursor over operational pins via layer mouseenter/mouseleave
-    // (avoids running queryRenderedFeatures on every mousemove frame).
+    // Pointer cursor + cluster count tooltip on hover (no external glyph server needed).
+    const clusterPopup = new maplibregl.Popup({
+      closeButton: false,
+      closeOnClick: false,
+      offset: 14,
+    });
     const onOpEnter = () => {
       map.getCanvas().style.cursor = "pointer";
     };
     const onOpLeave = () => {
       map.getCanvas().style.cursor = "";
     };
+    const onClusterEnter =
+      (label: string) => (e: MapMouseEvent & { features?: maplibregl.MapGeoJSONFeature[] }) => {
+        map.getCanvas().style.cursor = "pointer";
+        const f = e.features?.[0];
+        if (!f || f.geometry.type !== "Point") return;
+        const count = Number(f.properties?.point_count ?? 0);
+        const emergencies = Number(f.properties?.emergency_count ?? 0);
+        const coords = f.geometry.coordinates as [number, number];
+        const text =
+          emergencies > 0
+            ? `${count} ${label} (${emergencies} emergency) · click to zoom`
+            : `${count} ${label} · click to zoom`;
+        clusterPopup.setLngLat(coords).setText(text).addTo(map);
+      };
+    const onClusterLeave = () => {
+      map.getCanvas().style.cursor = "";
+      clusterPopup.remove();
+    };
+    const onWoClusterEnter = onClusterEnter("open work orders");
+    const onSrClusterEnter = onClusterEnter("active service requests");
+    const onIsolationValveEnter = (
+      e: MapMouseEvent & { features?: maplibregl.MapGeoJSONFeature[] },
+    ) => {
+      map.getCanvas().style.cursor = "pointer";
+      const f = e.features?.[0];
+      if (!f || f.geometry.type !== "Point") return;
+      const uid = String(f.properties?.asset_uid ?? "");
+      const diam = f.properties?.diameter_mm ? ` · ${f.properties.diameter_mm}mm` : "";
+      const dist =
+        f.properties?.distance_m !== undefined && f.properties?.distance_m !== null
+          ? ` · ${Math.round(Number(f.properties.distance_m))}m`
+          : "";
+      clusterPopup
+        .setLngLat(f.geometry.coordinates as [number, number])
+        .setText(`CLOSE VALVE · ${uid}${diam}${dist}`)
+        .addTo(map);
+    };
     map.on("mouseenter", "op-wos-layer", onOpEnter);
     map.on("mouseleave", "op-wos-layer", onOpLeave);
     map.on("mouseenter", "op-srs-layer", onOpEnter);
     map.on("mouseleave", "op-srs-layer", onOpLeave);
+    map.on("mouseenter", "op-wos-clusters", onWoClusterEnter);
+    map.on("mouseleave", "op-wos-clusters", onClusterLeave);
+    map.on("mouseenter", "op-srs-clusters", onSrClusterEnter);
+    map.on("mouseleave", "op-srs-clusters", onClusterLeave);
+    map.on("mouseenter", "isolation-valves", onIsolationValveEnter);
+    map.on("mouseleave", "isolation-valves", onClusterLeave);
     return () => {
+      clusterPopup.remove();
       map.off("click", onClick);
       map.off("contextmenu", onContext);
       map.off("mouseenter", "op-wos-layer", onOpEnter);
       map.off("mouseleave", "op-wos-layer", onOpLeave);
       map.off("mouseenter", "op-srs-layer", onOpEnter);
       map.off("mouseleave", "op-srs-layer", onOpLeave);
+      map.off("mouseenter", "op-wos-clusters", onWoClusterEnter);
+      map.off("mouseleave", "op-wos-clusters", onClusterLeave);
+      map.off("mouseenter", "op-srs-clusters", onSrClusterEnter);
+      map.off("mouseleave", "op-srs-clusters", onClusterLeave);
+      map.off("mouseenter", "isolation-valves", onIsolationValveEnter);
+      map.off("mouseleave", "isolation-valves", onClusterLeave);
     };
   }, []);
 
@@ -1043,6 +1314,60 @@ export function MapPage() {
       else next.delete(classCode);
       return next;
     });
+  }
+
+  function applyPreset(preset: MapPresetId) {
+    const layers = tileLayersQuery.data ?? [];
+    const cfg = getPresetConfig(preset, layers);
+    setVisibleClasses(cfg.visibleClasses);
+    setShowWos(cfg.showWos);
+    setShowSrs(cfg.showSrs);
+    setShowHydrantFlow(cfg.showHydrantFlow);
+  }
+
+  const activePreset = detectActivePreset(
+    tileLayersQuery.data ?? [],
+    visibleClasses,
+    showWos,
+    showSrs,
+  );
+
+  async function runIsolationForAsset(assetUid: string, radiusM = isolationRadiusM) {
+    setIsolationRadiusM(radiusM);
+    setIsolationLoading(true);
+    setIsolationError(null);
+    try {
+      const trace = await getIsolationTrace(assetUid, { radius_m: radiusM });
+      setIsolationTrace(trace);
+      const map = mapRef.current;
+      const bounds = isolationBounds(trace);
+      if (map && bounds) {
+        map.fitBounds(bounds, { padding: 90, maxZoom: 17, duration: 500 });
+      }
+      if (trace.summary.valves_to_close === 0) {
+        showToast({
+          tone: "info",
+          message: `No operable valves found within ${radiusM}m of ${assetUid}.`,
+        });
+      }
+    } catch (err) {
+      setIsolationError(translateApiError(err));
+    } finally {
+      setIsolationLoading(false);
+    }
+  }
+
+  function clearIsolation() {
+    setIsolationTrace(null);
+    setIsolationError(null);
+  }
+
+  function focusIsolationAsset(asset: IsolationAssetSummary) {
+    const map = mapRef.current;
+    const pt = representativePoint(asset.geometry);
+    if (map && pt) {
+      map.flyTo({ center: pt, zoom: Math.max(map.getZoom(), 17), duration: 400 });
+    }
   }
 
   function selectVisibleAssetsInViewport() {
@@ -1108,6 +1433,8 @@ export function MapPage() {
         }
         open={layersOpen}
         onClose={() => setLayersOpen(false)}
+        activePreset={activePreset}
+        onSelectPreset={applyPreset}
       />
       <div className="relative flex flex-1 flex-col min-h-0">
         {/* h-full w-full (not absolute inset-0): maplibre-gl.css sets
@@ -1159,6 +1486,31 @@ export function MapPage() {
               </button>
             )}
             <MapHeader />
+            <div
+              role="group"
+              aria-label="Map focus presets"
+              className="hidden items-center gap-0.5 rounded border border-slate-800 bg-slate-950/90 p-0.5 backdrop-blur lg:flex"
+            >
+              {MAP_PRESETS.map((p) => {
+                const isActive = activePreset === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    title={p.description}
+                    aria-pressed={isActive}
+                    onClick={() => applyPreset(p.id)}
+                    className={`rounded px-2 py-1 font-mono text-[10px] uppercase tracking-[0.16em] transition-colors ${
+                      isActive
+                        ? "bg-signal/20 text-signal"
+                        : "text-slate-400 hover:bg-slate-800/70 hover:text-slate-100"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
             {canCreateWo && (
               <button
                 type="button"
@@ -1189,6 +1541,17 @@ export function MapPage() {
             <MapSearchBar onPick={flyToHit} className="w-full" />
           </div>
         </div>
+        {!routeSelectMode && currentZoom < 15 && (
+          <div
+            aria-live="polite"
+            className="pointer-events-none absolute bottom-10 left-3 z-10 rounded border border-slate-800 bg-slate-950/85 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-300 backdrop-blur"
+          >
+            z{currentZoom.toFixed(1)} ·{" "}
+            {currentZoom < 13.5
+              ? "Zoom in for hydrants, valves & manholes"
+              : "Zoom in for meters & service lines"}
+          </div>
+        )}
         {routeSelectMode && (
           <div
             role="region"
@@ -1236,13 +1599,80 @@ export function MapPage() {
             </div>
           </div>
         )}
+        {isolationTrace && !routeSelectMode && (
+          <div
+            role="region"
+            aria-label="Active valve isolation banner"
+            className="absolute bottom-4 left-1/2 z-20 flex w-[calc(100%-1.5rem)] max-w-2xl -translate-x-1/2 flex-wrap items-center gap-2 rounded-md border border-rose-500/50 bg-slate-950/95 px-3 py-2 text-xs text-slate-100 backdrop-blur"
+          >
+            <div className="min-w-0 flex-1">
+              <p className="font-mono font-medium text-rose-300">
+                Isolation zone · {isolationTrace.target.asset_uid}
+              </p>
+              <p className="text-[11px] text-slate-300">
+                {isolationTrace.summary.valves_to_close} valve
+                {isolationTrace.summary.valves_to_close === 1 ? "" : "s"} to close ·{" "}
+                {isolationTrace.summary.affected_hydrants} hydrant
+                {isolationTrace.summary.affected_hydrants === 1 ? "" : "s"} ·{" "}
+                {isolationTrace.summary.affected_mains} main
+                {isolationTrace.summary.affected_mains === 1 ? "" : "s"}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {canCreateWo && isolationTrace.isolation_valves.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() => setIsolationWoTrace(isolationTrace)}
+                >
+                  Create shutoff WO
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" onClick={clearIsolation}>
+                Clear
+              </Button>
+            </div>
+          </div>
+        )}
+        {isolationWoTrace && (
+          <CreateWorkOrderDialog
+            defaults={{
+              title: `Emergency valve isolation — ${isolationWoTrace.target.asset_uid}`,
+              category: "main_break",
+              priority: "emergency",
+              asset_uid: isolationWoTrace.target.asset_uid,
+              description: `Close isolation valves: ${isolationWoTrace.isolation_valves
+                .map((v) => v.asset_uid)
+                .join(", ")}`,
+            }}
+            routeAssetUids={[
+              isolationWoTrace.target.asset_uid,
+              ...isolationWoTrace.isolation_valves.map((v) => v.asset_uid),
+            ]}
+            onClose={() => setIsolationWoTrace(null)}
+          />
+        )}
         {routeWoOpen && routeSelectedUids.length > 0 && (
           <CreateWorkOrderDialog
             routeAssetUids={routeSelectedUids}
             onClose={() => setRouteWoOpen(false)}
           />
         )}
-        {selected && <AssetSidePanel feature={selected} onClose={() => setSelected(null)} />}
+        {selected && (
+          <AssetSidePanel
+            feature={selected}
+            onClose={() => setSelected(null)}
+            isolationTrace={isolationTrace}
+            isolationLoading={isolationLoading}
+            isolationError={isolationError}
+            isolationRadiusM={isolationRadiusM}
+            canCreateWo={canCreateWo}
+            onRunIsolation={(uid, r) => void runIsolationForAsset(uid, r)}
+            onClearIsolation={clearIsolation}
+            onFocusIsolationAsset={focusIsolationAsset}
+            onCreateIsolationWo={(trace) => setIsolationWoTrace(trace)}
+          />
+        )}
         {contextMenu && (
           <MapContextMenu
             pixelX={contextMenu.pixel[0]}

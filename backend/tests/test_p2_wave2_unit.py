@@ -33,6 +33,21 @@ def test_trace_isolation_zone_stops_at_valves_and_does_not_cross():
     assert res.truncated is False
 
 
+def test_asset_summary_emits_optional_geojson_geometry():
+    without_geom = AssetSummary(id=1, asset_uid="VLV-1", class_code="WAT_VLV", status="active")
+    assert "geometry" not in without_geom.to_dict()
+
+    with_geom = AssetSummary(
+        id=2,
+        asset_uid="VLV-2",
+        class_code="WAT_VLV",
+        status="active",
+        geometry={"type": "Point", "coordinates": [-79.4, 43.65]},
+    )
+    payload = with_geom.to_dict()
+    assert payload["geometry"] == {"type": "Point", "coordinates": [-79.4, 43.65]}
+
+
 def test_pacp_xml_export_round_trips_through_wincan_parser():
     xml_bytes = export_pacp_xml(
         inspection_number="INS-2026-0099",

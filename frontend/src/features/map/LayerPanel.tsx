@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { ServiceAreaFeatureProps, TileLayerDescriptor } from "./api";
 import { BASEMAP_OPTIONS, type BasemapId } from "./basemap";
+import { getLayerZoomHint, MAP_PRESETS, type MapPresetId } from "./mapStyles";
 
 interface Props {
   layers: TileLayerDescriptor[];
@@ -28,6 +29,8 @@ interface Props {
   /** Called from the panel's close button (chevron on desktop, ✕ on
    * mobile) and from the backdrop tap on mobile. */
   onClose?: () => void;
+  activePreset?: MapPresetId | null;
+  onSelectPreset?: (preset: MapPresetId) => void;
 }
 
 export function LayerPanel({
@@ -50,8 +53,11 @@ export function LayerPanel({
   onToggleAreaKind,
   open = true,
   onClose,
+  activePreset,
+  onSelectPreset,
 }: Props) {
   const asideRef = useRef<HTMLElement | null>(null);
+  const [collapsedDomains, setCollapsedDomains] = useState<Set<string>>(() => new Set());
   const [isNarrow, setIsNarrow] = useState<boolean>(() =>
     typeof window !== "undefined" && typeof window.matchMedia === "function"
       ? window.matchMedia("(max-width: 767px)").matches
@@ -174,6 +180,32 @@ export function LayerPanel({
             </button>
           )}
         </header>
+
+        {onSelectPreset && (
+          <Section title="Quick view">
+            <div className="grid grid-cols-5 gap-1" role="group" aria-label="Quick view presets">
+              {MAP_PRESETS.map((p) => {
+                const isActive = activePreset === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    title={p.description}
+                    aria-pressed={isActive}
+                    onClick={() => onSelectPreset(p.id)}
+                    className={`rounded border px-1 py-1.5 text-center font-mono text-[10px] uppercase tracking-wider transition-colors ${
+                      isActive
+                        ? "border-signal/60 bg-signal/15 text-signal"
+                        : "border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700 hover:text-slate-100"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+          </Section>
+        )}
 
         <Section title="Basemap">
           <select
@@ -313,12 +345,37 @@ export function LayerPanel({
         {domains.map((d) => {
           const ls = byDomain[d.id] ?? [];
           if (ls.length === 0) return null;
-          const allOn = ls.every((l) => visibleClasses.has(l.class_code));
-          const allOff = ls.every((l) => !visibleClasses.has(l.class_code));
+          const activeCount = ls.filter((l) => visibleClasses.has(l.class_code)).length;
+          const allOn = activeCount === ls.length;
+          const allOff = activeCount === 0;
+          const collapsed = collapsedDomains.has(d.id);
           return (
             <Section
               key={d.id}
               title={d.label}
+              titleButton={
+                <button
+                  type="button"
+                  aria-expanded={!collapsed}
+                  onClick={() =>
+                    setCollapsedDomains((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(d.id)) next.delete(d.id);
+                      else next.add(d.id);
+                      return next;
+                    })
+                  }
+                  className="flex items-center gap-1.5 text-left transition-colors hover:text-slate-200"
+                >
+                  <span className="section-label">{d.label}</span>
+                  <span className="font-mono text-[10px] tabular-nums text-slate-400">
+                    {activeCount}/{ls.length}
+                  </span>
+                  <span aria-hidden className="text-[10px] text-slate-400">
+                    {collapsed ? "▸" : "▾"}
+                  </span>
+                </button>
+              }
               trailing={
                 <span className="flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.18em]">
                   <button
@@ -345,32 +402,43 @@ export function LayerPanel({
                 </span>
               }
             >
-              <ul className="space-y-0.5">
-                {ls.map((l) => {
-                  const checked = visibleClasses.has(l.class_code);
-                  return (
-                    <ToggleRow
-                      key={l.class_code}
-                      checked={checked}
-                      onChange={(v) => onToggle(l.class_code, v)}
-                      label={l.name}
-                      ariaLabel={`Toggle ${l.name}`}
-                      swatch={
-                        <span
-                          aria-hidden
-                          className="inline-block h-2.5 w-2.5 rounded-sm"
-                          style={{ backgroundColor: l.color ?? "#888" }}
-                        />
-                      }
-                      tail={
-                        <span className="ml-auto font-mono text-[10px] uppercase tracking-wide text-slate-400">
-                          {l.class_code}
-                        </span>
-                      }
-                    />
-                  );
-                })}
-              </ul>
+              {!collapsed && (
+                <ul className="space-y-0.5">
+                  {ls.map((l) => {
+                    const checked = visibleClasses.has(l.class_code);
+                    const zoomHint = getLayerZoomHint(l.class_code, l.geometry_type);
+                    return (
+                      <ToggleRow
+                        key={l.class_code}
+                        checked={checked}
+                        onChange={(v) => onToggle(l.class_code, v)}
+                        label={l.name}
+                        ariaLabel={`Toggle ${l.name}`}
+                        swatch={
+                          <span
+                            aria-hidden
+                            className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm"
+                            style={{ backgroundColor: l.color ?? "#888" }}
+                          />
+                        }
+                        tail={
+                          <span className="ml-auto flex shrink-0 items-center gap-1.5 font-mono text-[10px] uppercase tracking-wide text-slate-400">
+                            {zoomHint && (
+                              <span
+                                title={`Appears at zoom ${zoomHint}`}
+                                className="rounded bg-slate-800/80 px-1 py-0.5 text-[9px] text-slate-400"
+                              >
+                                {zoomHint}
+                              </span>
+                            )}
+                            <span>{l.class_code}</span>
+                          </span>
+                        }
+                      />
+                    );
+                  })}
+                </ul>
+              )}
             </Section>
           );
         })}
@@ -387,10 +455,12 @@ export function LayerPanel({
  */
 function Section({
   title,
+  titleButton,
   trailing,
   children,
 }: {
   title: string;
+  titleButton?: React.ReactNode;
   trailing?: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -404,7 +474,7 @@ function Section({
       className="border-b border-dashed border-slate-800 px-4 py-3 last:border-b-0"
     >
       <div className="mb-2 flex items-baseline justify-between gap-2">
-        <h2 className="section-label">{title}</h2>
+        {titleButton ?? <h2 className="section-label">{title}</h2>}
         {trailing}
       </div>
       {children}

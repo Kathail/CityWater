@@ -24,6 +24,7 @@ from sqlalchemy.orm import aliased
 
 from app.extensions import db
 from app.models import Asset, AssetLink
+from app.services.geometry import wkb_to_geojson
 
 VALVE_CLASS_CODES: frozenset[str] = frozenset({"WAT_VLV"})
 HYDRANT_CLASS_CODES: frozenset[str] = frozenset({"WAT_HYD"})
@@ -42,6 +43,7 @@ class AssetSummary:
     criticality: int | None = None
     diameter_mm: int | None = None
     distance_m: float | None = None
+    geometry: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -56,6 +58,8 @@ class AssetSummary:
         }
         if self.distance_m is not None:
             out["distance_m"] = round(self.distance_m, 1)
+        if self.geometry is not None:
+            out["geometry"] = self.geometry
         return out
 
 
@@ -162,6 +166,7 @@ def _to_summary(asset: Asset, *, distance_m: float | None = None) -> AssetSummar
         criticality=asset.criticality,
         diameter_mm=asset.diameter_mm,
         distance_m=distance_m,
+        geometry=wkb_to_geojson(asset.geom) if asset.geom is not None else None,
     )
 
 
