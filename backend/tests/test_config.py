@@ -58,3 +58,22 @@ def test_secret_key_length_enforced_outside_dev_test(monkeypatch) -> None:
     s = Settings(_env_file=None)  # type: ignore[arg-type]
     assert len(s.secret_key) == 32
     assert s.trusted_proxy_hops == 1
+
+
+def test_sqlalchemy_pool_options_wired_into_app(monkeypatch) -> None:
+    from app import create_app
+
+    monkeypatch.setenv("ENVIRONMENT", "test")
+    monkeypatch.setenv("DB_POOL_SIZE", "4")
+    monkeypatch.setenv("DB_MAX_OVERFLOW", "6")
+    monkeypatch.setenv("DB_POOL_RECYCLE", "900")
+    monkeypatch.setenv("DB_POOL_TIMEOUT", "20")
+    s = Settings(_env_file=None)  # type: ignore[arg-type]
+    flask_app = create_app(s)
+    assert flask_app.config["SQLALCHEMY_ENGINE_OPTIONS"] == {
+        "pool_pre_ping": True,
+        "pool_size": 4,
+        "max_overflow": 6,
+        "pool_recycle": 900,
+        "pool_timeout": 20,
+    }

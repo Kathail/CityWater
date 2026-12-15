@@ -14,6 +14,7 @@ from app.cli.timmins_simulation import (
     NFPA_COLOR_TO_CLASS,
     build_catch_basin_data,
     build_cctv_pacp_data,
+    build_featured_cctv_pacp_data,
     build_hydrant_flow_data,
     build_lift_station_data,
     build_manhole_data,
@@ -204,6 +205,24 @@ def test_cba_rules_and_inspection_builders_validate_cleanly():
     assert parsed_cctv.ratings is not None
     assert 1 <= cctv_cond <= 5
 
+    feat_data, feat_cond, feat_pass = build_featured_cctv_pacp_data(
+        upstream_mh="MH-00010",
+        downstream_mh="MH-00011",
+        length_m=105.0,
+    )
+    parsed_feat = CctvData.model_validate(feat_data)
+    assert parsed_feat.standard == "PACP"
+    assert parsed_feat.upstream_mh == "MH-00010"
+    assert parsed_feat.downstream_mh == "MH-00011"
+    assert [obs.code for obs in parsed_feat.observations] == ["RMJ", "FM"]
+    assert all(obs.severity == 4 for obs in parsed_feat.observations)
+    assert all(obs.distance_m <= parsed_feat.length_surveyed_m for obs in parsed_feat.observations)
+    assert parsed_feat.ratings is not None
+    assert parsed_feat.ratings.structural_qr == 4
+    assert parsed_feat.ratings.om_qr == 4
+    assert feat_cond == 4
+    assert feat_pass is False
+
     scheds = build_schedule_specs(datetime(2026, 6, 15, 12, 0, tzinfo=UTC))
     assert len(scheds) == 6
     for s in scheds:
@@ -221,3 +240,9 @@ def test_simulate_timmins_year_cli_registered_and_wipe_covers_phase2_to_5a_table
     wipe_src = inspect.getsource(timmins_gis.wipe_tenant_operational_data)
     for token in ("IncidentReport", "WaterQualityReading", "Contractor", "MaterialPreset", "contractor_id=None"):
         assert token in wipe_src
+
+    wipe_cmd = flask_app.cli.commands["wipe-demo-data"]
+    wipe_params = {p.name: p for p in wipe_cmd.params}
+    assert {"tenant_slug", "yes", "allow_non_demo", "keep_email"}.issubset(wipe_params)
+    assert wipe_params["tenant_slug"].default == "demo"
+    assert wipe_params["allow_non_demo"].default is False

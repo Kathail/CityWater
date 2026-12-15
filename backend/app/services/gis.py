@@ -12,6 +12,7 @@ import json
 import logging
 import math
 import re
+import threading
 import unicodedata
 from typing import Any
 
@@ -30,6 +31,7 @@ MAX_AUTOCOMPLETE_CACHE_LIMIT = 12
 _WHITESPACE_RE = re.compile(r"\s+")
 _NON_WORD_RE = re.compile(r"[^\w\s-]")
 
+_redis_lock = threading.Lock()
 _redis_clients: dict[str, Any] = {}
 
 
@@ -50,11 +52,13 @@ def _get_redis_client() -> Any | None:
     if not has_app_context():
         return None
     settings = current_app.config.get("SETTINGS")
-    redis_url = getattr(settings, "redis_url", "") if settings else ""
+    redis_url = (getattr(settings, "redis_url", "") or "").strip() if settings else ""
     if not redis_url:
         return None
-    if redis_url in _redis_clients:
-        return _redis_clients[redis_url]
+    with _redis_lock:
+        existing = _redis_clients.get(redis_url)
+        if existing is not None:
+            return existing
     try:
         import redis
 
@@ -64,11 +68,12 @@ def _get_redis_client() -> Any | None:
             socket_timeout=1.0,
             decode_responses=False,
         )
-        _redis_clients[redis_url] = client
-        return client
     except Exception:
         logger.warning("Redis client initialization failed; GIS caching disabled", exc_info=True)
         return None
+    with _redis_lock:
+        _redis_clients[redis_url] = client
+    return client
 
 
 def purge_tenant_gis_cache(tenant_id: int) -> int:

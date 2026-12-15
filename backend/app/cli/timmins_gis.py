@@ -1,7 +1,7 @@
 """CLI commands for wiping synthetic demo data and importing real Timmins, ON GIS data.
 
 Commands:
-    flask --app app.wsgi wipe-demo-data --tenant <slug> --yes
+    flask --app app.wsgi wipe-demo-data --tenant demo --yes
     flask --app app.wsgi import-timmins-gis --tenant <slug> [--nar-dir <path>] [--osm-fallback]
 """
 
@@ -17,7 +17,7 @@ from typing import Any
 
 import click
 import httpx
-from flask import Flask
+from flask import Flask, current_app, has_app_context
 from flask.cli import with_appcontext
 from sqlalchemy import delete, func, select, text, update
 
@@ -69,6 +69,9 @@ from app.models import (
 from app.services.gis import normalize_gis_text, purge_tenant_gis_cache
 
 logger = logging.getLogger(__name__)
+
+# Only the public `/try-demo` sandbox tenant may be wiped by default.
+DEMO_TENANT_SLUG = "demo"
 
 # Timmins, Ontario (StatCan CSD 3556027) bounding box & community centroids
 TIMMINS_CSD_CODE = "3556027"
@@ -132,9 +135,30 @@ def _safe_int(val: Any) -> int | None:
         return None
 
 
-def wipe_tenant_operational_data(tenant: Tenant, *, keep_email: str | None = None) -> dict[str, int]:
+def wipe_tenant_operational_data(
+    tenant: Tenant,
+    *,
+    keep_email: str | None = None,
+    allow_non_demo: bool | None = None,
+) -> dict[str, int]:
     """Delete all synthetic operational data for `tenant` in FK-safe order while
-    preserving the tenant row, roles, and primary admin login."""
+    preserving the tenant row, roles, and primary admin login.
+
+    Safeguard: non-`demo` tenants require `allow_non_demo=True` outside the
+    `test` environment (and when explicitly set to `False`).
+    """
+    if tenant.slug != DEMO_TENANT_SLUG:
+        if allow_non_demo is None:
+            settings = current_app.config.get("SETTINGS") if has_app_context() else None
+            env = getattr(settings, "environment", "") if settings else ""
+            allowed = env == "test"
+        else:
+            allowed = bool(allow_non_demo)
+        if not allowed:
+            raise ValueError(
+                f"Refusing to wipe non-demo tenant {tenant.slug!r}. "
+                "Pass allow_non_demo=True explicitly to wipe a non-demo tenant."
+            )
     tid = tenant.id
 
     # Identify primary admin user to preserve.
@@ -1014,16 +1038,48 @@ def link_addresses_to_nearest_streets(tenant_id: int) -> int:
 
 def register(app: Flask) -> None:
     @app.cli.command("wipe-demo-data")
-    @click.option("--tenant", "tenant_slug", required=True, help="Target tenant slug to wipe.")
+    @click.option(
+        "--tenant",
+        "tenant_slug",
+        default=DEMO_TENANT_SLUG,
+        show_default=True,
+        help="Target tenant slug to wipe (defaults strictly to 'demo').",
+    )
     @click.option("--yes", is_flag=True, help="Required confirmation flag to execute destructive wipe.")
+    @click.option(
+        "--allow-non-demo",
+        is_flag=True,
+        default=False,
+        help="Explicit override required to wipe any tenant whose slug is not 'demo'.",
+    )
     @click.option("--keep-email", default=None, help="Optional admin email to preserve.")
     @with_appcontext
-    def wipe_demo_data_cmd(tenant_slug: str, yes: bool, keep_email: str | None) -> None:
-        """Safely wipe synthetic operational data for a tenant while preserving the tenant & admin login."""
+    def wipe_demo_data_cmd(
+        tenant_slug: str,
+        yes: bool,
+        allow_non_demo: bool,
+        keep_email: str | None,
+    ) -> None:
+        """Safely wipe synthetic operational data for the demo tenant while preserving GIS & admin login."""
         if not yes:
             raise click.ClickException("Refusing to wipe tenant operational data without --yes confirmation.")
-        tenant = _resolve_tenant(tenant_slug)
-        counts = wipe_tenant_operational_data(tenant, keep_email=keep_email)
+        normalized_slug = tenant_slug.strip()
+        if normalized_slug != DEMO_TENANT_SLUG and not allow_non_demo:
+            raise click.ClickException(
+                f"Refusing to wipe non-demo tenant {normalized_slug!r}. "
+                "Only the 'demo' tenant may be wiped by default; pass --allow-non-demo explicitly to override."
+            )
+        tenant = _resolve_tenant(normalized_slug)
+        if tenant.slug != DEMO_TENANT_SLUG and not allow_non_demo:
+            raise click.ClickException(
+                f"Refusing to wipe non-demo tenant {tenant.slug!r}. "
+                "Only the 'demo' tenant may be wiped by default; pass --allow-non-demo explicitly to override."
+            )
+        counts = wipe_tenant_operational_data(
+            tenant,
+            keep_email=keep_email,
+            allow_non_demo=allow_non_demo,
+        )
         click.echo(f"Wiped operational data for tenant {tenant.slug!r} (id={tenant.id}):")
         for key, val in counts.items():
             click.echo(f"  {key}: {val}")

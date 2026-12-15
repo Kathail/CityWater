@@ -26,6 +26,7 @@ def healthz():
         status_code = 200
     except Exception:
         log.exception("healthz: db check failed")
+        db.session.rollback()
         db_status = "error"
         status_code = 503
     return (
@@ -65,6 +66,7 @@ def healthz_deep():
         checks["postgres"] = {"status": "ok"}
     except Exception:
         log.exception("healthz/deep: postgres check failed")
+        db.session.rollback()
         # Don't echo the exception string to the unauthenticated response —
         # it can leak DB connection strings or SQL fragments. Operators
         # read the actual cause from logs.
@@ -80,6 +82,7 @@ def healthz_deep():
             checks["postgis"] = {"status": "ok"}
     except Exception:
         log.exception("healthz/deep: postgis check failed")
+        db.session.rollback()
         checks["postgis"] = {"status": "error"}
         overall_ok = False
 
@@ -96,12 +99,16 @@ def healthz_deep():
         else:
             checks["redis"] = {"status": "warning"}
     else:
+        client = None
         try:
             import redis as redis_lib  # type: ignore[import-untyped]
 
-            client = redis_lib.from_url(storage_uri, socket_connect_timeout=2)
+            client = redis_lib.from_url(
+                storage_uri,
+                socket_connect_timeout=2,
+                socket_timeout=2,
+            )
             pong = client.ping()
-            client.close()
             checks["redis"] = {"status": "ok" if pong else "error"}
             if not pong:
                 overall_ok = False
@@ -109,6 +116,9 @@ def healthz_deep():
             log.exception("healthz/deep: redis check failed")
             checks["redis"] = {"status": "error"}
             overall_ok = False
+        finally:
+            if client is not None:
+                client.close()
 
     if expose_details:
         body: dict[str, object] = {

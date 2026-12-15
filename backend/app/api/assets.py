@@ -115,7 +115,7 @@ def list_assets():
 
     total = db.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     items = db.session.scalars(
-        stmt.order_by(Asset.created_at.desc()).offset((page - 1) * page_size).limit(page_size)
+        stmt.order_by(Asset.created_at.desc(), Asset.id.desc()).offset((page - 1) * page_size).limit(page_size)
     ).all()
 
     return jsonify(

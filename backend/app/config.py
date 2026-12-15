@@ -94,6 +94,13 @@ class Settings(BaseSettings):
     trusted_proxy_hops: int = Field(default=1, ge=0, le=5)
     nominatim_url: str = Field(default="")
 
+    # SQLAlchemy connection pool tuning (keeps per-worker pool bounded under
+    # Railway managed Postgres connection limits and recycles idle sockets).
+    db_pool_size: int = Field(default=5, ge=1, le=50)
+    db_max_overflow: int = Field(default=10, ge=0, le=100)
+    db_pool_recycle: int = Field(default=1800, ge=60, le=86400)
+    db_pool_timeout: int = Field(default=30, ge=5, le=120)
+
     @model_validator(mode="after")
     def _reject_dev_secret_in_prod(self) -> Settings:
         """Hard-fail when SECRET_KEY is missing, weak, or the dev default

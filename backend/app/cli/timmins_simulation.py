@@ -1024,6 +1024,63 @@ def build_cctv_pacp_data(
     return data, overall, passed
 
 
+def build_featured_cctv_pacp_data(
+    *,
+    upstream_mh: str | None,
+    downstream_mh: str | None,
+    length_m: float,
+) -> tuple[dict[str, Any], int, bool]:
+    """Build deterministic NASSCO PACP 7.0 `CctvData` with 2 realistic Grade 4
+    defects (`RMJ` roots at joint + `FM` multiple frost-heave fracture) so the
+    `/try-demo` Quick Tour sewer-clearing trace always showcases real PACP
+    defects alongside connected Setup & Check manholes.
+    """
+    surveyed = round(max(25.0, min(length_m or 95.0, 240.0)), 1)
+    root_dist = round(max(4.0, min(surveyed - 8.0, surveyed * 0.34)), 1)
+    frac_dist = round(max(root_dist + 4.0, min(surveyed - 3.0, surveyed * 0.68)), 1)
+
+    observations = [
+        {
+            "distance_m": f"{root_dist:.1f}",
+            "code": "RMJ",
+            "clock_from": 9,
+            "clock_to": 3,
+            "joint": True,
+            "continuous": False,
+            "severity": 4,
+            "remarks": "Heavy root mass intruding at joint — jet & root-cut upstream from setup manhole",
+        },
+        {
+            "distance_m": f"{frac_dist:.1f}",
+            "code": "FM",
+            "clock_from": 10,
+            "clock_to": 2,
+            "joint": False,
+            "continuous": False,
+            "severity": 4,
+            "remarks": "Multiple frost-heave fractures along crown — schedule CIPP structural spot repair",
+        },
+    ]
+
+    data = {
+        "standard": "PACP",
+        "version": "7.0",
+        "upstream_mh": upstream_mh or "MH-TIM-UP",
+        "downstream_mh": downstream_mh or "MH-TIM-DN",
+        "direction": "upstream",
+        "length_surveyed_m": f"{surveyed:.1f}",
+        "length_total_m": f"{surveyed:.1f}",
+        "observations": observations,
+        "ratings": {
+            "structural_qr": 4,
+            "om_qr": 4,
+            "structural_total": 8,
+            "om_total": 8,
+        },
+    }
+    return data, 4, False
+
+
 def build_schedule_specs(now: datetime) -> list[dict[str, Any]]:
     """Return 6 recurring Timmins PM schedules."""
     return [
@@ -1872,6 +1929,82 @@ def simulate_timmins_year(
                     "task_data": {},
                     "created_at": ins_ts,
                     "updated_at": ins_ts,
+                }
+            )
+
+    # Guarantee deterministic PACP CCTV defects on the featured Quick Tour sewer
+    # main (`GET /api/v1/assets?class=SAN_MAIN&page_size=1`, ordered by
+    # created_at DESC, id DESC), plus `SMAIN-00077` if present and the first
+    # linked `SAN_MAIN` — so the `/try-demo` Quick Tour sewer-clearing trace
+    # always renders both Setup/Check manholes AND realistic Grade 4 PACP defects.
+    if san_mains and sewer_ops:
+        latest_cctv_ts_by_asset: dict[int, datetime] = {}
+        for row in inspection_rows:
+            if row["kind"] == "cctv" and row["asset_id"] is not None:
+                aid = int(row["asset_id"])
+                prev_ts = latest_cctv_ts_by_asset.get(aid)
+                if prev_ts is None or row["performed_at"] > prev_ts:
+                    latest_cctv_ts_by_asset[aid] = row["performed_at"]
+
+        linked_both_san_mains = [m for m in san_mains if m.id in sewer_up_mh and m.id in sewer_dn_mh]
+        newest_san_main = max(san_mains, key=lambda m: (m.created_at, m.id))
+        featured_candidates: list[Asset] = [newest_san_main]
+        if linked_both_san_mains:
+            newest_linked = max(linked_both_san_mains, key=lambda m: (m.created_at, m.id))
+            featured_candidates.append(newest_linked)
+        smain_77 = next((m for m in san_mains if m.asset_uid == "SMAIN-00077"), None)
+        if smain_77 is not None:
+            featured_candidates.append(smain_77)
+        if linked_both_san_mains:
+            featured_candidates.append(min(linked_both_san_mains, key=lambda m: m.id))
+
+        featured_seen: set[int] = set()
+        cctv_lead_op = next(
+            (u for u in sewer_ops if u.email.startswith("c.stjean@")),
+            sewer_ops[0],
+        )
+        base_feat_ts = min(ref_now - timedelta(hours=2), _local_dt_to_utc(end_day, 14, 15))
+        for feat_main in featured_candidates:
+            if feat_main.id in featured_seen:
+                continue
+            featured_seen.add(feat_main.id)
+            prev_ts = latest_cctv_ts_by_asset.get(feat_main.id)
+            feat_ts = base_feat_ts
+            if prev_ts is not None and feat_ts <= prev_ts:
+                feat_ts = min(ref_now, prev_ts + timedelta(minutes=15))
+            up_mh = (sewer_up_mh.get(feat_main.id) or [None])[0]
+            dn_mh = (sewer_dn_mh.get(feat_main.id) or [None])[0]
+            length_val = float(feat_main.length_m) if feat_main.length_m is not None else 95.0
+            feat_data, feat_cond, feat_pass = build_featured_cctv_pacp_data(
+                upstream_mh=up_mh,
+                downstream_mh=dn_mh,
+                length_m=length_val,
+            )
+            inspection_rows.append(
+                {
+                    "tenant_id": tid,
+                    "inspection_number": next_inspection_number(tid),
+                    "kind": "cctv",
+                    "status": "approved",
+                    "asset_id": feat_main.id,
+                    "performed_at": feat_ts,
+                    "performed_by": cctv_lead_op.id,
+                    "overall_condition": feat_cond,
+                    "pass": feat_pass,
+                    "notes": (
+                        f"PACP 7.0 CCTV survey ({feat_data['length_surveyed_m']}m): "
+                        "Grade 4 root mass (RMJ) & frost-heave fracture (FM) — "
+                        "jet upstream from setup manhole and schedule CIPP rehab."
+                    ),
+                    "data": feat_data,
+                    "attrs": {
+                        "simulated": True,
+                        "featured_quick_tour": True,
+                        "season": season_for_month(feat_ts.month),
+                    },
+                    "task_data": {},
+                    "created_at": feat_ts,
+                    "updated_at": feat_ts,
                 }
             )
 

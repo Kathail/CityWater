@@ -37,8 +37,9 @@ from app.models import (
     WorkOrderMaterial,
     WorkOrderTimeLog,
 )
+from app.services.cctv_validation import validate_cctv
 from app.services.gis import normalize_gis_text
-from tests.conftest import login_client
+from tests.conftest import login_client, make_asset, make_tenant, make_user
 
 
 def _seed_timmins_gis_fixture(tenant_id: int) -> None:
@@ -376,3 +377,103 @@ def test_simulate_timmins_year_end_to_end_and_repeatable_wipe(app, client, tenan
     counts2 = simulate_timmins_year(tenant, seed=42, months=12, scale=0.15, now=fixed_now)
     assert counts2["operators"] == 20
     assert counts2["incident_reports"] == counts["incident_reports"]
+
+
+def test_quick_tour_featured_sewer_main_has_pacp_defects_and_manholes(app, client, tenant, admin_user):
+    _seed_timmins_gis_fixture(tenant.id)
+    small_targets = {
+        "water_mains": 10,
+        "hydrants": 12,
+        "valves": 14,
+        "sanitary_mains": 8,
+        "manholes": 12,
+        "lift_stations": 3,
+        "storm_mains": 8,
+        "catch_basins": 12,
+    }
+    seed_timmins_network(tenant, seed=42, targets=small_targets)
+    fixed_now = datetime(2026, 12, 15, 16, 0, tzinfo=UTC)
+    simulate_timmins_year(tenant, seed=42, months=12, scale=0.15, now=fixed_now)
+
+    login_client(client, tenant.slug, admin_user.email)
+
+    # Exact lookup used by DemoGuideStrip ("Try: Find Sewer Jetting Manholes")
+    r_list = client.get("/api/v1/assets?class=SAN_MAIN&page_size=1")
+    assert r_list.status_code == 200
+    items = r_list.get_json()["items"]
+    assert len(items) == 1
+    featured_uid = items[0]["asset_uid"]
+
+    r_trace = client.get(f"/api/v1/assets/{featured_uid}/sewer-trace")
+    assert r_trace.status_code == 200
+    trace = r_trace.get_json()
+
+    assert trace["mode"] == "topology"
+    assert trace["setup_manhole"] is not None
+    assert trace["check_manhole"] is not None
+    assert trace["setup_manhole"]["class_code"] == "SAN_MH"
+    assert trace["check_manhole"]["class_code"] == "SAN_MH"
+    assert trace["setup_manhole"]["asset_uid"] != trace["check_manhole"]["asset_uid"]
+
+    assert trace["summary"]["pacp_defect_count"] >= 2
+    assert len(trace["pacp_defects"]) >= 1
+    target_pacp = next(p for p in trace["pacp_defects"] if p["asset_uid"] == featured_uid)
+    assert target_pacp["defect_count"] == 2
+    assert [d["code"] for d in target_pacp["defects"]] == ["RMJ", "FM"]
+    assert target_pacp["structural_rating"] == 4
+    assert target_pacp["om_rating"] == 4
+
+    # Confirm the stored CCTV Inspection.data passes full PACP codebook validation.
+    stored_insp = db.session.scalar(
+        select(Inspection)
+        .where(
+            Inspection.tenant_id == tenant.id,
+            Inspection.inspection_number == target_pacp["inspection_number"],
+        )
+        .execution_options(skip_tenant_filter=True)
+    )
+    assert stored_insp is not None
+    validate_cctv(stored_insp.data)
+
+
+def test_wipe_demo_data_cli_safeguards_non_demo_tenants(app, tenant, admin_user):
+    make_asset(tenant, class_code="WAT_HYD", asset_uid="HYD-KEEP-1", coords=(-81.33015, 48.47762))
+    db.session.commit()
+
+    runner = app.test_cli_runner()
+
+    # Refuses non-demo tenant without --allow-non-demo
+    res_blocked = runner.invoke(args=["wipe-demo-data", "--tenant", tenant.slug, "--yes"])
+    assert res_blocked.exit_code != 0
+    assert "Refusing to wipe non-demo tenant" in res_blocked.output
+
+    # Assets on non-demo tenant remain untouched
+    rem_after_block = db.session.scalar(
+        select(func.count(Asset.id)).where(Asset.tenant_id == tenant.id).execution_options(skip_tenant_filter=True)
+    )
+    assert rem_after_block == 1
+
+    # Service-level safeguard also blocks explicit allow_non_demo=False
+    with pytest.raises(ValueError, match="Refusing to wipe non-demo tenant"):
+        wipe_tenant_operational_data(tenant, allow_non_demo=False)
+
+    # Explicit --allow-non-demo permits wiping non-demo tenant
+    res_allowed = runner.invoke(args=["wipe-demo-data", "--tenant", tenant.slug, "--yes", "--allow-non-demo"])
+    assert res_allowed.exit_code == 0, res_allowed.output
+    rem_after_allow = db.session.scalar(
+        select(func.count(Asset.id)).where(Asset.tenant_id == tenant.id).execution_options(skip_tenant_filter=True)
+    )
+    assert rem_after_allow == 0
+
+    # Dedicated 'demo' tenant wipes cleanly via default --tenant demo without --allow-non-demo
+    demo_tenant = make_tenant(slug="demo", name="Timmins Demo")
+    make_user(demo_tenant, email="admin@demo.citywater.io", role_codes=["admin"])
+    make_asset(demo_tenant, class_code="WAT_HYD", asset_uid="HYD-DEMO-1", coords=(-81.33015, 48.47762))
+    db.session.commit()
+
+    res_demo = runner.invoke(args=["wipe-demo-data", "--yes"])
+    assert res_demo.exit_code == 0, res_demo.output
+    rem_demo = db.session.scalar(
+        select(func.count(Asset.id)).where(Asset.tenant_id == demo_tenant.id).execution_options(skip_tenant_filter=True)
+    )
+    assert rem_demo == 0
