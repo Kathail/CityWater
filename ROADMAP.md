@@ -67,9 +67,9 @@ Multi-tenant municipal asset and work management platform for water distribution
 - [ ] **Printable ORO / Door-Hanger Field Packet PDF** (isolated block details, valves closed, critical facilities, and numbered civic-address checklist with checkboxes)
 
 ### Phase 3B: Contracted Work & Spring Restoration Tracking (Backend)
-- [ ] Tenant-scoped `contractors` directory (name, trade, contact, active PO/contract) plus optional contractor assignment, PO number, quoted/invoiced cost, and sign-off fields on `work_orders`
-- [ ] **1-Click `Spawn Restoration WO`** from closed watermain breaks (for spring asphalt/curb/sod paving) and **1-Click Contractor Work Packet PDF** (no extra contractor user seats required)
-- [ ] **Maintenance & Operations Rollup** (`/api/v1/reports/maintenance-summary`) splitting **Internal vs. Contracted Spend** by district and system
+- [x] Tenant-scoped `contractors` directory (name, trade, contact, active PO/contract) plus optional contractor assignment, PO number, quoted/invoiced cost, and sign-off fields on `work_orders`
+- [x] **1-Click `Spawn Restoration WO`** from closed watermain breaks (for spring asphalt/curb/sod paving) and **1-Click Contractor Work Packet PDF** (no extra contractor user seats required)
+- [x] **Maintenance & Operations Rollup** (`/api/v1/reports/maintenance-summary`) splitting **Internal vs. Contracted Spend** by district and system
 
 ### Phase 4A: 1-to-2-Click Operations Map & ORO / Sewer Overlays (Frontend)
 - [ ] Selectable Timmins houses with per-house water/sewer service console panel and editable `font-mono` **`Tie Notes`** on Valves, Curb Stops, and Cleanouts
