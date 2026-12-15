@@ -3562,9 +3562,9 @@ def simulate_timmins_year(
                     "started_at": shift_start_utc,
                     "ended_at": shift_mid_utc,
                     "hours_decimal": Decimal("2.50"),
-                    "labor_code": "WATER_DIST_OP",
                     "notes": "Morning valve check and pressure verification (TRK-412).",
                     "created_at": shift_mid_utc,
+                    "updated_at": shift_mid_utc,
                 },
             ]
             if len(recent_wos) > 1:
@@ -3576,9 +3576,9 @@ def simulate_timmins_year(
                         "started_at": shift_mid_utc,
                         "ended_at": shift_end_utc,
                         "hours_decimal": Decimal("1.50"),
-                        "labor_code": "WATER_DIST_OP",
                         "notes": "Site inspection and residual log (TRK-412).",
                         "created_at": shift_end_utc,
+                        "updated_at": shift_end_utc,
                     }
                 )
             _bulk_insert(WorkOrderTimeLog, demo_time_rows)
@@ -3599,10 +3599,9 @@ def simulate_timmins_year(
                     sop_task_rows.append(
                         {
                             "work_order_id": wo_item.id,
-                            "tenant_id": tid,
                             "sequence": seq_i,
                             "title": title,
-                            "is_done": seq_i == 1,
+                            "is_complete": seq_i == 1,
                             "completed_at": shift_start_utc if seq_i == 1 else None,
                             "completed_by": demo_admin.id if seq_i == 1 else None,
                             "created_at": wo_item.created_at,
