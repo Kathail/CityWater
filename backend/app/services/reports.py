@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, time
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import case, cast, func, select
 
@@ -26,10 +28,13 @@ from app.models import (
     AssetClass,
     Inspection,
     ServiceArea,
+    User,
     WorkOrder,
     WorkOrderMaterial,
     WorkOrderTimeLog,
 )
+from app.services.cba_rules import CbaRules, ShiftEntry, calculate_shift_pay, resolve_cba_rules
+from app.services.field_ops import effective_vehicle
 
 # Allowed domain values mirror SPEC §3.4 / §3.7 enum.
 DOMAINS = ("water", "sewer", "storm")
@@ -750,6 +755,173 @@ def maintenance_summary(
             "Contracted Quoted Cost",
             "Contracted Invoiced Cost",
             "Total Spend",
+        ],
+        rows=rows,
+    )
+
+
+def _infer_entry_flags(
+    *,
+    time_log: WorkOrderTimeLog,
+    wo: WorkOrder,
+    rules: CbaRules,
+    local_start: datetime,
+) -> tuple[bool, bool, tuple[str, ...]]:
+    """Derive `(is_call_in, is_standby, premium_codes)` from WO + time log metadata."""
+    attrs = wo.attrs if isinstance(wo.attrs, dict) else {}
+    notes_lower = (time_log.notes or "").lower()
+
+    # Call-in detection: explicit flag, note tag, or emergency WO outside regular hours/days.
+    is_call_in = bool(attrs.get("is_call_in")) or any(
+        token in notes_lower for token in ("call-in", "call_in", "callout", "call out")
+    )
+    if not is_call_in and wo.priority == "emergency":
+        start_hour = local_start.hour + local_start.minute / 60.0 + local_start.second / 3600.0
+        is_off_day = local_start.weekday() not in rules.regular_days or local_start.date().isoformat() in set(
+            rules.statutory_holidays
+        )
+        is_off_hour = start_hour < rules.regular_start_hour or start_hour >= rules.regular_end_hour
+        if is_off_day or is_off_hour:
+            is_call_in = True
+
+    is_standby = bool(attrs.get("is_standby")) or "standby" in notes_lower
+
+    codes: list[str] = []
+    explicit_premiums = attrs.get("cba_premiums")
+    if isinstance(explicit_premiums, list):
+        codes.extend(str(c) for c in explicit_premiums if c)
+
+    wo_domain = attrs.get("domain")
+    if wo_domain is None and wo.asset_obj is not None and wo.asset_obj.asset_class is not None:
+        wo_domain = wo.asset_obj.asset_class.domain
+    if wo_domain == "sewer" or "sewer" in notes_lower:
+        codes.append("sewer_premium_per_hr")
+    if "confined space" in notes_lower or "confined_space" in notes_lower:
+        codes.append("confined_space_per_hr")
+    if "lead hand" in notes_lower or "lead_hand" in notes_lower:
+        codes.append("lead_hand_per_hr")
+
+    return is_call_in, is_standby, tuple(dict.fromkeys(codes))
+
+
+def _format_premiums_summary(premium_hours: Mapping[str, float]) -> str:
+    if not premium_hours:
+        return ""
+    parts = [f"{code}: {hours:g}h" for code, hours in sorted(premium_hours.items())]
+    return "; ".join(parts)
+
+
+def shift_timesheet(
+    *,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    user_uid: str | None = None,
+    tenant_settings: Mapping[str, Any] | None = None,
+) -> ReportResult:
+    """Per-operator, per-shift timesheet summarizing logged WO hours, assigned/spare
+    vehicle hours, and CBA regular/OT/call-in/premium breakdown."""
+    df = _parse_date(date_from, name="from")
+    dt = _parse_date(date_to, name="to")
+    rules = resolve_cba_rules(tenant_settings)
+    tz = ZoneInfo(rules.timezone) if rules.timezone else None
+
+    stmt = (
+        select(WorkOrderTimeLog, User, WorkOrder)
+        .join(User, User.id == WorkOrderTimeLog.user_id)
+        .join(WorkOrder, WorkOrder.id == WorkOrderTimeLog.work_order_id)
+        .order_by(WorkOrderTimeLog.started_at.asc(), User.full_name.asc())
+    )
+    if df:
+        stmt = stmt.where(WorkOrderTimeLog.started_at >= df)
+    if dt:
+        stmt = stmt.where(WorkOrderTimeLog.started_at <= dt)
+    if user_uid:
+        stmt = stmt.where(User.user_uid == user_uid)
+
+    grouped: dict[tuple[int, date], dict[str, Any]] = defaultdict(
+        lambda: {"user": None, "entries": [], "wo_numbers": set()}
+    )
+
+    for time_log, user, wo in db.session.execute(stmt).all():
+        started = time_log.started_at
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=UTC)
+        local_start = started.astimezone(tz) if tz is not None else started
+        shift_day = local_start.date()
+
+        is_call_in, is_standby, premium_codes = _infer_entry_flags(
+            time_log=time_log,
+            wo=wo,
+            rules=rules,
+            local_start=local_start,
+        )
+        bucket = grouped[(user.id, shift_day)]
+        bucket["user"] = user
+        bucket["wo_numbers"].add(wo.wo_number)
+        bucket["entries"].append(
+            ShiftEntry(
+                started_at=time_log.started_at,
+                ended_at=time_log.ended_at,
+                hours_decimal=time_log.hours_decimal,
+                is_call_in=is_call_in,
+                is_standby=is_standby,
+                premium_codes=premium_codes,
+            )
+        )
+
+    rows: list[list[Any]] = []
+    for (_uid, shift_day), bucket in sorted(
+        grouped.items(),
+        key=lambda item: (item[0][1], item[1]["user"].full_name if item[1]["user"] else ""),
+    ):
+        user = bucket["user"]
+        pay = calculate_shift_pay(bucket["entries"], rules)
+        vehicle, is_spare = effective_vehicle(user.shift_profile, on_date=shift_day)
+        vehicle_label = f"{vehicle} (spare)" if (vehicle and is_spare) else (vehicle or "")
+        vehicle_hours = pay.actual_hours if vehicle else 0.0
+        wo_list = ", ".join(sorted(bucket["wo_numbers"]))
+
+        rows.append(
+            [
+                shift_day.isoformat(),
+                user.full_name,
+                user.employee_number or "",
+                vehicle_label,
+                vehicle_hours,
+                pay.actual_hours,
+                pay.regular_hours,
+                pay.ot_1_5x_hours,
+                pay.ot_2_0x_hours,
+                pay.call_in_top_up_hours,
+                pay.total_payable_hours,
+                _format_premiums_summary(pay.premium_hours_by_code),
+                f"{pay.total_premium_dollars:.2f}",
+                wo_list,
+            ]
+        )
+
+    subtitle_parts = [_range_subtitle(df, dt)]
+    if user_uid:
+        subtitle_parts.append(f"operator={user_uid}")
+
+    return ReportResult(
+        title="Operator shift timesheet",
+        subtitle=" · ".join(subtitle_parts),
+        headers=[
+            "Shift date",
+            "Operator",
+            "Employee #",
+            "Vehicle",
+            "Vehicle hrs",
+            "Worked hrs",
+            "Regular hrs",
+            "OT 1.5x hrs",
+            "OT 2.0x hrs",
+            "Call-in top-up",
+            "Payable equiv hrs",
+            "Premiums",
+            "Premium $",
+            "Work orders",
         ],
         rows=rows,
     )

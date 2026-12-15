@@ -82,11 +82,11 @@ Multi-tenant municipal asset and work management platform for water distribution
 - [ ] `@media print` door-hanger truck sheets and **Reports Hub** (`Watermain Breaks`, `Sewer Backups`, `Maintenance Rollup`) with click-to-replay-on-map
 
 ### Phase 5A: Operator Shift Profiles, CBA Rules Engine, Auto-Attached SRs, GPS Context & Shift Timesheets (Backend)
-- [ ] **Per-Tenant CBA Shift Rules Engine:** Configurable Collective Bargaining Agreement pay logic (regular shift windows, call-in minimums such as 3-hour minimum, after-hours/weekend/holiday OT, standby, sewer/confined-space premiums)
-- [ ] **Operator Shift Profiles:** Persist assigned vehicle, home crew, default labor code, and shift pattern with 1-tap spare-truck shift override
-- [ ] **Auto-Attach Dispatched SRs:** Automatically attach dispatched SRs to an operator's active Daily System WO for that service area/domain, plus 1-click `Split to Standalone WO`
-- [ ] **GPS System Context (`GET /api/v1/field/me/context`):** PostGIS `ST_Contains` on `service_areas` + nearby assets + `quick-complete` stop endpoint and `material_presets` table
-- [ ] **Shift Timesheet Export** (`/api/v1/reports/shift-timesheet`, CSV/PDF): Zero double-entry summary of operator hours, assigned vehicle hours, and auto-calculated CBA job premiums per shift
+- [x] **Per-Tenant CBA Shift Rules Engine:** Configurable Collective Bargaining Agreement pay logic (regular shift windows, call-in minimums such as 3-hour minimum, after-hours/weekend/holiday OT, standby, sewer/confined-space premiums)
+- [x] **Operator Shift Profiles:** Persist assigned vehicle, home crew, default labor code, and shift pattern with 1-tap spare-truck shift override
+- [x] **Auto-Attach Dispatched SRs:** Automatically attach dispatched SRs to an operator's active Daily System WO for that service area/domain, plus 1-click `Split to Standalone WO`
+- [x] **GPS System Context (`GET /api/v1/field/me/context`):** PostGIS `ST_Contains` on `service_areas` + nearby assets + `quick-complete` stop endpoint and `material_presets` table
+- [x] **Shift Timesheet Export** (`/api/v1/reports/shift-timesheet`, CSV/PDF): Zero double-entry summary of operator hours, assigned vehicle hours, and auto-calculated CBA job premiums per shift
 
 ### Phase 5B: iPad Field Mode, Truck-Stock Chips, Camera & Smart Comment Composer (Frontend)
 - [ ] **Three-Device Ergonomics:** Dense Desktop layout (`>=1280px`) for Planners/Dispatchers/Managers, 2-pane Laptop layout (`1024px–1279px`) for Investigators, and `pointer: coarse` / 1-tap **`Field Mode`** for iPads (`48px–56px` gloved-hand targets, bottom thumb-zone dock, zero hover-only controls)

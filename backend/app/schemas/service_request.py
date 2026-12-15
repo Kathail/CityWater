@@ -150,6 +150,31 @@ class WorkOrderDispatchPayload(BaseModel):
 
 class ServiceRequestDispatch(BaseModel):
     work_order: WorkOrderDispatchPayload
+    auto_attach_daily: bool = False
+
+
+class ServiceRequestSplitWo(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = None
+    category: (
+        Literal[
+            "main_break",
+            "flushing",
+            "valve_exercise",
+            "cleaning",
+            "inspection",
+            "investigation",
+            "repair",
+            "install",
+            "other",
+        ]
+        | None
+    ) = None
+    priority: SrPriority | None = None
+    assigned_to: int | None = None
+    crew_id: int | None = None
+    scheduled_for: datetime | None = None
+    due_by: datetime | None = None
 
 
 class BulkDispatchDefaults(BaseModel):

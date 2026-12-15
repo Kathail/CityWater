@@ -74,6 +74,7 @@ def test_list_reports_catalog(admin_client):
         "condition-criticality-matrix",
         "pacp-rehab",
         "maintenance-summary",
+        "shift-timesheet",
     }
 
 

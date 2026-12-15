@@ -8,6 +8,7 @@ from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.api import validate_request as _validate
 from app.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
@@ -24,12 +25,14 @@ from app.schemas.service_request import (
     ServiceRequestListItem,
     ServiceRequestListResponse,
     ServiceRequestRead,
+    ServiceRequestSplitWo,
     ServiceRequestUpdate,
 )
 from app.services.audit import emit_event
+from app.services.field_ops import auto_attach_sr_to_daily_wo
 from app.services.geocode import reverse_geocode
 from app.services.geometry import geojson_to_wkb, wkb_to_geojson
-from app.services.permissions import require_roles, user_roles
+from app.services.permissions import can_view_work_order, require_roles, user_roles
 from app.services.sr_duplicates import find_duplicates
 from app.services.sr_number import next_sr_number
 from app.services.tasks.match import find_matching_task
@@ -608,60 +611,77 @@ def dispatch_service_request(sr_number: str):
             asset_id=asset_id,
         )
 
-    wo_number = next_wo_number(current_user.tenant_id)
-    last_error: IntegrityError | None = None
-    wo: WorkOrder | None = None
-    for _attempt in range(3):
-        try:
-            with db.session.begin_nested():
-                wo = WorkOrder(
-                    tenant_id=current_user.tenant_id,
-                    wo_number=wo_number,
-                    type="reactive",
-                    category=wo_payload.category,
-                    priority=priority,
-                    status="open",
-                    title=wo_payload.title,
-                    description=wo_payload.description,
-                    asset_id=asset_id,
-                    location=sr.location,
-                    scheduled_for=wo_payload.scheduled_for,
-                    due_by=wo_payload.due_by,
-                    reported_by=current_user.id,
-                    assigned_to=assigned_to,
-                    crew_id=wo_payload.crew_id,
-                    service_request_id=sr.id,
-                )
-                db.session.add(wo)
-                db.session.flush()
-                if asset_id is not None:
-                    db.session.add(
-                        WorkOrderAsset(
-                            work_order_id=wo.id,
-                            asset_id=asset_id,
-                            tenant_id=wo.tenant_id,
-                            role="primary",
-                            sequence=1,
-                            created_at=datetime.now(UTC),
-                        )
-                    )
-                    db.session.flush()
-            break
-        except IntegrityError as e:
-            last_error = e
-            wo_number = next_wo_number(current_user.tenant_id)
-            wo = None
-            continue
-
-    if wo is None:
-        raise ConflictError(
-            "could not generate unique wo_number after retries",
-            code="wo_number_collision",
-        ) from last_error
-
     prev_status = sr.status
-    sr.status = "dispatched"
-    sr.work_order_id = wo.id
+    attached_to_daily = False
+
+    if data.auto_attach_daily:
+        wo, attached_to_daily = auto_attach_sr_to_daily_wo(
+            sr,
+            assigned_to,
+            wo_category=wo_payload.category,
+            wo_title=wo_payload.title,
+            wo_description=wo_payload.description,
+            wo_priority=priority,
+            asset_id=asset_id,
+            crew_id=wo_payload.crew_id,
+            scheduled_for=wo_payload.scheduled_for,
+            due_by=wo_payload.due_by,
+            reported_by=current_user.id,
+        )
+    else:
+        wo_number = next_wo_number(current_user.tenant_id)
+        last_error: IntegrityError | None = None
+        wo = None
+        for _attempt in range(3):
+            try:
+                with db.session.begin_nested():
+                    wo = WorkOrder(
+                        tenant_id=current_user.tenant_id,
+                        wo_number=wo_number,
+                        type="reactive",
+                        category=wo_payload.category,
+                        priority=priority,
+                        status="open",
+                        title=wo_payload.title,
+                        description=wo_payload.description,
+                        asset_id=asset_id,
+                        location=sr.location,
+                        scheduled_for=wo_payload.scheduled_for,
+                        due_by=wo_payload.due_by,
+                        reported_by=current_user.id,
+                        assigned_to=assigned_to,
+                        crew_id=wo_payload.crew_id,
+                        service_request_id=sr.id,
+                    )
+                    db.session.add(wo)
+                    db.session.flush()
+                    if asset_id is not None:
+                        db.session.add(
+                            WorkOrderAsset(
+                                work_order_id=wo.id,
+                                asset_id=asset_id,
+                                tenant_id=wo.tenant_id,
+                                role="primary",
+                                sequence=1,
+                                created_at=datetime.now(UTC),
+                            )
+                        )
+                        db.session.flush()
+                break
+            except IntegrityError as e:
+                last_error = e
+                wo_number = next_wo_number(current_user.tenant_id)
+                wo = None
+                continue
+
+        if wo is None:
+            raise ConflictError(
+                "could not generate unique wo_number after retries",
+                code="wo_number_collision",
+            ) from last_error
+
+        sr.status = "dispatched"
+        sr.work_order_id = wo.id
 
     emit_event(
         action="sr_dispatch",
@@ -669,7 +689,11 @@ def dispatch_service_request(sr_number: str):
         entity_id=str(sr.id),
         tenant_id=sr.tenant_id,
         before={"status": prev_status},
-        after={"status": "dispatched", "wo_number": wo.wo_number},
+        after={
+            "status": "dispatched",
+            "wo_number": wo.wo_number,
+            "attached_to_daily": attached_to_daily,
+        },
     )
 
     db.session.commit()
@@ -681,6 +705,152 @@ def dispatch_service_request(sr_number: str):
         notify_work_order_assigned(work_order=wo, assignee_id=wo.assigned_to)
 
     return jsonify(_payload(sr))
+
+
+@service_requests_bp.post("/<string:sr_number>/split-wo")
+@login_required
+@require_roles("admin", "supervisor", "tech")
+def split_service_request_to_standalone_wo(sr_number: str):
+    """1-click split of an attached/dispatched SR into its own standalone reactive WO."""
+    data = _validate(ServiceRequestSplitWo, request.get_json(silent=True) or {})
+    sr = _get_sr(sr_number, for_update=True)
+
+    if sr.status != "dispatched" or sr.work_order_id is None:
+        raise ConflictError(
+            "service request is not attached to a work order",
+            code="not_attached_to_wo",
+        )
+
+    old_wo = db.session.scalar(select(WorkOrder).where(WorkOrder.id == sr.work_order_id))
+    if old_wo is not None and not can_view_work_order(current_user, old_wo):
+        raise ForbiddenError("cannot split a service request from a work order you cannot view")
+
+    assigned_to = data.assigned_to
+    if assigned_to is not None:
+        from app.models import User as _User
+
+        found = db.session.scalar(
+            select(_User.id).where(
+                _User.id == assigned_to,
+                _User.tenant_id == current_user.tenant_id,
+            )
+        )
+        if not found:
+            raise ValidationError(f"user {assigned_to} not found", code="unknown_assignee")
+    elif old_wo is not None and old_wo.assigned_to is not None:
+        assigned_to = old_wo.assigned_to
+    else:
+        assigned_to = current_user.id
+
+    crew_id = data.crew_id
+    if crew_id is not None:
+        _require_crew_in_tenant(crew_id)
+    elif old_wo is not None:
+        crew_id = old_wo.crew_id
+
+    category = data.category or (old_wo.category if old_wo else "other")
+    priority = data.priority or sr.priority
+    title = data.title or _autogen_wo_title(sr)
+    description = data.description if data.description is not None else sr.description
+
+    wo_number = next_wo_number(current_user.tenant_id)
+    last_error: IntegrityError | None = None
+    new_wo: WorkOrder | None = None
+    for _attempt in range(3):
+        try:
+            with db.session.begin_nested():
+                new_wo = WorkOrder(
+                    tenant_id=current_user.tenant_id,
+                    wo_number=wo_number,
+                    type="reactive",
+                    category=category,
+                    priority=priority,
+                    status="open",
+                    title=title,
+                    description=description,
+                    asset_id=sr.asset_id,
+                    location=sr.location,
+                    scheduled_for=data.scheduled_for,
+                    due_by=data.due_by,
+                    reported_by=current_user.id,
+                    assigned_to=assigned_to,
+                    crew_id=crew_id,
+                    service_request_id=sr.id,
+                    attrs={"split_from_wo": old_wo.wo_number} if old_wo else {},
+                )
+                db.session.add(new_wo)
+                db.session.flush()
+                if sr.asset_id is not None:
+                    db.session.add(
+                        WorkOrderAsset(
+                            work_order_id=new_wo.id,
+                            asset_id=sr.asset_id,
+                            tenant_id=new_wo.tenant_id,
+                            role="primary",
+                            sequence=1,
+                            created_at=datetime.now(UTC),
+                        )
+                    )
+                    db.session.flush()
+            break
+        except IntegrityError as e:
+            last_error = e
+            wo_number = next_wo_number(current_user.tenant_id)
+            new_wo = None
+            continue
+
+    if new_wo is None:
+        raise ConflictError(
+            "could not generate unique wo_number after retries",
+            code="wo_number_collision",
+        ) from last_error
+
+    previous_wo_id = old_wo.id if old_wo else sr.work_order_id
+    previous_wo_number = old_wo.wo_number if old_wo else None
+
+    sr.work_order_id = new_wo.id
+    if old_wo is not None:
+        if old_wo.service_request_id == sr.id:
+            old_wo.service_request_id = None
+        old_attrs = dict(old_wo.attrs or {})
+        attached = list(old_attrs.get("attached_sr_numbers") or [])
+        if sr.sr_number in attached:
+            attached = [n for n in attached if n != sr.sr_number]
+            old_attrs["attached_sr_numbers"] = attached
+            old_wo.attrs = old_attrs
+            flag_modified(old_wo, "attrs")
+
+    emit_event(
+        action="sr_split_wo",
+        entity_type="ServiceRequest",
+        entity_id=str(sr.id),
+        tenant_id=sr.tenant_id,
+        before={"work_order_id": previous_wo_id, "wo_number": previous_wo_number},
+        after={"work_order_id": new_wo.id, "wo_number": new_wo.wo_number},
+    )
+
+    db.session.commit()
+    db.session.refresh(sr)
+
+    return (
+        jsonify(
+            {
+                "service_request": _payload(sr),
+                "work_order": {
+                    "id": new_wo.id,
+                    "wo_number": new_wo.wo_number,
+                    "title": new_wo.title,
+                    "category": new_wo.category,
+                    "priority": new_wo.priority,
+                    "status": new_wo.status,
+                    "assigned_to": new_wo.assigned_to,
+                    "crew_id": new_wo.crew_id,
+                },
+                "previous_wo_number": previous_wo_number,
+            }
+        ),
+        201,
+    )
 
 
 _PRIORITY_RANK = {"low": 0, "normal": 1, "high": 2, "emergency": 3}

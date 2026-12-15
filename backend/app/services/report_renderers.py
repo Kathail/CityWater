@@ -105,7 +105,7 @@ def render_pdf(
     """Render a simple branded report PDF via ReportLab."""
     from reportlab import rl_config
     from reportlab.lib import colors
-    from reportlab.lib.pagesizes import letter
+    from reportlab.lib.pagesizes import landscape, letter
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import inch
     from reportlab.platypus import (
@@ -124,14 +124,18 @@ def render_pdf(
     rl_config.trustedSchemes = []
     rl_config.trustedHosts = []
 
+    is_wide = len(headers) > 9
+    pagesize = landscape(letter) if is_wide else letter
+    margin = 0.45 * inch if is_wide else 0.6 * inch
+
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer,
-        pagesize=letter,
-        leftMargin=0.6 * inch,
-        rightMargin=0.6 * inch,
-        topMargin=0.6 * inch,
-        bottomMargin=0.6 * inch,
+        pagesize=pagesize,
+        leftMargin=margin,
+        rightMargin=margin,
+        topMargin=margin,
+        bottomMargin=margin,
         title=title,
         author=tenant_name,
     )
@@ -186,15 +190,40 @@ def render_pdf(
     rendered_rows = rows[:MAX_PDF_ROWS]
 
     if rendered_rows:
-        data: list[list[Any]] = [list(headers)] + [["" if v is None else v for v in row] for row in rendered_rows]
-        table = Table(data, repeatRows=1)
+        if is_wide:
+            head_cell_style = ParagraphStyle(
+                "wideHeaderCell",
+                parent=styles["Normal"],
+                fontName="Helvetica-Bold",
+                fontSize=7.5,
+                leading=9,
+                textColor=colors.white,
+            )
+            body_cell_style = ParagraphStyle(
+                "wideBodyCell",
+                parent=styles["Normal"],
+                fontName="Helvetica",
+                fontSize=7.5,
+                leading=9,
+                textColor=colors.HexColor("#0f172a"),
+            )
+            data: list[list[Any]] = [[Paragraph(xml_escape(str(h)), head_cell_style) for h in headers]] + [
+                [Paragraph(xml_escape("" if v is None else str(v)), body_cell_style) for v in row]
+                for row in rendered_rows
+            ]
+            usable_width = pagesize[0] - 2 * margin
+            col_widths = [usable_width / max(len(headers), 1)] * len(headers)
+            table = Table(data, colWidths=col_widths, repeatRows=1)
+        else:
+            data = [list(headers)] + [["" if v is None else v for v in row] for row in rendered_rows]
+            table = Table(data, repeatRows=1)
         table.setStyle(
             TableStyle(
                 [
                     ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
                     ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                     ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 9),
+                    ("FONTSIZE", (0, 0), (-1, -1), 7.5 if is_wide else 9),
                     (
                         "ROWBACKGROUNDS",
                         (0, 1),
@@ -206,10 +235,10 @@ def render_pdf(
                     ),
                     ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#cbd5e1")),
                     ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 5),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-                    ("TOPPADDING", (0, 0), (-1, -1), 4),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 3 if is_wide else 5),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 3 if is_wide else 5),
+                    ("TOPPADDING", (0, 0), (-1, -1), 3 if is_wide else 4),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 3 if is_wide else 4),
                 ]
             )
         )

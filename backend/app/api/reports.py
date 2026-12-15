@@ -7,10 +7,10 @@ from typing import Any
 from flask import Blueprint, Response, jsonify, request, stream_with_context
 from flask_login import current_user, login_required
 
-from app.errors import ValidationError
+from app.errors import ForbiddenError, ValidationError
 from app.extensions import db
 from app.models import Tenant
-from app.services.permissions import require_roles
+from app.services.permissions import require_roles, user_roles
 from app.services.report_renderers import render_csv_lines, render_pdf
 from app.services.reports import (
     ReportResult,
@@ -20,6 +20,7 @@ from app.services.reports import (
     inspection_summary,
     maintenance_summary,
     pacp_rehab_prioritization,
+    shift_timesheet,
     wo_summary,
 )
 
@@ -192,6 +193,19 @@ def list_reports() -> Response:
                     {"name": "domain", "type": "domain"},
                 ],
             },
+            {
+                "slug": "shift-timesheet",
+                "title": "Operator shift timesheet",
+                "description": (
+                    "Per-shift summary of logged operator hours, assigned/spare vehicle hours, "
+                    "and CBA regular/OT/call-in/premium breakdown."
+                ),
+                "filters": [
+                    {"name": "from", "type": "date"},
+                    {"name": "to", "type": "date"},
+                    {"name": "user_uid", "type": "user_uid"},
+                ],
+            },
         ]
     )
 
@@ -268,3 +282,30 @@ reports_bp.add_url_rule(
         domain="domain",
     ),
 )
+
+
+@reports_bp.get("/shift-timesheet")
+@login_required
+@require_roles("admin", "supervisor", "tech", "readonly")
+def shift_timesheet_report() -> Response:
+    """Shift timesheet export (JSON, CSV, PDF) with CBA pay & vehicle breakdown.
+
+    Admins, supervisors, and readonly auditors can view all tenant operators or
+    filter by `user_uid`. Field techs are scoped strictly to their own shifts.
+    """
+    roles = user_roles(current_user)
+    requested_uid = (request.args.get("user_uid") or "").strip() or None
+
+    if not (roles & {"admin", "supervisor", "readonly"}):
+        if requested_uid is not None and requested_uid != current_user.user_uid:
+            raise ForbiddenError("operators can only export their own shift timesheet")
+        requested_uid = current_user.user_uid
+
+    tenant = _current_tenant()
+    result = shift_timesheet(
+        date_from=request.args.get("from") or None,
+        date_to=request.args.get("to") or None,
+        user_uid=requested_uid,
+        tenant_settings=tenant.settings if tenant else None,
+    )
+    return _respond(result, "shift-timesheet")

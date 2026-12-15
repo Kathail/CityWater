@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -24,6 +25,7 @@ class UserRead(BaseModel):
     title: str | None = None
     default_area_id: int | None = None
     notify_on_assignment: bool = True
+    shift_profile: dict[str, Any] = Field(default_factory=dict)
     is_active: bool
     last_login_at: datetime | None = None
     created_at: datetime

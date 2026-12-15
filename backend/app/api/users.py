@@ -11,6 +11,7 @@ from app.api import validate_request as _validate
 from app.errors import ConflictError, NotFoundError, ValidationError
 from app.extensions import db
 from app.models import Role, ServiceArea, User, UserRole
+from app.schemas.field_ops import ShiftProfileUpdate
 from app.schemas.user import (
     UserCreate,
     UserListResponse,
@@ -20,6 +21,7 @@ from app.schemas.user import (
     UserUpdate,
 )
 from app.services.auth import hash_password
+from app.services.field_ops import apply_shift_profile_update
 from app.services.permissions import require_roles
 from app.utils.uids import generate_user_uid
 
@@ -314,3 +316,15 @@ def update_user_roles(user_uid: str):
     db.session.commit()
     db.session.refresh(user)
     return jsonify(_user_payload(user))
+
+
+@users_bp.patch("/<string:user_uid>/shift-profile")
+@login_required
+@require_roles("admin", "supervisor")
+def update_user_shift_profile(user_uid: str):
+    """Admin/supervisor endpoint to configure any tenant user's shift profile."""
+    data = _validate(ShiftProfileUpdate, request.get_json(silent=True) or {})
+    user = _get_user_by_uid(user_uid)
+    payload = apply_shift_profile_update(user, data, tenant_id=current_user.tenant_id)
+    db.session.commit()
+    return jsonify(payload)

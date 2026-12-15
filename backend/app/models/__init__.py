@@ -20,6 +20,7 @@ from app.models.gis import VALID_LATERAL_SERVICE_TYPES, GisAddress, GisServiceLa
 from app.models.inspection import VALID_KINDS as INSPECTION_VALID_KINDS
 from app.models.inspection import Inspection
 from app.models.invitation import Invitation
+from app.models.material_preset import MaterialPreset
 from app.models.mixins import (
     AuditableMixin,
     SoftDeleteMixin,
@@ -84,6 +85,7 @@ __all__ = [
     "GisStreet",
     "Inspection",
     "Invitation",
+    "MaterialPreset",
     "PacpCode",
     "Role",
     "Schedule",

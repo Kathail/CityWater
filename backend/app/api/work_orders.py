@@ -21,6 +21,7 @@ from app.models import (
     Contractor,
     Crew,
     EntityLink,
+    MaterialPreset,
     Tenant,
     User,
     WorkOrder,
@@ -31,6 +32,7 @@ from app.models import (
     WorkOrderTimeLog,
     WoTemplate,
 )
+from app.schemas.field_ops import WoAssetQuickComplete
 from app.schemas.work_order import (
     AttachmentRead,
     MaterialCreate,
@@ -1479,6 +1481,87 @@ def update_wo_asset(wo_number: str, asset_uid: str):
     elif data.mark_complete is False:
         row.completed_at = None
         row.completion_notes = None
+
+    db.session.commit()
+    db.session.refresh(wo)
+    return jsonify(_wo_payload(wo))
+
+
+@work_orders_bp.post("/<string:wo_number>/assets/<string:asset_uid>/quick-complete")
+@login_required
+@require_roles("admin", "supervisor", "tech")
+def quick_complete_wo_asset(wo_number: str, asset_uid: str):
+    """1-tap stop completion with optional notes, task_data, and truck-stock material presets."""
+    data = _validate(WoAssetQuickComplete, request.get_json(silent=True) or {})
+    wo = _get_wo(wo_number)
+    _require_mutable_wo(wo)
+
+    asset = db.session.scalar(select(Asset).where(Asset.asset_uid == asset_uid))
+    if asset is None:
+        raise NotFoundError(f"asset {asset_uid} not found")
+
+    row = db.session.scalar(
+        select(WorkOrderAsset).where(
+            WorkOrderAsset.work_order_id == wo.id,
+            WorkOrderAsset.asset_id == asset.id,
+        )
+    )
+    if row is None:
+        raise NotFoundError(f"asset {asset_uid} not on {wo_number}")
+
+    row.completed_at = datetime.now(UTC)
+    if data.notes is not None:
+        row.completion_notes = data.notes
+    if data.task_data is not None:
+        merged_td = dict(row.task_data or {})
+        merged_td.update(data.task_data)
+        row.task_data = merged_td
+        flag_modified(row, "task_data")
+
+    materials_added: list[str] = []
+    if data.preset_codes:
+        unique_codes = list(dict.fromkeys(c.strip() for c in data.preset_codes if c.strip()))
+        presets = db.session.scalars(
+            select(MaterialPreset).where(
+                MaterialPreset.code.in_(unique_codes),
+                MaterialPreset.is_active.is_(True),
+            )
+        ).all()
+        by_code = {p.code: p for p in presets}
+        missing = [c for c in unique_codes if c not in by_code]
+        if missing:
+            raise ValidationError(
+                f"unknown or inactive material preset codes: {', '.join(missing)}",
+                code="unknown_material_preset",
+            )
+        for raw_code in data.preset_codes:
+            code = raw_code.strip()
+            if not code:
+                continue
+            preset = by_code[code]
+            qty = data.preset_quantities.get(code, preset.default_qty)
+            db.session.add(
+                WorkOrderMaterial(
+                    work_order_id=wo.id,
+                    material_code=preset.code,
+                    description=preset.description,
+                    quantity=qty,
+                    unit=preset.unit,
+                    unit_cost=preset.unit_cost,
+                )
+            )
+            materials_added.append(preset.code)
+
+    emit_event(
+        action="wo_asset_quick_complete",
+        entity_type="WorkOrder",
+        entity_id=str(wo.id),
+        tenant_id=wo.tenant_id,
+        after={
+            "asset_uid": asset_uid,
+            "preset_codes": materials_added,
+        },
+    )
 
     db.session.commit()
     db.session.refresh(wo)
