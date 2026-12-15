@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 
@@ -157,8 +158,8 @@ def test_gis_autocomplete_reverse_tiles_search_and_tenant_isolation(app, client,
     assert match["street_name"] == "Algonquin Blvd E"
     assert match["dist_m"] < 25.0
 
-    # Authenticated street MVT tile endpoint
-    r_tile = client.get("/api/v1/tiles/streets/14/4490/5692.pbf")
+    # Authenticated street MVT tile endpoint (Timmins Algonquin Blvd E at z=14 -> 4490/5662)
+    r_tile = client.get("/api/v1/tiles/streets/14/4490/5662.pbf")
     assert r_tile.status_code == 200
     assert r_tile.mimetype == "application/vnd.mapbox-vector-tile"
     assert len(r_tile.data) > 0
@@ -188,7 +189,11 @@ def test_gis_autocomplete_reverse_tiles_search_and_tenant_isolation(app, client,
 def test_geocode_tick_resolves_local_gis_and_wipe_preserves_admin(app, tenant, admin_user, tech_user):
     _seed_timmins_gis(tenant.id)
     hyd = make_asset(tenant, class_code="WAT_HYD", asset_uid="HYD-TIM-1", coords=(-81.33015, 48.47762))
-    db.session.add(GeocodeQueue(asset_id=hyd.id))
+    existing_q = db.session.scalar(
+        select(GeocodeQueue).where(GeocodeQueue.asset_id == hyd.id).execution_options(skip_tenant_filter=True)
+    )
+    if existing_q is None:
+        db.session.add(GeocodeQueue(asset_id=hyd.id, enqueued_at=datetime.now(UTC)))
     db.session.commit()
 
     stats = geocode_tick(batch_size=10)
