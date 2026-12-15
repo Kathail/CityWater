@@ -21,6 +21,7 @@ from app.api.comments import comments_bp
 from app.api.crews import crews_bp
 from app.api.daily_assignments import daily_assignments_bp
 from app.api.dashboard import dashboard_bp
+from app.api.gis import gis_bp
 from app.api.health import health_bp
 from app.api.history import history_bp
 from app.api.inspections import inspections_bp
@@ -155,6 +156,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     app.register_blueprint(asset_classes_bp)
     app.register_blueprint(asset_links_bp)
     app.register_blueprint(assets_bp)
+    app.register_blueprint(gis_bp)
     app.register_blueprint(tiles_bp)
     app.register_blueprint(crews_bp)
     app.register_blueprint(daily_assignments_bp)
@@ -183,10 +185,12 @@ def create_app(settings: Settings | None = None) -> Flask:
     from app.cli.schedules_tick import register as register_schedules_tick
     from app.cli.seed_demo import register as register_seed_demo
     from app.cli.simulate_year import register as register_simulate_year
+    from app.cli.timmins_gis import register as register_timmins_gis
 
     register_seed_demo(app)
     register_schedules_tick(app)
     register_geocode_tick(app)
     register_simulate_year(app)
+    register_timmins_gis(app)
 
     return app

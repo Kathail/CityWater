@@ -8,6 +8,7 @@ from app.errors import ValidationError
 from app.extensions import db
 from app.models import AssetClass, Tenant
 from app.services.asset_classes import get_tenant_overrides, merge_asset_class
+from app.services.gis import get_streets_tile_pbf
 
 tiles_bp = Blueprint("tiles", __name__, url_prefix="/api/v1")
 
@@ -71,6 +72,24 @@ def get_assets_tile(z: int, x: int, y: int):
         headers={
             # private = browser-only cache; tenant data should never hit a shared CDN
             "Cache-Control": "private, max-age=60",
+            "Content-Length": str(len(body)),
+        },
+    )
+
+
+@tiles_bp.get("/tiles/streets/<int:z>/<int:x>/<int:y>.pbf")
+@login_required
+def get_streets_tile(z: int, x: int, y: int):
+    if z < 0 or z > 24 or x < 0 or y < 0 or x >= (1 << z) or y >= (1 << z):
+        raise ValidationError("tile coords out of range", code="bad_tile", status_code=400)
+
+    body = get_streets_tile_pbf(tenant_id=current_user.tenant_id, z=z, x=x, y=y)
+    return Response(
+        body,
+        mimetype="application/vnd.mapbox-vector-tile",
+        headers={
+            # private = browser-only cache; tenant data should never hit a shared CDN
+            "Cache-Control": "private, max-age=300",
             "Content-Length": str(len(body)),
         },
     )

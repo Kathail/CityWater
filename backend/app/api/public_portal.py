@@ -31,6 +31,7 @@ from app.models import ServiceRequest, Tenant, WorkOrder
 from app.models.service_request import VALID_CATEGORIES
 from app.services.audit import emit_event
 from app.services.geometry import geojson_to_wkb
+from app.services.gis import autocomplete_gis, reverse_geocode_gis
 from app.services.sr_duplicates import find_duplicates
 from app.services.sr_number import next_sr_number
 
@@ -144,6 +145,42 @@ def get_portal_info(slug: str):
             "categories": PUBLIC_CATEGORY_LABELS,
         }
     )
+
+
+@public_portal_bp.get("/<string:slug>/gis/autocomplete")
+@limiter.limit("60/minute")
+def public_gis_autocomplete(slug: str):
+    """Rate-limited public civic address autocomplete scoped strictly to `<slug>`."""
+    tenant = _resolve_public_tenant(slug)
+    g.tenant_id = tenant.id
+    q = (request.args.get("q") or "").strip()[:120]
+    raw_limit = request.args.get("limit", "8")
+    try:
+        limit = int(raw_limit)
+    except ValueError as err:
+        raise ValidationError("limit must be an integer", code="bad_limit") from err
+    limit = max(1, min(10, limit))
+    items = autocomplete_gis(tenant_id=tenant.id, query=q, limit=limit)
+    return jsonify({"items": items})
+
+
+@public_portal_bp.get("/<string:slug>/gis/reverse")
+@limiter.limit("60/minute")
+def public_gis_reverse(slug: str):
+    """Rate-limited public reverse geocoding scoped strictly to `<slug>`."""
+    tenant = _resolve_public_tenant(slug)
+    g.tenant_id = tenant.id
+    raw_lat = request.args.get("lat")
+    raw_lng = request.args.get("lng")
+    if raw_lat is None or raw_lng is None:
+        raise ValidationError("lat and lng query parameters are required", code="missing_coordinates")
+    try:
+        lat = float(raw_lat)
+        lng = float(raw_lng)
+    except ValueError as err:
+        raise ValidationError("lat and lng must be numbers", code="bad_coordinates") from err
+    hit = reverse_geocode_gis(tenant_id=tenant.id, lat=lat, lng=lng)
+    return jsonify({"match": hit})
 
 
 @public_portal_bp.post("/<string:slug>/requests")

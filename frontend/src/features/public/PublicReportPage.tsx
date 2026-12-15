@@ -2,11 +2,13 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { Alert } from "../../components/Alert";
+import { AddressLookup } from "../../components/AddressLookup";
 import { Button } from "../../components/Button";
 import { Logo } from "../../components/Logo";
 import { ErrorState, LoadingState } from "../../components/States";
 import { StatusPill, type PillTone } from "../../components/StatusPill";
 import { formatDateTime } from "../../lib/format";
+import { publicGisReverse } from "../../lib/gisApi";
 import { showToast } from "../../lib/toast";
 
 interface PublicCategory {
@@ -160,12 +162,19 @@ export function PublicReportPage() {
     }
     setGpsStatus("Locating…");
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setCoords({
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lon: Number(pos.coords.longitude.toFixed(6)),
-        });
+      async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lon = Number(pos.coords.longitude.toFixed(6));
+        setCoords({ lat, lon });
         setGpsStatus("GPS pin attached.");
+        const rev = await publicGisReverse(slug, lat, lon);
+        if (rev) {
+          const snapped = rev.community
+            ? `${rev.full_address}, ${rev.community}`
+            : rev.full_address;
+          setAddress(snapped);
+          setGpsStatus(`GPS pin matched to ${snapped} (${Math.round(rev.dist_m)} m).`);
+        }
       },
       () => {
         setGpsStatus("Could not read GPS location. Enter the street address instead.");
@@ -355,17 +364,21 @@ export function PublicReportPage() {
               </label>
 
               <div className="space-y-2">
-                <label className="block text-sm">
-                  <span className="text-slate-200">Street address or nearest intersection</span>
-                  <input
-                    type="text"
-                    maxLength={300}
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder="e.g. 120 King St W / King & Bay"
-                    className="mt-1 block w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-400"
-                  />
-                </label>
+                <AddressLookup
+                  value={address}
+                  onChange={setAddress}
+                  onSelect={(hit) => {
+                    setCoords({ lat: hit.lat, lon: hit.lng });
+                    setGpsStatus(
+                      hit.community
+                        ? `Matched ${hit.label}, ${hit.community}`
+                        : `Matched ${hit.label}`,
+                    );
+                  }}
+                  publicSlug={slug}
+                  label="Street address or nearest intersection"
+                  placeholder="e.g. 220 Algonquin Blvd E or Thériault Blvd"
+                />
                 <div className="flex flex-wrap items-center gap-2">
                   <Button type="button" size="sm" variant="secondary" onClick={captureGps}>
                     Use my GPS location

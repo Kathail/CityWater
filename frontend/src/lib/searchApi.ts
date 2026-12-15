@@ -36,12 +36,23 @@ export interface SearchInspectionHit {
   asset_uid: string | null;
 }
 
+export interface SearchLocationHit {
+  id: number;
+  kind: "address" | "street";
+  label: string;
+  community: string | null;
+  postal_code: string | null;
+  lat: number;
+  lng: number;
+}
+
 export interface GlobalSearchResponse {
   query: string;
   assets: SearchAssetHit[];
   work_orders: SearchWorkOrderHit[];
   service_requests: SearchServiceRequestHit[];
   inspections: SearchInspectionHit[];
+  locations?: SearchLocationHit[];
 }
 
 export function globalSearch(

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import maplibregl, { type Map as MapLibreMap } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Link, useNavigate } from "react-router-dom";
+import { TIMMINS_CENTER, TIMMINS_ZOOM } from "../../lib/gisApi";
 import { TONE_HEX } from "../../lib/theme";
 import { useMapOverlays } from "../map/hooks";
 import type { DashTab } from "./DashboardTabs";
@@ -54,8 +55,8 @@ const DARK_STYLE: maplibregl.StyleSpecification = {
   ],
 };
 
-const DEFAULT_CENTER: [number, number] = [-76.485, 38.972];
-const DEFAULT_ZOOM = 12.4;
+const DEFAULT_CENTER: [number, number] = TIMMINS_CENTER;
+const DEFAULT_ZOOM = TIMMINS_ZOOM;
 
 interface Props {
   slug: string;
