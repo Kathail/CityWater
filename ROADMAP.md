@@ -60,11 +60,11 @@ Multi-tenant municipal asset and work management platform for water distribution
 - [x] **Quick Chlorine Residual & Turbidity Log (O. Reg. 170/03):** Fast logging for free chlorine (`mg/L`) and turbidity (`NTU`) on hydrants/sample stations, flagging readings below `0.05 mg/L` for ORO review
 
 ### Phase 3A: Auto-Populated Industry Reports & 1-Click Locate Requests (Backend)
-- [ ] `incident_reports` table with immutable `report_snapshot` JSONB
-- [ ] **1-Click Watermain Break Report** (`/api/v1/reports/watermain-breaks`, JSON/CSV/PDF): MECP Cat 1 & 2 / AWWA fields auto-filled with embedded `before`/`after` photos from existing WO attachments
-- [ ] **1-Click Sewer Backup & Main Clearing Report** (`/api/v1/reports/sewer-backups`, JSON/CSV/PDF): private lateral vs. municipal main responsibility, setup/check manholes, upstream risk, 1-click CCTV follow-up, and embedded `before`/`after` photos from existing WO attachments
-- [ ] **1-Click Locate Request Packet** (`/api/v1/work-orders/<wo>/locate-request`, JSON/PDF/copy-ready): auto-fills Ontario One Call / 811 excavation details from GIS + WO and links directly into the 811 clearance gate
-- [ ] **Printable ORO / Door-Hanger Field Packet PDF** (isolated block details, valves closed, critical facilities, and numbered civic-address checklist with checkboxes)
+- [x] `incident_reports` table with immutable `report_snapshot` JSONB
+- [x] **1-Click Watermain Break Report** (`/api/v1/reports/watermain-breaks`, JSON/CSV/PDF): MECP Cat 1 & 2 / AWWA fields auto-filled with embedded `before`/`after` photos from existing WO attachments
+- [x] **1-Click Sewer Backup & Main Clearing Report** (`/api/v1/reports/sewer-backups`, JSON/CSV/PDF): private lateral vs. municipal main responsibility, setup/check manholes, upstream risk, 1-click CCTV follow-up, and embedded `before`/`after` photos from existing WO attachments
+- [x] **1-Click Locate Request Packet** (`/api/v1/work-orders/<wo>/locate-request`, JSON/PDF/copy-ready): auto-fills Ontario One Call / 811 excavation details from GIS + WO and links directly into the 811 clearance gate
+- [x] **Printable ORO / Door-Hanger Field Packet PDF** (isolated block details, valves closed, critical facilities, and numbered civic-address checklist with checkboxes)
 
 ### Phase 3B: Contracted Work & Spring Restoration Tracking (Backend)
 - [x] Tenant-scoped `contractors` directory (name, trade, contact, active PO/contract) plus optional contractor assignment, PO number, quoted/invoiced cost, and sign-off fields on `work_orders`

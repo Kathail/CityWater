@@ -742,7 +742,7 @@ def test_migration_0044_reversible(app):
 
     with app.app_context():
         assert "incident_report" in sa_inspect(_db.engine).get_table_names()
-        flask_migrate_downgrade(revision="0040_gis_laterals_and_tie_notes")
+        flask_migrate_downgrade(revision="0043_water_quality_readings")
         assert "incident_report" not in sa_inspect(_db.engine).get_table_names()
         flask_migrate_upgrade(revision="0044_incident_reports")
         assert "incident_report" in sa_inspect(_db.engine).get_table_names()

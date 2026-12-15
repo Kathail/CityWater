@@ -1,7 +1,7 @@
 """Tenant-scoped incident_report table for auto-populated reports and locate packets.
 
 Revision ID: 0044_incident_reports
-Revises: 0040_gis_laterals_and_tie_notes
+Revises: 0043_water_quality_readings
 Create Date: 2026-12-15 16:30:00.000000
 """
 
@@ -12,7 +12,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0044_incident_reports"
-down_revision = "0040_gis_laterals_and_tie_notes"
+down_revision = "0043_water_quality_readings"
 branch_labels = None
 depends_on = None
 
