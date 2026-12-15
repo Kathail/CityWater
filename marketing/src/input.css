@@ -1,4 +1,8 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
+@source "../index.html";
+@source "../privacy.html";
+@source "../terms.html";
+@source "../404.html";
 
 /* -------------------------------------------------------------------------
    Design tokens: civil-engineering field-manual aesthetic.

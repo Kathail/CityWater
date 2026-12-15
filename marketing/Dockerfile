@@ -5,7 +5,7 @@
 # Mirrors the frontend/Dockerfile pattern (envsubst-templated config,
 # $PORT bound at runtime) so Railway can host both services the same way.
 #
-# Pinned base images for reproducibility — `nginx:alpine` floats to
+# Pinned base images for reproducibility: `nginx:alpine` floats to
 # whatever Alpine + nginx happen to be latest at build time, which has
 # bitten us before with non-deterministic re-builds across replicas.
 

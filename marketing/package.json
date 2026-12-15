@@ -2,10 +2,10 @@
   "name": "citywater-marketing",
   "version": "0.1.0",
   "private": true,
-  "description": "citywater.ca — brochure / landing page",
+  "description": "citywater.ca: brochure and landing page",
   "scripts": {
     "dev": "tailwindcss -i ./src/input.css -o ./dist/output.css --watch",
-    "build": "tailwindcss -i ./src/input.css -o ./dist/output.css --minify && for f in index.html privacy.html terms.html 404.html; do sed 's|./dist/output.css|/output.css|g' \"$f\" > \"dist/$f\"; done && cp -r public/* dist/"
+    "build": "node ./build.mjs"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.0.0",

@@ -5,7 +5,7 @@ builder = "DOCKERFILE"
 dockerfilePath = "Dockerfile"
 
 [deploy]
-# Static brochure — root is always 200; healthcheck exists so a hung
+# Static brochure: root is always 200; healthcheck exists so a hung
 # nginx is detected and restarted.
 healthcheckPath = "/"
 healthcheckTimeout = 10

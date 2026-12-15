@@ -1,4 +1,4 @@
-# Build context hygiene — keep the image small and never ship secrets.
+# Build context hygiene: keep the image small and never ship secrets.
 .git
 .gitignore
 .gitattributes

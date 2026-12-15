@@ -1,11 +1,11 @@
-# citywater.ca — marketing site
+# citywater.ca marketing site
 
 Single-page brochure for CityWater. Plain HTML + Tailwind CSS v4. No framework, no build-step JavaScript, no client-side tooling beyond the Tailwind CLI.
 
 ## Stack
 
 - HTML hand-written in `index.html`
-- Tailwind v4 via `@tailwindcss/cli` — config lives in `src/input.css` via `@theme`
+- Tailwind v4 via `@tailwindcss/cli` (config lives in `src/input.css` via `@theme`)
 - Fonts: Fraunces + Public Sans + JetBrains Mono via Google Fonts
 - Output: static files in `dist/`
 
@@ -26,11 +26,11 @@ npm run build
 
 Outputs to `dist/`:
 
-- `dist/output.css` — purged + minified Tailwind
-- `dist/index.html` — copied verbatim
-- `dist/{public assets}` — copied from `public/` if present
+- `dist/output.<hash>.css` (and `dist/output.css`): purged + minified Tailwind
+- `dist/index.html` (plus `privacy.html`, `terms.html`, `404.html`): stylesheet rewritten to `/output.<hash>.css`
+- `dist/{public assets}`: copied from `public/` if present
 
-## Deploy — Railway
+## Deploy on Railway
 
 Same Railway project as the app. The brochure is its own service:
 node builds the static bundle, nginx serves it.
@@ -39,7 +39,7 @@ node builds the static bundle, nginx serves it.
 
 - Source: this repo, branch `main`
 - Root directory: `marketing/`
-- Build: Dockerfile (auto-detected — `marketing/Dockerfile`)
+- Build: Dockerfile (auto-detected: `marketing/Dockerfile`)
 - No env vars required (`PORT` injected by Railway, defaults handle the rest)
 
 **Custom domain:**
@@ -48,7 +48,7 @@ node builds the static bundle, nginx serves it.
 - `www.citywater.ca` → 301 redirect to apex (set up at the DNS provider as a flat redirect)
 
 DNS lives at Cloudflare. For the apex, Cloudflare's "CNAME flattening"
-lets you CNAME the apex to Railway's `*.up.railway.app` target — no
+lets you CNAME the apex to Railway's `*.up.railway.app` target, with no
 need for an A/AAAA record.
 
 ## Replacing the screenshot

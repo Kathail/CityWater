@@ -27,12 +27,19 @@ server {
     # so `add_header Cache-Control ...` in any location never silently
     # drops inherited security headers.
 
-    # Unhashed Tailwind stylesheet — short TTL + revalidation so deploys
-    # propagate promptly instead of pinning stale CSS for 1 year.
+    # Content-hashed Tailwind stylesheet: immutable across deploys so Cloudflare
+    # and browsers never pair fresh HTML with a stale stylesheet.
+    location ~* ^/output\.[a-f0-9]+\.css$ {
+        try_files $uri =404;
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+    }
+
+    # Unhashed fallback during rolling deploys: always revalidate.
     location = /output.css {
         try_files $uri =404;
         include /etc/nginx/snippets/security-headers.conf;
-        add_header Cache-Control "public, max-age=300, must-revalidate" always;
+        add_header Cache-Control "no-cache" always;
     }
 
     location ~* \.(png|svg|ico|txt|xml)$ {
