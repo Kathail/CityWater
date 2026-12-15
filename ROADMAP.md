@@ -54,10 +54,10 @@ Multi-tenant municipal asset and work management platform for water distribution
 - [x] Center operations and portal maps on Timmins (`[-81.3305, 48.4758]`), add dark-console street & house/lateral layers, and ship the `AddressLookup` component
 
 ### Phase 2: ORO Valve Isolation, Sewer Clearing Manhole Trace, Hydrant Bagging & Residuals (Backend)
-- [ ] **ORO Valve Isolation Upgrade:** Skip `seized` / `inoperable` valves in BFS and report expanded blast-radius delta; join isolated mains to house laterals for estimated people affected, buildings/units, out-of-service hydrants, critical facility alerts, sorted affected civic addresses, and 1-click isolation WO dispatch
-- [ ] **Sewer Main Clearing Trace:** Directed gravity-flow trace identifying Downstream Setup Manhole (vac/jetter truck), Upstream Check Manhole, upstream surcharge-risk homes, latest PACP defects, and 1-click vac truck dispatch
-- [ ] **1-Click Hydrant Bagging:** `Bag Out of Service` / `Return to Service` endpoint logging Fire Dept notification timestamps to the append-only audit trail
-- [ ] **Quick Chlorine Residual & Turbidity Log (O. Reg. 170/03):** Fast logging for free chlorine (`mg/L`) and turbidity (`NTU`) on hydrants/sample stations, flagging readings below `0.05 mg/L` for ORO review
+- [x] **ORO Valve Isolation Upgrade:** Skip `seized` / `inoperable` valves in BFS and report expanded blast-radius delta; join isolated mains to house laterals for estimated people affected, buildings/units, out-of-service hydrants, critical facility alerts, sorted affected civic addresses, and 1-click isolation WO dispatch
+- [x] **Sewer Main Clearing Trace:** Directed gravity-flow trace identifying Downstream Setup Manhole (vac/jetter truck), Upstream Check Manhole, upstream surcharge-risk homes, latest PACP defects, and 1-click vac truck dispatch
+- [x] **1-Click Hydrant Bagging:** `Bag Out of Service` / `Return to Service` endpoint logging Fire Dept notification timestamps to the append-only audit trail
+- [x] **Quick Chlorine Residual & Turbidity Log (O. Reg. 170/03):** Fast logging for free chlorine (`mg/L`) and turbidity (`NTU`) on hydrants/sample stations, flagging readings below `0.05 mg/L` for ORO review
 
 ### Phase 3A: Auto-Populated Industry Reports & 1-Click Locate Requests (Backend)
 - [ ] `incident_reports` table with immutable `report_snapshot` JSONB
