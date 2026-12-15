@@ -1079,7 +1079,7 @@ export function MapPage() {
   }
 
   return (
-    <div className="relative flex min-h-0 flex-1">
+    <div className="relative flex h-[calc(100dvh-6.25rem)] min-h-[28rem] flex-1 overflow-hidden md:h-[calc(100dvh-2.25rem)]">
       <h1 className="sr-only">Map</h1>
       <LayerPanel
         layers={tileLayersQuery.data ?? []}
@@ -1109,18 +1109,18 @@ export function MapPage() {
         open={layersOpen}
         onClose={() => setLayersOpen(false)}
       />
-      <div className="relative flex-1 min-h-0">
+      <div className="relative flex flex-1 flex-col min-h-0">
         {/* h-full w-full (not absolute inset-0): maplibre-gl.css sets
             `.maplibregl-map { position: relative }` once the map mounts,
             which would override `absolute` and collapse the container
             to 0 height (the canvas inside is itself absolute, so the
-            container has no in-flow content). With h-full w-full the
-            container fills its flex-1 parent regardless of position. */}
+            container has no in-flow content). With flex-1 w-full the
+            container fills its parent regardless of position. */}
         <ErrorBoundary>
           {mapInitError ? (
             <div
               role="alert"
-              className="flex h-full w-full items-center justify-center bg-slate-950 p-6"
+              className="flex flex-1 w-full items-center justify-center bg-slate-950 p-6"
             >
               <div className="max-w-md rounded-md border border-rose-500/40 bg-slate-900 p-5 text-sm text-slate-200">
                 <p className="section-label text-rose-300">Map unavailable</p>
@@ -1128,7 +1128,7 @@ export function MapPage() {
               </div>
             </div>
           ) : (
-            <div ref={containerRef} className="h-full w-full" data-testid="map-container" />
+            <div ref={containerRef} className="flex-1 w-full min-h-0" data-testid="map-container" />
           )}
         </ErrorBoundary>
         {/* Responsive top overlay bar — stacks Layers/Home above Search on

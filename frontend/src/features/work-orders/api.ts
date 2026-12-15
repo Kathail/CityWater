@@ -228,15 +228,56 @@ export function updateWorkOrder(
   });
 }
 
+export interface WorkOrderLocateInfo {
+  required: boolean;
+  ticket_number: string | null;
+  provider: string | null;
+  status: "pending" | "cleared" | "expired";
+  requested_at?: string | null;
+  cleared_at?: string | null;
+  expires_at?: string | null;
+  notes?: string | null;
+}
+
 export function transitionWorkOrder(
   wo_number: string,
   to: WoStatus,
   note?: string,
+  opts?: { emergency_locate_override?: boolean; override_reason?: string },
 ): Promise<WorkOrderDetail> {
   return apiJson<WorkOrderDetail>(
     `/api/v1/work-orders/${encodeURIComponent(wo_number)}/transition`,
-    { method: "POST", body: JSON.stringify({ to, note }) },
+    {
+      method: "POST",
+      body: JSON.stringify({
+        to,
+        note,
+        ...(opts?.emergency_locate_override
+          ? {
+              emergency_locate_override: true,
+              override_reason: opts.override_reason ?? "",
+            }
+          : {}),
+      }),
+    },
   );
+}
+
+export function updateWorkOrderLocate(
+  wo_number: string,
+  input: {
+    required: boolean;
+    ticket_number?: string | null;
+    provider?: string | null;
+    status: "pending" | "cleared" | "expired";
+    expires_at?: string | null;
+    notes?: string | null;
+  },
+): Promise<WorkOrderDetail> {
+  return apiJson<WorkOrderDetail>(`/api/v1/work-orders/${encodeURIComponent(wo_number)}/locate`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
 }
 
 export function addWoAssets(

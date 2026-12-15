@@ -41,9 +41,9 @@ Living product roadmap for **CityWater** — a multi-tenant municipal asset & wo
 
 ## P3 — External Interfaces & Real-Time Operations
 
-- [ ] **Public Citizen Portal (`/{slug}/report`):** Unauthenticated resident issue intake with map pin drop, photo attachment, rate limiting, and ticket status tracking (`sr_number` lookup without leaking private data)
+- [x] **Public Citizen Portal (`/{slug}/report`):** Unauthenticated resident issue intake with GPS pin drop, anti-spam honeypot, rate limiting, and privacy-preserving ticket status tracking (`sr_number` lookup without leaking resident PII) + tenant enable/disable toggle
+- [x] **811 / Ontario One Call Locate Clearance Gating:** Track underground utility locate ticket numbers, providers, expiry dates, and clearance statuses (`PATCH /api/v1/work-orders/<wo>/locate`); server-side gate blocks starting excavation WOs until locates are cleared & unexpired (with audited admin/supervisor emergency override)
 - [ ] **Real-Time Dispatcher Updates (SSE):** Tenant-scoped Server-Sent Events stream for live service request intake, work order transitions, and crew dispatch updates without polling
-- [ ] **811 / Ontario One Call Locate Clearance Gating:** Track utility locate ticket numbers, expiry dates, and clearance statuses; gate excavation/dig work orders until locates are cleared
 - [ ] **SCADA / AMI Alarm Webhooks:** Signed per-tenant webhook ingestion for high/low pressure, tank level, pump fault, or acoustic leak alarms with deduplication and automatic SR/WO creation
 
 ---

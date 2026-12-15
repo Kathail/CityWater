@@ -151,11 +151,11 @@ export function AssetListPage() {
 
       <div className="flex flex-wrap items-end gap-3">
         <label className="block">
-          <span className="text-xs text-slate-300">Class</span>
+          <span className="block text-xs text-slate-300">Class</span>
           <select
             value={params.class ?? ""}
             onChange={(e) => setParam("class", e.target.value || null)}
-            className="mt-1 rounded border border-slate-700 px-2 py-1 text-sm bg-slate-900"
+            className="mt-1 block rounded border border-slate-700 bg-slate-900 px-2 py-1 text-sm"
           >
             <option value="">All classes</option>
             {classesQuery.data?.map((c) => (
@@ -166,11 +166,11 @@ export function AssetListPage() {
           </select>
         </label>
         <label className="block">
-          <span className="text-xs text-slate-300">Status</span>
+          <span className="block text-xs text-slate-300">Status</span>
           <select
             value={params.status ?? ""}
             onChange={(e) => setParam("status", e.target.value || null)}
-            className="mt-1 rounded border border-slate-700 px-2 py-1 text-sm bg-slate-900"
+            className="mt-1 block rounded border border-slate-700 bg-slate-900 px-2 py-1 text-sm"
           >
             <option value="">Any</option>
             {STATUSES.map((s) => (
@@ -188,12 +188,12 @@ export function AssetListPage() {
           className="flex w-full items-end gap-2 sm:w-auto"
         >
           <label className="block flex-1 sm:flex-none">
-            <span className="text-xs text-slate-300">Search</span>
+            <span className="block text-xs text-slate-300">Search</span>
             <input
               value={pendingQ}
               onChange={(e) => setPendingQ(e.target.value)}
               placeholder="UID, material, manufacturer, model…"
-              className="mt-1 w-full sm:w-72 rounded border border-slate-700 px-2 py-1 text-sm"
+              className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm sm:w-72"
             />
           </label>
           <Button type="submit" size="sm">

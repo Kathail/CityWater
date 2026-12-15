@@ -306,13 +306,13 @@ export function MapPreview({ slug, tab }: Props) {
         </div>
       </header>
 
-      <div className="relative aspect-[16/9] w-full">
+      <div className="relative aspect-[16/9] w-full overflow-hidden">
         {mapError ? (
           <div className="flex h-full w-full items-center justify-center bg-slate-950 p-4 text-xs text-slate-400">
             Map preview unavailable in this browser.
           </div>
         ) : (
-          <div ref={containerRef} className="absolute inset-0" />
+          <div ref={containerRef} className="h-full w-full" />
         )}
         {/* Service-area legend — the dashed polygon outline bounding the
             cluster otherwise reads as a filter/selection rectangle. The

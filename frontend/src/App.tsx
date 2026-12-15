@@ -98,6 +98,9 @@ const PlanningPage = lazy(() =>
 const ProfilePage = lazy(() =>
   import("./features/profile/ProfilePage").then((m) => ({ default: m.ProfilePage })),
 );
+const PublicReportPage = lazy(() =>
+  import("./features/public/PublicReportPage").then((m) => ({ default: m.PublicReportPage })),
+);
 const ReportDetailPage = lazy(() =>
   import("./features/reports/ReportDetailPage").then((m) => ({ default: m.ReportDetailPage })),
 );
@@ -255,6 +258,7 @@ const router = createBrowserRouter(
       <Route path="/try-demo" element={<DemoLoginPage />} />
       <Route path="/register" element={<RegisterTenantPage />} />
       <Route path="/accept-invitation/:token" element={lazyElement(<AcceptInvitationPage />)} />
+      <Route path="/:slug/report" element={lazyElement(<PublicReportPage />)} />
       <Route
         path="/:slug"
         errorElement={<RouteErrorElement />}

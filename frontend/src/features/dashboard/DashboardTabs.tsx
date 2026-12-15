@@ -43,7 +43,7 @@ export function DashboardTabs({ active, onChange }: Props) {
     <div
       role="tablist"
       aria-label="Dashboard lens"
-      className="inline-flex items-stretch gap-0 rounded-md border border-slate-800 bg-slate-900/40 p-1"
+      className="inline-flex max-w-full items-stretch gap-0 overflow-x-auto rounded-md border border-slate-800 bg-slate-900/40 p-1"
     >
       {TABS.map((t, idx) => {
         const selected = t.id === active;
@@ -61,7 +61,7 @@ export function DashboardTabs({ active, onChange }: Props) {
             aria-controls={`dash-tabpanel-${t.id}`}
             onClick={() => onChange(t.id)}
             onKeyDown={(e) => onKeyDown(e, idx)}
-            className={`group relative flex flex-col items-start rounded px-4 py-1.5 text-left transition-colors ${
+            className={`group relative flex shrink-0 flex-col items-start rounded px-4 py-1.5 text-left transition-colors ${
               selected
                 ? "bg-slate-950 text-slate-100 ring-1 ring-signal/30"
                 : "text-slate-400 hover:bg-slate-800/40 hover:text-slate-200"

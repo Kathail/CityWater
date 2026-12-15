@@ -142,8 +142,10 @@ export function LayerPanel({
         // Desktop (>=md): same fixed/slide pattern, but the slot in
         //   the main flex row collapses to 0 width when closed so the
         //   map gets the full width back.
-        className={`w-72 max-w-[85vw] shrink-0 border-r border-slate-800 bg-slate-950/90 backdrop-blur fixed inset-y-0 left-0 z-30 overflow-y-auto transition-transform duration-200 md:relative md:z-auto ${
-          open ? "translate-x-0" : "-translate-x-full md:absolute md:w-0 md:border-r-0"
+        className={`w-72 max-w-[85vw] shrink-0 border-r border-slate-800 bg-slate-950/90 backdrop-blur fixed inset-y-0 left-0 z-30 overflow-y-auto transition-transform duration-200 md:relative md:z-auto md:h-full ${
+          open
+            ? "translate-x-0"
+            : "-translate-x-full pointer-events-none invisible overflow-hidden md:hidden"
         }`}
         aria-hidden={!open}
       >

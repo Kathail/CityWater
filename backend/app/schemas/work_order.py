@@ -170,6 +170,22 @@ class WorkOrderUpdate(BaseModel):
 class WorkOrderTransition(BaseModel):
     to: WoStatus
     note: str | None = None
+    emergency_locate_override: bool = False
+    override_reason: str | None = Field(default=None, max_length=500)
+
+
+LocateStatus = Literal["pending", "cleared", "expired"]
+
+
+class WorkOrderLocateUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    required: bool
+    ticket_number: str | None = Field(default=None, max_length=64)
+    provider: str | None = Field(default=None, max_length=64)
+    status: LocateStatus = "pending"
+    expires_at: datetime | None = None
+    notes: str | None = Field(default=None, max_length=500)
 
 
 class WorkOrderBulkAction(BaseModel):

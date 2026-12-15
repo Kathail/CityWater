@@ -69,24 +69,25 @@ export function LiveFeed({ activity, slug, tab }: Props) {
           </p>
         </div>
       ) : (
-        <ol className="relative max-h-[640px] overflow-y-auto">
-          {/* The vertical timeline rule. Sits behind the rows so they
-              hang off it. Drawn with a gradient that fades at the
-              bottom so the list feels like it's still going. */}
-          <span
-            aria-hidden
-            className="pointer-events-none absolute left-[1.125rem] top-0 h-full w-px bg-gradient-to-b from-slate-700 via-slate-800 to-transparent"
-          />
-          {activity.map((item, idx) => (
-            <FeedRow
-              key={`${item.kind}-${item.entity_type}-${item.occurred_at}-${idx}`}
-              item={item}
-              slug={slug}
-              recencyRank={idx}
-              total={activity.length}
+        <div className="max-h-[640px] overflow-y-auto">
+          <ol className="relative">
+            {/* The vertical timeline rule. Sits inside the full-height <ol>
+                so it spans every scrolled row instead of cutting off at 640px. */}
+            <li
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-[1.125rem] w-px bg-gradient-to-b from-slate-700 via-slate-800 to-transparent"
             />
-          ))}
-        </ol>
+            {activity.map((item, idx) => (
+              <FeedRow
+                key={`${item.kind}-${item.entity_type}-${item.occurred_at}-${idx}`}
+                item={item}
+                slug={slug}
+                recencyRank={idx}
+                total={activity.length}
+              />
+            ))}
+          </ol>
+        </div>
       )}
 
       {tab === "manager" && activity.length > 0 && (

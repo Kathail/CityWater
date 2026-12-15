@@ -21,6 +21,7 @@ export function AdminTenantPage() {
   const [locale, setLocale] = useState("en-US");
   const [units, setUnits] = useState("imperial");
   const [logoUrl, setLogoUrl] = useState("");
+  const [portalEnabled, setPortalEnabled] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
@@ -32,13 +33,15 @@ export function AdminTenantPage() {
     typeof baselineSettings.units === "string" ? baselineSettings.units : "imperial";
   const baselineLogoUrl =
     typeof baselineSettings.logo_url === "string" ? baselineSettings.logo_url : "";
+  const baselinePortalEnabled = baselineSettings.citizen_portal_enabled !== false;
 
   const dirty =
     !!query.data &&
     (name !== baselineName ||
       locale !== baselineLocale ||
       units !== baselineUnits ||
-      logoUrl !== baselineLogoUrl);
+      logoUrl !== baselineLogoUrl ||
+      portalEnabled !== baselinePortalEnabled);
 
   useEffect(() => {
     if (query.data) {
@@ -46,8 +49,16 @@ export function AdminTenantPage() {
       setLocale(baselineLocale);
       setUnits(baselineUnits);
       setLogoUrl(baselineLogoUrl);
+      setPortalEnabled(baselinePortalEnabled);
     }
-  }, [query.data, baselineName, baselineLocale, baselineUnits, baselineLogoUrl]);
+  }, [
+    query.data,
+    baselineName,
+    baselineLocale,
+    baselineUnits,
+    baselineLogoUrl,
+    baselinePortalEnabled,
+  ]);
 
   const save = useMutation<TenantRead, Error>({
     mutationFn: () =>
@@ -58,6 +69,7 @@ export function AdminTenantPage() {
           locale,
           units,
           logo_url: logoUrl || null,
+          citizen_portal_enabled: portalEnabled,
         },
       }),
     onSuccess: (t) => {
@@ -176,6 +188,30 @@ export function AdminTenantPage() {
           <div className="inline-flex rounded border border-slate-800 bg-white p-2">
             <img src={logoUrl} alt="Tenant report logo preview" className="max-h-10 max-w-44" />
           </div>
+        )}
+      </div>
+
+      <div className="space-y-2 border-t border-slate-800 pt-3">
+        <label className="flex items-center gap-2 text-sm text-slate-200">
+          <input
+            type="checkbox"
+            checked={portalEnabled}
+            onChange={(e) => setPortalEnabled(e.target.checked)}
+          />
+          <span>Enable public citizen issue reporting portal</span>
+        </label>
+        {query.data?.slug && (
+          <p className="text-xs text-slate-400">
+            Public portal URL:{" "}
+            <a
+              href={`/${encodeURIComponent(query.data.slug)}/report`}
+              target="_blank"
+              rel="noreferrer"
+              className="font-mono text-signal hover:underline"
+            >
+              /{query.data.slug}/report
+            </a>
+          </p>
         )}
       </div>
 

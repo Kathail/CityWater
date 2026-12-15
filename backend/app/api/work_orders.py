@@ -11,9 +11,10 @@ from flask_login import current_user, login_required
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.api import validate_request as _validate
-from app.errors import CityWaterError, ConflictError, NotFoundError, ValidationError
+from app.errors import CityWaterError, ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.extensions import db
 from app.models import (
     Asset,
@@ -44,12 +45,14 @@ from app.schemas.work_order import (
     WorkOrderCreate,
     WorkOrderListItem,
     WorkOrderListResponse,
+    WorkOrderLocateUpdate,
     WorkOrderTransition,
     WorkOrderUpdate,
 )
 from app.services.audit import emit_event
 from app.services.exif import extract_metadata, strip_non_gps_exif
 from app.services.geometry import geojson_to_wkb, wkb_to_geojson
+from app.services.locates import check_locate_clearance, get_locate_info
 from app.services.permissions import (
     can_view_work_order,
     is_supervisor_or_admin,
@@ -690,6 +693,13 @@ def bulk_update_work_orders():
                             "reopening a closed work order requires the admin role",
                             code="reopen_requires_admin",
                         )
+                    if data.transition_to == "in_progress":
+                        locate_ok, locate_reason = check_locate_clearance(wo.attrs)
+                        if not locate_ok:
+                            raise ConflictError(
+                                locate_reason or "locate clearance required before starting work",
+                                code="locate_clearance_required",
+                            )
                     prev_status = wo.status
                     wo.status = data.transition_to
                     if data.transition_to == "in_progress" and wo.started_at is None:
@@ -829,6 +839,31 @@ def transition_work_order(wo_number: str):
                 code="reopen_requires_admin",
             )
 
+    # 811 / Ontario One Call locate clearance gate: block excavation WOs from
+    # entering `in_progress` until locates are cleared & unexpired, unless an
+    # admin/supervisor logs an explicit emergency override with a reason.
+    locate_override_used = False
+    if data.to == "in_progress":
+        locate_ok, locate_reason = check_locate_clearance(wo.attrs)
+        if not locate_ok:
+            if data.emergency_locate_override:
+                if not _is_supervisor_or_admin():
+                    raise ForbiddenError(
+                        "emergency locate override requires admin or supervisor role",
+                        code="locate_override_forbidden",
+                    )
+                if not (data.override_reason or "").strip():
+                    raise ValidationError(
+                        "override_reason is required for an emergency locate override",
+                        code="override_reason_required",
+                    )
+                locate_override_used = True
+            else:
+                raise ConflictError(
+                    locate_reason or "locate clearance required before starting work",
+                    code="locate_clearance_required",
+                )
+
     prev_status = wo.status
     wo.status = data.to
     if data.to == "in_progress" and wo.started_at is None:
@@ -840,13 +875,68 @@ def transition_work_order(wo_number: str):
     if is_reopen(prev_status, data.to):
         wo.completed_at = None
 
+    after_payload: dict[str, Any] = {"status": data.to, "note": data.note}
+    if locate_override_used:
+        after_payload["emergency_locate_override"] = True
+        after_payload["override_reason"] = (data.override_reason or "").strip()
+
     emit_event(
         action="wo_transition",
         entity_type="WorkOrder",
         entity_id=str(wo.id),
         tenant_id=wo.tenant_id,
         before={"status": prev_status},
-        after={"status": data.to, "note": data.note},
+        after=after_payload,
+    )
+    db.session.commit()
+    db.session.refresh(wo)
+    return jsonify(_wo_payload(wo))
+
+
+@work_orders_bp.patch("/<string:wo_number>/locate")
+@login_required
+@require_roles("admin", "supervisor", "tech")
+def update_work_order_locate(wo_number: str):
+    """Record or update 811 / Ontario One Call underground utility locate clearance."""
+    data = _validate(WorkOrderLocateUpdate, request.get_json(silent=True) or {})
+    wo = _get_wo(wo_number)
+    _require_mutable_wo(wo)
+
+    prev_locate = get_locate_info(wo.attrs)
+    now_iso = datetime.now(UTC).isoformat()
+
+    requested_at = prev_locate.get("requested_at")
+    if data.required and not requested_at:
+        requested_at = now_iso
+
+    cleared_at = prev_locate.get("cleared_at")
+    if data.status == "cleared" and prev_locate.get("status") != "cleared":
+        cleared_at = now_iso
+    elif data.status != "cleared":
+        cleared_at = None
+
+    next_locate = {
+        "required": data.required,
+        "ticket_number": (data.ticket_number or "").strip() or None,
+        "provider": (data.provider or "").strip() or None,
+        "status": data.status,
+        "requested_at": requested_at,
+        "cleared_at": cleared_at,
+        "expires_at": data.expires_at.isoformat() if data.expires_at else None,
+        "notes": (data.notes or "").strip() or None,
+    }
+    attrs = dict(wo.attrs or {})
+    attrs["locate"] = next_locate
+    wo.attrs = attrs
+    flag_modified(wo, "attrs")
+
+    emit_event(
+        action="wo_locate_update",
+        entity_type="WorkOrder",
+        entity_id=str(wo.id),
+        tenant_id=wo.tenant_id,
+        before=prev_locate,
+        after=next_locate,
     )
     db.session.commit()
     db.session.refresh(wo)

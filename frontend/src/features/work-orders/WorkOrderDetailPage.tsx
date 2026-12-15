@@ -20,6 +20,7 @@ import { AreaChips } from "../tasks/AreaChips";
 import { ProcedureRunner } from "../tasks/ProcedureRunner";
 import { getTaskDefinition, type TaskDefinitionRead } from "../tasks/api";
 import { TaskFormRenderer } from "../tasks/TaskFormRenderer";
+import { LocateClearancePanel } from "./LocateClearancePanel";
 import { RouteSection } from "./RouteSection";
 import {
   addTask,
@@ -202,7 +203,7 @@ export function WorkOrderDetailPage() {
             </p>
             <AreaChips areas={wo.areas} domain={taskQuery.data?.default_domain} className="mt-2" />
           </div>
-          <div className="flex flex-col items-end gap-2">
+          <div className="flex flex-col items-start gap-2 sm:items-end">
             <div className="flex items-center gap-2">
               {!readOnly && (
                 <Button variant="ghost" size="sm" onClick={() => setEditOpen(true)}>
@@ -212,7 +213,7 @@ export function WorkOrderDetailPage() {
               <StatusPill status={wo.status} />
             </div>
             {canWrite && (
-              <div className="flex flex-wrap justify-end gap-1">
+              <div className="flex flex-wrap justify-start gap-1 sm:justify-end">
                 {TRANSITIONS[wo.status].map((to) => {
                   const hotkey = WO_HOTKEY[to];
                   const reopen = isReopen(wo.status, to);
@@ -239,7 +240,7 @@ export function WorkOrderDetailPage() {
                     >
                       {reopen ? "↻ re-open" : `→ ${to.replace("_", " ")}`}
                       {!reopen && hotkey && (
-                        <kbd className="ml-2 rounded bg-slate-800 px-1 text-[10px] font-mono text-slate-400">
+                        <kbd className="ml-1.5 hidden rounded bg-slate-800 px-1 text-[10px] font-mono text-slate-400 sm:inline">
                           Alt+Shift+{hotkey.toUpperCase()}
                         </kbd>
                       )}
@@ -283,7 +284,7 @@ export function WorkOrderDetailPage() {
       />
 
       <Section title="Details">
-        <dl className="grid grid-cols-2 gap-y-1 text-sm">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
           <dt className="text-slate-400">Asset</dt>
           <dd>
             {wo.asset_uid ? (
@@ -320,6 +321,8 @@ export function WorkOrderDetailPage() {
       {taskQuery.data && (
         <TaskSection task={taskQuery.data} wo={wo} slug={slug} readOnly={readOnly} />
       )}
+
+      <LocateClearancePanel wo={wo} readOnly={readOnly} />
 
       <RouteSection
         wo={wo}

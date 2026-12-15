@@ -200,11 +200,11 @@ export function InspectionListPage() {
 
       <div className="flex flex-wrap items-end gap-3">
         <label className="block">
-          <span className="text-xs text-slate-300">Kind</span>
+          <span className="block text-xs text-slate-300">Kind</span>
           <select
             value={params.kind ?? ""}
             onChange={(e) => setParam("kind", e.target.value || null)}
-            className="mt-1 rounded border border-slate-700 px-2 py-1 text-sm bg-slate-900"
+            className="mt-1 block rounded border border-slate-700 bg-slate-900 px-2 py-1 text-sm"
           >
             <option value="">All kinds</option>
             {KINDS.map((k) => (
@@ -215,11 +215,11 @@ export function InspectionListPage() {
           </select>
         </label>
         <label className="block">
-          <span className="text-xs text-slate-300">Status</span>
+          <span className="block text-xs text-slate-300">Status</span>
           <select
             value={params.status ?? ""}
             onChange={(e) => setParam("status", e.target.value || null)}
-            className="mt-1 rounded border border-slate-700 px-2 py-1 text-sm bg-slate-900"
+            className="mt-1 block rounded border border-slate-700 bg-slate-900 px-2 py-1 text-sm"
           >
             <option value="">Any</option>
             <option value="submitted">Submitted</option>
@@ -234,14 +234,14 @@ export function InspectionListPage() {
           className="flex items-end gap-2"
         >
           <label className="block">
-            <span className="text-xs text-slate-300">Asset UID</span>
+            <span className="block text-xs text-slate-300">Asset UID</span>
             <input
               name="asset_uid"
               value={assetUidInput}
               onChange={(e) => setAssetUidInput(e.target.value)}
               onBlur={() => setParam("asset_uid", assetUidInput.trim() || null)}
               placeholder="e.g. HYD-00001"
-              className="mt-1 w-44 rounded border border-slate-700 px-2 py-1 text-sm"
+              className="mt-1 block w-44 rounded border border-slate-700 px-2 py-1 text-sm"
             />
           </label>
           {params.asset_uid && (
@@ -259,11 +259,11 @@ export function InspectionListPage() {
           )}
         </form>
         <label className="block">
-          <span className="text-xs text-slate-300">Result</span>
+          <span className="block text-xs text-slate-300">Result</span>
           <select
             value={params.pass ?? ""}
             onChange={(e) => setParam("pass", e.target.value || null)}
-            className="mt-1 rounded border border-slate-700 px-2 py-1 text-sm bg-slate-900"
+            className="mt-1 block rounded border border-slate-700 bg-slate-900 px-2 py-1 text-sm"
           >
             <option value="">Any</option>
             <option value="true">Pass only</option>
@@ -278,14 +278,14 @@ export function InspectionListPage() {
           className="block w-full sm:w-auto"
         >
           <label className="block">
-            <span className="text-xs text-slate-300">Search</span>
+            <span className="block text-xs text-slate-300">Search</span>
             <input
               name="q"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               onBlur={() => setParam("q", searchInput.trim() || null)}
               placeholder="Number, asset, notes…"
-              className="mt-1 w-full sm:w-64 rounded border border-slate-700 px-2 py-1 text-sm"
+              className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm sm:w-64"
             />
           </label>
         </form>

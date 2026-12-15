@@ -336,11 +336,11 @@ export function WorkOrderListPage() {
 
       <div className="flex flex-wrap items-end gap-3">
         <label className="block">
-          <span className="text-xs text-slate-300">Status</span>
+          <span className="block text-xs text-slate-300">Status</span>
           <select
             value={params.status ?? ""}
             onChange={(e) => setParam("status", e.target.value || null)}
-            className="mt-1 rounded border border-slate-700 px-2 py-1 text-sm bg-slate-900"
+            className="mt-1 block rounded border border-slate-700 bg-slate-900 px-2 py-1 text-sm"
           >
             <option value="">Any</option>
             {STATUSES.map((s) => (
@@ -358,14 +358,14 @@ export function WorkOrderListPage() {
           className="block"
         >
           <label className="block">
-            <span className="text-xs text-slate-300">Asset UID</span>
+            <span className="block text-xs text-slate-300">Asset UID</span>
             <input
               name="asset_uid_input"
               value={assetUidInput}
               onChange={(e) => setAssetUidInput(e.target.value)}
               onBlur={() => setParam("asset_uid", assetUidInput.trim() || null)}
               placeholder="e.g. HYD-00001"
-              className="mt-1 w-44 rounded border border-slate-700 px-2 py-1 text-sm"
+              className="mt-1 block w-44 rounded border border-slate-700 px-2 py-1 text-sm"
             />
           </label>
         </form>
@@ -377,14 +377,14 @@ export function WorkOrderListPage() {
           className="block w-full sm:w-auto"
         >
           <label className="block">
-            <span className="text-xs text-slate-300">Search</span>
+            <span className="block text-xs text-slate-300">Search</span>
             <input
               name="q"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               onBlur={() => setParam("q", searchInput.trim() || null)}
               placeholder="WO number, title, asset…"
-              className="mt-1 w-full sm:w-72 rounded border border-slate-700 px-2 py-1 text-sm"
+              className="mt-1 block w-full rounded border border-slate-700 px-2 py-1 text-sm sm:w-72"
             />
           </label>
         </form>

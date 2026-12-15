@@ -74,7 +74,7 @@ function Spark({
         <span className="text-slate-400">vs last wk ({lastWeekTotal})</span>
       </div>
       <div
-        className="relative flex h-20 items-end gap-1"
+        className="relative flex h-20 items-stretch gap-1"
         role="group"
         aria-label={`Daily completed work for the past 7 days. ${closedThisWeek} this week, ${lastWeekTotal} last week.`}
       >
