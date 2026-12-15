@@ -14,13 +14,19 @@ import { formatDateTime } from "../../lib/format";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
 import { useDebouncedTaskDataSave } from "../../lib/useDebouncedTaskDataSave";
+import type { WorkOrderWithContracting } from "../../lib/contractorsApi";
+import { inferIncidentKind } from "../../lib/incidentReportsApi";
 import { ActivityTimeline } from "../activity/ActivityTimeline";
 import { LinkedItems } from "../links/LinkedItems";
 import { AreaChips } from "../tasks/AreaChips";
 import { ProcedureRunner } from "../tasks/ProcedureRunner";
 import { getTaskDefinition, type TaskDefinitionRead } from "../tasks/api";
 import { TaskFormRenderer } from "../tasks/TaskFormRenderer";
+import { ContractorSection } from "./ContractorSection";
+import { DoorHangerPrintSheet } from "./DoorHangerPrintSheet";
+import { IncidentReportDrawer } from "./IncidentReportDrawer";
 import { LocateClearancePanel } from "./LocateClearancePanel";
+import { LocateRequestModal } from "./LocateRequestModal";
 import { RouteSection } from "./RouteSection";
 import {
   addTask,
@@ -94,6 +100,10 @@ export function WorkOrderDetailPage() {
   const [transitionError, setTransitionError] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [locateRequestOpen, setLocateRequestOpen] = useState(false);
+  const [incidentDrawerOpen, setIncidentDrawerOpen] = useState(false);
+  const [doorHangerOpen, setDoorHangerOpen] = useState(false);
+  const [closeoutReportPrompt, setCloseoutReportPrompt] = useState(false);
 
   const transition = useMutation({
     mutationFn: (to: WoStatus) => transitionWorkOrder(woNumber!, to),
@@ -105,6 +115,14 @@ export function WorkOrderDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["map-overlays"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["operator-load"] });
+      if (
+        next.status === "completed" &&
+        (next.category === "main_break" ||
+          next.category === "cleaning" ||
+          next.category === "repair")
+      ) {
+        setCloseoutReportPrompt(true);
+      }
     },
     onError: (err: Error) => {
       if (isOfflineQueuedError(err)) {
@@ -256,9 +274,94 @@ export function WorkOrderDetailPage() {
             <Alert>{transitionError}</Alert>
           </div>
         )}
+        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-dashed border-slate-800">
+          <span className="section-label mr-1">Field Packets</span>
+          <Button
+            type="button"
+            size="sm"
+            variant={
+              wo.status === "completed" &&
+              (wo.category === "main_break" || wo.category === "cleaning")
+                ? "primary"
+                : "secondary"
+            }
+            onClick={() => setIncidentDrawerOpen(true)}
+          >
+            {inferIncidentKind(wo) === "sewer_backup"
+              ? "Post-Incident Sewer Report"
+              : "Post-Incident Break Report"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={() => setLocateRequestOpen(true)}
+          >
+            Generate Locate Request
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setDoorHangerOpen(true)}>
+            Door-Hanger Truck Sheet
+          </Button>
+        </div>
       </header>
 
+      {closeoutReportPrompt && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-signal/40 bg-signal/10 px-4 py-3 text-sm text-slate-100">
+          <div>
+            <p className="font-medium">Work order closed — ready for post-incident review</p>
+            <p className="text-xs text-slate-300">
+              Review auto-populated MECP/sewer fields and export the finalized PDF in one tap.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setCloseoutReportPrompt(false)}
+            >
+              Dismiss
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                setCloseoutReportPrompt(false);
+                setIncidentDrawerOpen(true);
+              }}
+            >
+              Review &amp; Finalize Report
+            </Button>
+          </div>
+        </div>
+      )}
+
       {editOpen && <EditWorkOrderDialog wo={wo} onClose={() => setEditOpen(false)} />}
+      {locateRequestOpen && (
+        <LocateRequestModal
+          wo={wo}
+          open={locateRequestOpen}
+          onClose={() => setLocateRequestOpen(false)}
+          readOnly={readOnly}
+        />
+      )}
+      {incidentDrawerOpen && (
+        <IncidentReportDrawer
+          wo={wo}
+          slug={slug}
+          open={incidentDrawerOpen}
+          onClose={() => setIncidentDrawerOpen(false)}
+          readOnly={!canWrite}
+        />
+      )}
+      {doorHangerOpen && (
+        <DoorHangerPrintSheet
+          wo={wo}
+          open={doorHangerOpen}
+          onClose={() => setDoorHangerOpen(false)}
+        />
+      )}
 
       {confirmCancel && (
         <ConfirmDialog
@@ -281,6 +384,13 @@ export function WorkOrderDetailPage() {
         assigneeFullName={wo.assignee_full_name}
         assigneeEmployeeNumber={wo.assignee_employee_number}
         canAssign={(isAdmin || isSupervisor) && !isLocked}
+      />
+
+      <ContractorSection
+        wo={wo as WorkOrderWithContracting}
+        slug={slug}
+        canManage={(isAdmin || isSupervisor) && !isLocked}
+        canSpawnRestoration={(isAdmin || isSupervisor) && wo.status !== "cancelled"}
       />
 
       <Section title="Details">

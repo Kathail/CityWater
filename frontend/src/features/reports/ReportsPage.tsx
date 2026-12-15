@@ -1,29 +1,23 @@
 import { useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { PageHeader } from "../../components/PageHeader";
 import { ErrorState, LoadingState } from "../../components/States";
 import { formatRelative } from "../../lib/format";
 import { downloadUrl } from "./api";
 import type { ReportCatalogEntry } from "./api";
 import { useReportCatalog } from "./hooks";
+import {
+  IncidentReportsPanel,
+  MaintenanceRollupPanel,
+  ShiftTimesheetPanel,
+  type ReportsHubTab,
+} from "./IncidentReportsHub";
 import { useReportFavorites, useReportLastRun } from "./usage";
 
 /**
- * Reports hub. Groups the catalog by topic so the page reads as a
- * library — Asset, Operations, Inspections — instead of a flat list
- * of five cards. Each card carries an icon, an honest description of
- * what the report answers, and direct download links so a supervisor
- * doesn't have to drill in just to grab the CSV.
- *
- * Two pinned sections ride above the topical groups when populated:
- *
- *   ★ Favorites      — reports the user has starred
- *   ⏱ Recently used  — last 5 reports they ran (any format)
- *
- * Both of those preferences live in localStorage (see ./usage.ts);
- * future server-side preference storage is a straight swap.
- *
- * Grouping is derived from the report `slug` — no backend change.
+ * Reports hub. Combines the canned report catalog with dedicated tabs for
+ * finalized/draft Watermain Break reports, Sewer Backup reports (with
+ * click-to-replay-on-map links), Maintenance Spend Rollups, and Shift Timesheets.
  */
 
 interface Group {
@@ -33,6 +27,16 @@ interface Group {
   iconKey: ReportIconKey;
   matchSlugs: string[];
 }
+
+const HUB_TABS: ReadonlyArray<{ id: ReportsHubTab; label: string }> = [
+  { id: "catalog", label: "All Reports" },
+  { id: "watermain-breaks", label: "Watermain Breaks" },
+  { id: "sewer-backups", label: "Sewer Backups" },
+  { id: "maintenance-rollup", label: "Maintenance Rollup" },
+  { id: "shift-timesheet", label: "Shift Timesheet" },
+];
+
+const VALID_TABS = new Set<ReportsHubTab>(HUB_TABS.map((t) => t.id));
 
 const GROUPS: Group[] = [
   {
@@ -44,10 +48,11 @@ const GROUPS: Group[] = [
   },
   {
     id: "operations",
-    label: "Operations",
-    description: "What the crews have been working on, and how fast.",
+    label: "Operations & Spend",
+    description:
+      "Work order throughput, breaks, internal vs. contracted spend, and CBA timesheets.",
     iconKey: "ops",
-    matchSlugs: ["wo-summary", "break-history"],
+    matchSlugs: ["wo-summary", "break-history", "maintenance-summary", "shift-timesheet"],
   },
   {
     id: "inspections",
@@ -72,10 +77,21 @@ function iconFor(slug: string): ReportIconKey {
 
 export function ReportsPage() {
   const { slug } = useParams<{ slug: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [filter, setFilter] = useState("");
   const query = useReportCatalog();
   const favs = useReportFavorites(slug);
   const runs = useReportLastRun(slug);
+
+  const rawTab = searchParams.get("tab") as ReportsHubTab | null;
+  const activeTab: ReportsHubTab = rawTab && VALID_TABS.has(rawTab) ? rawTab : "catalog";
+
+  function selectTab(next: ReportsHubTab) {
+    const updated = new URLSearchParams(searchParams);
+    if (next === "catalog") updated.delete("tab");
+    else updated.set("tab", next);
+    setSearchParams(updated, { replace: true });
+  }
 
   const filtered = useMemo(() => {
     if (!query.data) return [];
@@ -116,9 +132,9 @@ export function ReportsPage() {
   return (
     <div className="p-4 sm:p-8 space-y-6">
       <PageHeader
-        eyebrow="Analysis"
+        eyebrow="Analysis & Compliance"
         title="Reports"
-        caption="Canned reports across assets, work orders, and inspections. Run in-browser, or download as CSV / PDF."
+        caption="Incident reports with map replay, maintenance spend rollups, CBA shift timesheets, and canned operational exports."
         trailing={
           <input
             type="search"
@@ -131,56 +147,113 @@ export function ReportsPage() {
         }
       />
 
-      {query.isLoading && <LoadingState />}
-      {query.isError && (
-        <ErrorState message="Failed to load report catalog." retry={() => query.refetch()} />
+      <nav
+        role="tablist"
+        aria-label="Reports hub sections"
+        className="flex gap-2 overflow-x-auto border-b border-slate-800"
+      >
+        {HUB_TABS.map((t) => {
+          const isActive = activeTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => selectTab(t.id)}
+              className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
+                isActive
+                  ? "border-signal text-signal"
+                  : "border-transparent text-slate-400 hover:border-slate-700 hover:text-slate-100"
+              }`}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </nav>
+
+      {activeTab === "watermain-breaks" && (
+        <IncidentReportsPanel slug={slug ?? ""} kind="watermain_break" searchFilter={filter} />
       )}
 
-      {grouped.length === 0 && query.data && (
-        <p className="text-sm text-slate-400">No reports match "{filter}".</p>
+      {activeTab === "sewer-backups" && (
+        <IncidentReportsPanel slug={slug ?? ""} kind="sewer_backup" searchFilter={filter} />
       )}
 
-      {favoriteReports.length > 0 && (
-        <PinnedSection
-          label="Favorites"
-          icon="★"
-          accent="text-amber-300"
-          description="Reports you've starred for one-click access."
-        >
-          {favoriteReports.map((r) => (
-            <ReportCard key={r.slug} report={r} iconKey={iconFor(r.slug)} {...sharedCardProps} />
+      {activeTab === "maintenance-rollup" && <MaintenanceRollupPanel slug={slug ?? ""} />}
+
+      {activeTab === "shift-timesheet" && <ShiftTimesheetPanel slug={slug ?? ""} />}
+
+      {activeTab === "catalog" && (
+        <>
+          {query.isLoading && <LoadingState />}
+          {query.isError && (
+            <ErrorState message="Failed to load report catalog." retry={() => query.refetch()} />
+          )}
+
+          {grouped.length === 0 && query.data && (
+            <p className="text-sm text-slate-400">No reports match &quot;{filter}&quot;.</p>
+          )}
+
+          {favoriteReports.length > 0 && (
+            <PinnedSection
+              label="Favorites"
+              icon="★"
+              accent="text-amber-300"
+              description="Reports you've starred for one-click access."
+            >
+              {favoriteReports.map((r) => (
+                <ReportCard
+                  key={r.slug}
+                  report={r}
+                  iconKey={iconFor(r.slug)}
+                  {...sharedCardProps}
+                />
+              ))}
+            </PinnedSection>
+          )}
+
+          {recentReports.length > 0 && (
+            <PinnedSection
+              label="Recently used"
+              icon="⏱"
+              accent="text-cyan-100"
+              description="Reports you've opened from this device."
+            >
+              {recentReports.map((r) => (
+                <ReportCard
+                  key={r.slug}
+                  report={r}
+                  iconKey={iconFor(r.slug)}
+                  {...sharedCardProps}
+                />
+              ))}
+            </PinnedSection>
+          )}
+
+          {grouped.map(({ group, reports }) => (
+            <section key={group.id} className="space-y-3">
+              <header>
+                <h2 className="text-sm font-medium uppercase tracking-wide text-slate-300">
+                  {group.label}
+                </h2>
+                <p className="text-xs text-slate-400">{group.description}</p>
+              </header>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {reports.map((r) => (
+                  <ReportCard
+                    key={r.slug}
+                    report={r}
+                    iconKey={group.iconKey}
+                    {...sharedCardProps}
+                  />
+                ))}
+              </div>
+            </section>
           ))}
-        </PinnedSection>
+        </>
       )}
-
-      {recentReports.length > 0 && (
-        <PinnedSection
-          label="Recently used"
-          icon="⏱"
-          accent="text-cyan-100"
-          description="Reports you've opened from this device."
-        >
-          {recentReports.map((r) => (
-            <ReportCard key={r.slug} report={r} iconKey={iconFor(r.slug)} {...sharedCardProps} />
-          ))}
-        </PinnedSection>
-      )}
-
-      {grouped.map(({ group, reports }) => (
-        <section key={group.id} className="space-y-3">
-          <header>
-            <h2 className="text-sm font-medium uppercase tracking-wide text-slate-300">
-              {group.label}
-            </h2>
-            <p className="text-xs text-slate-400">{group.description}</p>
-          </header>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {reports.map((r) => (
-              <ReportCard key={r.slug} report={r} iconKey={group.iconKey} {...sharedCardProps} />
-            ))}
-          </div>
-        </section>
-      ))}
     </div>
   );
 }

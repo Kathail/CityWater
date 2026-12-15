@@ -5,6 +5,7 @@ const TABS = [
   { to: "users", label: "Users" },
   { to: "invitations", label: "Invitations" },
   { to: "crews", label: "Crews" },
+  { to: "contractors", label: "Contractors" },
   { to: "service-areas", label: "Service areas" },
   { to: "wo-templates", label: "WO templates" },
   { to: "asset-classes", label: "Asset classes" },

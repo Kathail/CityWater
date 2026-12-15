@@ -35,6 +35,11 @@ const AdminAuditLogPage = lazy(() =>
     default: m.AdminAuditLogPage,
   })),
 );
+const AdminContractorsPage = lazy(() =>
+  import("./features/admin/AdminContractorsPage").then((m) => ({
+    default: m.AdminContractorsPage,
+  })),
+);
 const AdminCrewsPage = lazy(() =>
   import("./features/admin/AdminCrewsPage").then((m) => ({
     default: m.AdminCrewsPage,
@@ -288,6 +293,7 @@ const router = createBrowserRouter(
           <Route path="users" element={lazyElement(<AdminUsersPage />)} />
           <Route path="invitations" element={lazyElement(<AdminInvitationsPage />)} />
           <Route path="crews" element={lazyElement(<AdminCrewsPage />)} />
+          <Route path="contractors" element={lazyElement(<AdminContractorsPage />)} />
           <Route path="service-areas" element={lazyElement(<AdminServiceAreasPage />)} />
           <Route path="wo-templates" element={lazyElement(<AdminWoTemplatesPage />)} />
           <Route path="tenant" element={lazyElement(<AdminTenantPage />)} />
