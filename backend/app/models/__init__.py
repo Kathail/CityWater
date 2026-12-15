@@ -41,6 +41,18 @@ from app.models.mixins import (
     TimestampMixin,
 )
 from app.models.pacp_code import PacpCode
+from app.models.scada_bacti import (
+    VALID_BACTI_CATEGORIES,
+    VALID_BACTI_SAMPLE_RESULTS,
+    VALID_BACTI_STATUSES,
+    VALID_SCADA_ALARM_SEVERITIES,
+    VALID_SCADA_ALARM_STATUSES,
+    VALID_SCADA_POINT_STATUSES,
+    VALID_SCADA_POINT_TYPES,
+    BactiSampleChecklist,
+    ScadaAlarm,
+    ScadaTelemetryPoint,
+)
 from app.models.schedule import SCHEDULE_KINDS, Schedule
 from app.models.sequence import TenantSequence
 from app.models.service_area import VALID_KINDS as SERVICE_AREA_VALID_KINDS
@@ -76,6 +88,9 @@ __all__ = [
     "SCHEDULE_KINDS",
     "SERVICE_AREA_VALID_KINDS",
     "VALID_ATTACHMENT_KINDS",
+    "VALID_BACTI_CATEGORIES",
+    "VALID_BACTI_SAMPLE_RESULTS",
+    "VALID_BACTI_STATUSES",
     "VALID_CALLER_NOTIF_CHANNELS",
     "VALID_CALLER_NOTIF_STATUSES",
     "VALID_CATEGORIES",
@@ -86,6 +101,10 @@ __all__ = [
     "VALID_INCIDENT_REPORT_TYPES",
     "VALID_LATERAL_SERVICE_TYPES",
     "VALID_PRIORITIES",
+    "VALID_SCADA_ALARM_SEVERITIES",
+    "VALID_SCADA_ALARM_STATUSES",
+    "VALID_SCADA_POINT_STATUSES",
+    "VALID_SCADA_POINT_TYPES",
     "VALID_STATUSES",
     "VALID_TYPES",
     "WO_ASSET_ROLES",
@@ -94,6 +113,7 @@ __all__ = [
     "AssetLink",
     "AuditLog",
     "AuditableMixin",
+    "BactiSampleChecklist",
     "CallerNotificationLog",
     "Comment",
     "Contractor",
@@ -112,6 +132,8 @@ __all__ = [
     "MaterialPreset",
     "PacpCode",
     "Role",
+    "ScadaAlarm",
+    "ScadaTelemetryPoint",
     "Schedule",
     "ServiceArea",
     "ServiceRequest",

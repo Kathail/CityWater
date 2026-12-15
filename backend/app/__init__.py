@@ -38,6 +38,7 @@ from app.api.pacp_codes import pacp_codes_bp
 from app.api.public_portal import public_portal_bp
 from app.api.reports import reports_bp
 from app.api.resolved import resolved_bp
+from app.api.scada_bacti import scada_bacti_bp
 from app.api.schedules import schedules_bp
 from app.api.search import search_bp
 from app.api.service_areas import service_areas_bp
@@ -199,6 +200,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     app.register_blueprint(map_overlays_bp)
     app.register_blueprint(admin_audit_bp)
     app.register_blueprint(water_quality_bp)
+    app.register_blueprint(scada_bacti_bp)
 
     from app.cli.geocode_tick import register as register_geocode_tick
     from app.cli.schedules_tick import register as register_schedules_tick
