@@ -199,7 +199,7 @@ describe("OroImpactCard", () => {
     const pdfLink = screen.getByRole("link", { name: /printable door-hanger pdf/i });
     expect(pdfLink).toHaveAttribute(
       "href",
-      expect.stringContaining("/api/v1/reports/door-hanger?asset_uid=WAT-MAIN-300&format=pdf"),
+      expect.stringContaining("/api/v1/assets/WAT-MAIN-300/door-hanger.pdf"),
     );
   });
 });

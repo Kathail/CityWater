@@ -201,7 +201,7 @@ export function PipeDefectDiagram({
                     setSelectedIdx(idx);
                   }
                 }}
-                className="cursor-pointer outline-none"
+                className="cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-signal"
               >
                 <line
                   x1={cx}

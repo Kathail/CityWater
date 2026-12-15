@@ -146,6 +146,7 @@ export function DoorHangerPrintSheet({ wo, open, onClose }: Props) {
       createDoorHangerPacket({
         wo_number: wo.wo_number,
         asset_uid: wo.asset_uid,
+        save_snapshot: false,
       }),
     enabled: open,
     retry: false,
@@ -175,7 +176,9 @@ export function DoorHangerPrintSheet({ wo, open, onClose }: Props) {
         {/* Screen-only toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950/60 px-3 py-2 print:hidden">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
-            <span>Ready for truck clipboard printing (`@media print` dark-ink-on-white).</span>
+            <span>
+              Ready for truck clipboard printing (high-contrast black-on-white print layout).
+            </span>
             {packetQuery.isFetching && (
               <span className="font-mono text-[11px] uppercase tracking-wider text-signal">
                 Syncing server packet…

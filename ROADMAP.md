@@ -35,7 +35,7 @@ Multi-tenant municipal asset and work management platform for water distribution
 - [x] 811 / Ontario One Call Locate Clearance Gating with audited supervisor emergency override
 
 ## Active Maintenance & Infra Polish
-- [ ] Live Testing UI Defect Fixes
+- [x] Live Testing UI Defect Fixes
 - [ ] Frontend Tooling Upgrade: ESLint 9 + `@typescript-eslint@8`
 - [ ] Production Operations Finalization: Railway `backend/railway.toml`, verify Railway `PostGIS` service health, `TRUSTED_PROXY_HOPS=2`, private networking, Railway Cron jobs (`schedules-tick`, `geocode-tick`), scheduled dependency audits
 

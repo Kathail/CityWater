@@ -311,11 +311,9 @@ export function doorHangerPdfUrl(
   options?: { spatial_fallback?: boolean; radius_m?: number },
 ): string {
   const params = new URLSearchParams();
-  params.set("asset_uid", assetUid);
-  params.set("format", "pdf");
   params.set("spatial_fallback", options?.spatial_fallback === false ? "false" : "true");
   if (options?.radius_m) params.set("radius_m", String(options.radius_m));
-  return `/api/v1/reports/door-hanger?${params.toString()}`;
+  return `/api/v1/assets/${encodeURIComponent(assetUid)}/door-hanger.pdf?${params.toString()}`;
 }
 
 export function getSewerClearingTrace(

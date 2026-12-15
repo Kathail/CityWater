@@ -134,7 +134,7 @@ describe("IncidentReportDrawer", () => {
     expect(JSON.parse(String(postCall?.[1]?.body))).toMatchObject({
       wo_number: "WO-2026-0101",
       asset_uid: "WM-TIM-0142",
-      mecp_category: "cat2",
+      mecp_category: "cat_2",
       break_type: "split",
       depressurization_occurred: true,
       finalize: true,

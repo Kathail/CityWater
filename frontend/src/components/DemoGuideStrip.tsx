@@ -86,16 +86,26 @@ export function DemoGuideStrip({ slug }: DemoGuideStripProps) {
 
   const handlePreviewBreakPdf = async () => {
     setBusyAction("pdf");
+    // Open tab synchronously inside click gesture so Safari/Edge/iPad popup blockers allow it.
+    const previewTab = window.open("", "_blank");
     try {
       const res = await listWatermainBreakReports();
       const reportNumber = res.items[0]?.report_number;
       if (reportNumber) {
-        window.open(watermainBreakReportPdfUrl(reportNumber), "_blank", "noopener,noreferrer");
+        const pdfUrl = watermainBreakReportPdfUrl(reportNumber);
+        if (previewTab && !previewTab.closed) {
+          previewTab.opener = null;
+          previewTab.location.href = pdfUrl;
+        } else {
+          window.open(pdfUrl, "_blank", "noopener,noreferrer");
+        }
         showToast({ message: `Opened ${reportNumber} PDF preview`, tone: "info" });
       } else {
+        if (previewTab && !previewTab.closed) previewTab.close();
         navigate(`/${encSlug}/reports`);
       }
     } catch {
+      if (previewTab && !previewTab.closed) previewTab.close();
       navigate(`/${encSlug}/reports`);
     } finally {
       setBusyAction(null);

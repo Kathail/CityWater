@@ -390,7 +390,7 @@ export function WorkOrderDetailPage() {
 
       {(wo.category === "main_break" ||
         wo.category === "flushing" ||
-        (wo.asset_uid ?? "").startsWith("WAT-")) && (
+        /^(WAT|WMAIN|HYD|VLV|SVC|MTR)-/i.test(wo.asset_uid ?? "")) && (
         <BactiChecklistCard
           mode="work-order"
           woNumber={wo.wo_number}

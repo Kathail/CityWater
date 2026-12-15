@@ -40,8 +40,8 @@ interface Props {
 }
 
 const MECP_CATEGORIES = [
-  { value: "cat1", label: "MECP Cat 1 · No Depressurization" },
-  { value: "cat2", label: "MECP Cat 2 · Depressurization / Risk" },
+  { value: "cat_1", label: "MECP Cat 1 · No Depressurization" },
+  { value: "cat_2", label: "MECP Cat 2 · Depressurization / Risk" },
 ] as const;
 
 const BREAK_TYPES = [
@@ -73,7 +73,6 @@ const PIPE_MATERIALS = ["CI", "DI", "PVC", "AC", "HDPE", "Copper"] as const;
 const SEWER_RESPONSIBILITY = [
   { value: "municipal_main", label: "Municipal Main" },
   { value: "private_lateral", label: "Private Lateral" },
-  { value: "shared", label: "Shared / Wye" },
   { value: "undetermined", label: "Undetermined" },
 ] as const;
 
@@ -125,7 +124,7 @@ export function IncidentReportDrawer({ wo, slug, open, onClose, readOnly, initia
   const [spawnedCctv, setSpawnedCctv] = useState<SpawnCctvResponse | null>(null);
 
   // Watermain break state
-  const [mecpCategory, setMecpCategory] = useState<string>("cat1");
+  const [mecpCategory, setMecpCategory] = useState<string>("cat_1");
   const [breakType, setBreakType] = useState<string>("circumferential");
   const [depressurization, setDepressurization] = useState<boolean>(false);
   const [boilWater, setBoilWater] = useState<boolean>(false);
@@ -173,7 +172,15 @@ export function IncidentReportDrawer({ wo, slug, open, onClose, readOnly, initia
     if (existing) {
       setActiveReport(existing);
       if (kind === "watermain_break") {
-        if (existing.mecp_category) setMecpCategory(existing.mecp_category);
+        if (existing.mecp_category) {
+          const normCat =
+            existing.mecp_category === "cat1"
+              ? "cat_1"
+              : existing.mecp_category === "cat2"
+                ? "cat_2"
+                : existing.mecp_category;
+          setMecpCategory(normCat);
+        }
         if (existing.break_type) setBreakType(existing.break_type);
         if (
           existing.depressurization_occurred !== undefined &&
@@ -312,9 +319,22 @@ export function IncidentReportDrawer({ wo, slug, open, onClose, readOnly, initia
       showToast({
         tone: "success",
         message: finalize
-          ? `Report ${saved.report_number} finalized and ready for PDF export.`
+          ? `Report ${saved.report_number} finalized — downloading PDF.`
           : `Draft report ${saved.report_number} saved.`,
       });
+      if (finalize && saved.report_number) {
+        const dlUrl =
+          kind === "watermain_break"
+            ? watermainBreakReportPdfUrl(saved.report_number)
+            : sewerBackupReportPdfUrl(saved.report_number);
+        const link = document.createElement("a");
+        link.href = dlUrl;
+        link.download = `${saved.report_number}.pdf`;
+        link.rel = "noopener noreferrer";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      }
     },
     onError: (err) => {
       if (isOfflineQueuedError(err)) {
@@ -484,7 +504,7 @@ export function IncidentReportDrawer({ wo, slug, open, onClose, readOnly, initia
                       disabled={formLocked}
                       onClick={() => {
                         setMecpCategory(opt.value);
-                        if (opt.value === "cat2") setDepressurization(true);
+                        if (opt.value === "cat_2") setDepressurization(true);
                       }}
                       className={chipClass(mecpCategory === opt.value)}
                     >
@@ -574,7 +594,7 @@ export function IncidentReportDrawer({ wo, slug, open, onClose, readOnly, initia
                     disabled={formLocked}
                     onChange={(e) => {
                       setDepressurization(e.target.checked);
-                      if (e.target.checked) setMecpCategory("cat2");
+                      if (e.target.checked) setMecpCategory("cat_2");
                     }}
                   />
                   <span>Depressurization occurred</span>

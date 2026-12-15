@@ -168,6 +168,8 @@ export interface DoorHangerPacket {
 export interface DoorHangerPacketRequest {
   wo_number?: string | null;
   asset_uid?: string | null;
+  save_snapshot?: boolean;
+  finalize?: boolean;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -207,11 +209,15 @@ export function updateWatermainBreakReport(
   reportNumber: string,
   patch: Partial<WatermainBreakReportInput>,
 ): Promise<IncidentReport> {
+  const { wo_number: _wo, asset_uid: _au, finalize: _fin, ...allowedPatch } = patch;
+  void _wo;
+  void _au;
+  void _fin;
   return apiJson<IncidentReport>(
     `/api/v1/reports/watermain-breaks/${encodeURIComponent(reportNumber)}`,
     {
       method: "PATCH",
-      body: JSON.stringify(patch),
+      body: JSON.stringify(allowedPatch),
     },
   );
 }
@@ -264,11 +270,15 @@ export function updateSewerBackupReport(
   reportNumber: string,
   patch: Partial<SewerBackupReportInput>,
 ): Promise<IncidentReport> {
+  const { wo_number: _wo, asset_uid: _au, finalize: _fin, ...allowedPatch } = patch;
+  void _wo;
+  void _au;
+  void _fin;
   return apiJson<IncidentReport>(
     `/api/v1/reports/sewer-backups/${encodeURIComponent(reportNumber)}`,
     {
       method: "PATCH",
-      body: JSON.stringify(patch),
+      body: JSON.stringify(allowedPatch),
     },
   );
 }
@@ -288,27 +298,78 @@ export function sewerBackupListDownloadUrl(format: "csv" | "pdf"): string {
   return `/api/v1/reports/sewer-backups?format=${encodeURIComponent(format)}`;
 }
 
-export function spawnSewerBackupCctv(
+export async function spawnSewerBackupCctv(
   reportNumber: string,
   input?: { notes?: string },
 ): Promise<SpawnCctvResponse> {
-  return apiJson<SpawnCctvResponse>(
+  const raw = await apiJson<Record<string, unknown>>(
     `/api/v1/reports/sewer-backups/${encodeURIComponent(reportNumber)}/spawn-cctv`,
     {
       method: "POST",
       body: JSON.stringify(input ?? {}),
     },
   );
+  const woObj =
+    raw.work_order && typeof raw.work_order === "object"
+      ? (raw.work_order as Record<string, unknown>)
+      : null;
+  return {
+    ...(raw as SpawnCctvResponse),
+    wo_number:
+      (raw.wo_number as string | undefined) ??
+      (raw.cctv_followup_wo_number as string | undefined) ??
+      (woObj?.wo_number as string | undefined),
+  };
 }
 
 /* -------------------------------------------------------------------------- */
 /* Locate Request Packet                                                      */
 /* -------------------------------------------------------------------------- */
 
-export function getLocateRequestPacket(woNumber: string): Promise<LocateRequestPacket> {
-  return apiJson<LocateRequestPacket>(
+function normalizeLocatePacket(raw: Record<string, unknown>): LocateRequestPacket {
+  const snap =
+    raw.report_snapshot && typeof raw.report_snapshot === "object"
+      ? (raw.report_snapshot as Record<string, unknown>)
+      : raw;
+  const crossList = Array.isArray(snap.cross_streets)
+    ? (snap.cross_streets as unknown[]).map((x) => String(x)).filter(Boolean)
+    : [];
+  const rawGps =
+    snap.coordinates ??
+    (snap.gps && typeof snap.gps === "object" ? (snap.gps as Record<string, unknown>) : null);
+  let coords: { lat: number; lon: number } | [number, number] | null = null;
+  if (Array.isArray(rawGps) && rawGps.length >= 2) {
+    coords = [Number(rawGps[0]), Number(rawGps[1])];
+  } else if (rawGps && typeof rawGps === "object") {
+    const gObj = rawGps as Record<string, unknown>;
+    const lat = Number(gObj.lat ?? gObj.latitude);
+    const lon = Number(gObj.lon ?? gObj.lng ?? gObj.longitude);
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      coords = { lat, lon };
+    }
+  }
+  return {
+    ...(snap as unknown as LocateRequestPacket),
+    wo_number: String(snap.wo_number ?? raw.wo_number ?? ""),
+    address: (snap.address ?? snap.street_address ?? null) as string | null,
+    cross_street: (snap.cross_street ?? (crossList.length > 0 ? crossList.join(" & ") : null)) as
+      | string
+      | null,
+    urgency: (snap.urgency ?? snap.locate_priority ?? null) as string | null,
+    work_description: (snap.work_description ?? snap.dig_type ?? null) as string | null,
+    excavation_depth_m: (snap.excavation_depth_m ?? snap.estimated_depth_m ?? null) as
+      | number
+      | string
+      | null,
+    coordinates: coords,
+  };
+}
+
+export async function getLocateRequestPacket(woNumber: string): Promise<LocateRequestPacket> {
+  const raw = await apiJson<Record<string, unknown>>(
     `/api/v1/work-orders/${encodeURIComponent(woNumber)}/locate-request?format=json`,
   );
+  return normalizeLocatePacket(raw);
 }
 
 export async function getLocateRequestPlainText(woNumber: string): Promise<string> {
@@ -326,22 +387,30 @@ export function locateRequestPdfUrl(woNumber: string): string {
   return `/api/v1/work-orders/${encodeURIComponent(woNumber)}/locate-request?format=pdf`;
 }
 
-export function saveLocateRequestPacket(
+export async function saveLocateRequestPacket(
   woNumber: string,
   input?: {
     provider?: string | null;
     ticket_number?: string | null;
     excavation_depth_m?: number | null;
+    estimated_depth_m?: number | null;
     notes?: string | null;
   },
 ): Promise<LocateRequestPacket> {
-  return apiJson<LocateRequestPacket>(
+  const payload: Record<string, unknown> = {};
+  if (input?.provider !== undefined) payload.provider = input.provider;
+  if (input?.ticket_number !== undefined) payload.ticket_number = input.ticket_number;
+  const depth = input?.estimated_depth_m ?? input?.excavation_depth_m;
+  if (depth !== undefined && depth !== null) payload.estimated_depth_m = depth;
+  if (input?.notes !== undefined) payload.notes = input.notes;
+  const raw = await apiJson<Record<string, unknown>>(
     `/api/v1/work-orders/${encodeURIComponent(woNumber)}/locate-request`,
     {
       method: "POST",
-      body: JSON.stringify(input ?? {}),
+      body: JSON.stringify(payload),
     },
   );
+  return normalizeLocatePacket(raw);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -356,11 +425,133 @@ export function assetDoorHangerPdfUrl(assetUid: string): string {
   return `/api/v1/assets/${encodeURIComponent(assetUid)}/door-hanger.pdf`;
 }
 
-export function createDoorHangerPacket(input: DoorHangerPacketRequest): Promise<DoorHangerPacket> {
-  return apiJson<DoorHangerPacket>("/api/v1/reports/door-hanger-packet", {
+function normalizeDoorHangerPacket(raw: Record<string, unknown>): DoorHangerPacket {
+  const snap =
+    raw.report_snapshot && typeof raw.report_snapshot === "object"
+      ? (raw.report_snapshot as Record<string, unknown>)
+      : raw;
+  const iso =
+    snap.isolation && typeof snap.isolation === "object"
+      ? (snap.isolation as Record<string, unknown>)
+      : snap;
+  const impact =
+    iso.impact && typeof iso.impact === "object" ? (iso.impact as Record<string, unknown>) : iso;
+
+  const rawAddresses = (
+    Array.isArray(snap.addresses)
+      ? snap.addresses
+      : Array.isArray(iso.affected_addresses)
+        ? iso.affected_addresses
+        : Array.isArray(impact.affected_addresses)
+          ? impact.affected_addresses
+          : []
+  ) as Array<Record<string, unknown> | string>;
+
+  const addresses: DoorHangerAddressRow[] = rawAddresses.map((row) =>
+    typeof row === "string"
+      ? { address: row }
+      : {
+          address: String(row.address ?? row.full_address ?? ""),
+          unit_count: typeof row.unit_count === "number" ? row.unit_count : null,
+          estimated_occupants:
+            typeof row.estimated_occupants === "number" ? row.estimated_occupants : null,
+          occupancy_type: (row.occupancy_type as string | null) ?? null,
+          critical_facility: Boolean(row.critical_facility ?? row.critical_facility_tag),
+          critical_tag: (row.critical_tag ?? row.critical_facility_tag ?? null) as string | null,
+          lateral_uid: (row.lateral_uid as string | null) ?? null,
+          curb_stop_tie_notes: (row.curb_stop_tie_notes ?? row.tie_notes ?? null) as string | null,
+        },
+  );
+
+  const rawValves = (
+    Array.isArray(snap.valves_closed)
+      ? snap.valves_closed
+      : Array.isArray(iso.valves_to_close)
+        ? iso.valves_to_close
+        : Array.isArray(iso.isolation_valves)
+          ? iso.isolation_valves
+          : []
+  ) as Array<Record<string, unknown> | string>;
+
+  const valves_closed: DoorHangerValve[] = rawValves.map((v) =>
+    typeof v === "string"
+      ? { asset_uid: v }
+      : {
+          asset_uid: String(v.asset_uid ?? ""),
+          street: (v.street ?? null) as string | null,
+          address: (v.address ?? v.address_cached ?? null) as string | null,
+          tie_notes: (v.tie_notes ?? null) as string | null,
+          turns: (v.turns as number | string | null) ?? null,
+          diameter_mm: (v.diameter_mm as number | string | null) ?? null,
+          status: (v.status as string | null) ?? null,
+        },
+  );
+
+  const rawCritical = (
+    Array.isArray(snap.critical_facilities)
+      ? snap.critical_facilities
+      : Array.isArray(impact.critical_facilities)
+        ? impact.critical_facilities
+        : []
+  ) as Array<Record<string, unknown> | string>;
+
+  const critical_facilities: DoorHangerCriticalFacility[] = rawCritical.map((c) =>
+    typeof c === "string"
+      ? { address: c }
+      : {
+          address: String(c.address ?? c.full_address ?? ""),
+          name: (c.name as string | null) ?? null,
+          tag: (c.tag ?? c.critical_facility_tag ?? null) as string | null,
+          occupancy_type: (c.occupancy_type as string | null) ?? null,
+          units: typeof c.units === "number" ? c.units : null,
+        },
+  );
+
+  const rawHydrants = (
+    Array.isArray(snap.out_of_service_hydrants)
+      ? snap.out_of_service_hydrants
+      : Array.isArray(iso.affected_hydrants)
+        ? iso.affected_hydrants
+        : []
+  ) as Array<Record<string, unknown> | string>;
+
+  const out_of_service_hydrants = rawHydrants
+    .map((h) => (typeof h === "string" ? h : String(h.asset_uid ?? "")))
+    .filter(Boolean);
+
+  return {
+    wo_number: (snap.wo_number ?? raw.wo_number ?? null) as string | null,
+    asset_uid: (snap.asset_uid ?? raw.asset_uid ?? null) as string | null,
+    title: (snap.title ?? null) as string | null,
+    isolated_block: (snap.isolated_block ?? snap.address ?? null) as string | null,
+    district: (snap.district ?? null) as string | null,
+    generated_at: (snap.generated_at ?? raw.created_at ?? new Date().toISOString()) as string,
+    estimated_people_affected:
+      typeof impact.estimated_people_affected === "number"
+        ? impact.estimated_people_affected
+        : null,
+    buildings_affected:
+      typeof impact.buildings_affected === "number" ? impact.buildings_affected : addresses.length,
+    units_affected: typeof impact.units_affected === "number" ? impact.units_affected : null,
+    out_of_service_hydrants,
+    valves_closed,
+    critical_facilities,
+    addresses,
+  };
+}
+
+export async function createDoorHangerPacket(
+  input: DoorHangerPacketRequest,
+): Promise<DoorHangerPacket> {
+  const payload = {
+    save_snapshot: false,
+    ...input,
+  };
+  const raw = await apiJson<Record<string, unknown>>("/api/v1/reports/door-hanger-packet", {
     method: "POST",
-    body: JSON.stringify(input),
+    body: JSON.stringify(payload),
   });
+  return normalizeDoorHangerPacket(raw);
 }
 
 /* -------------------------------------------------------------------------- */

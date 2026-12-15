@@ -188,7 +188,7 @@ export function CommentComposer({
         onChange={(e) => setBody(e.target.value)}
         rows={3}
         placeholder="Add a comment…"
-        className="block w-full rounded-md border border-slate-700 bg-slate-950/60 px-3 py-2 text-base text-slate-100 placeholder-slate-400 focus:border-signal focus:outline-none focus:ring-1 focus:ring-signal/60"
+        className="block w-full rounded-md border border-slate-700 bg-slate-950/60 px-3 py-2 text-base text-slate-100 placeholder-slate-400 focus:border-signal focus:outline-2 focus:outline-offset-2 focus:outline-transparent focus:ring-1 focus:ring-signal/60"
       />
 
       {task && <ChecklistDraft task={task} taskData={taskData ?? {}} onPick={applySuggestion} />}
@@ -234,7 +234,7 @@ export function CommentComposer({
             value={assetQuery}
             onChange={(e) => setAssetQuery(e.target.value)}
             placeholder="Type asset UID, material, manufacturer…"
-            className="block w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder-slate-400 focus:border-signal focus:outline-none focus:ring-1 focus:ring-signal/60"
+            className="block w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder-slate-400 focus:border-signal focus:outline-2 focus:outline-offset-2 focus:outline-transparent focus:ring-1 focus:ring-signal/60"
             autoFocus
           />
           <div className="flex flex-wrap gap-2">
