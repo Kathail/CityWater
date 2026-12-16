@@ -672,7 +672,7 @@ describe("PlannerWorkspacePage", () => {
 
     // Route Clusters: can preview, cannot commit
     await user.click(screen.getByRole("tab", { name: /route clusters/i }));
-    await user.click(screen.getByRole("button", { name: /preview clusters/i }));
+    await user.click(await screen.findByRole("button", { name: /preview clusters/i }));
     await waitFor(() => {
       expect(screen.getByText("North Timmins Hydrants #1")).toBeInTheDocument();
     });
