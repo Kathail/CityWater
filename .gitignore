@@ -44,8 +44,10 @@ marketing/dist/
 *.swo
 *~
 
-# Local AI assistant settings
+# Local AI assistant settings & roadmaps
 .claude/
+gemini-code-*.md
+citywater_agy_phases.md
 
 # Internal / non-public docs & audit reports (kept locally, not published)
 docs/HANDOFF.md
