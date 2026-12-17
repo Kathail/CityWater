@@ -3,6 +3,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { Modal } from "../../components/Modal";
+import { isOfflineQueuedError } from "../../lib/apiClient";
+import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
 import { useAssetClasses } from "../assets/hooks";
 import { createAsset, type AssetOut } from "../assets/api";
@@ -37,7 +39,17 @@ export function AddAssetDialog({ coords, onClose, onCreated }: Props) {
       queryClient.invalidateQueries({ queryKey: ["tile-layers"] });
       onCreated(asset);
     },
-    onError: (err) => setErrorMessage(translateApiError(err)),
+    onError: (err) => {
+      if (isOfflineQueuedError(err)) {
+        showToast({
+          tone: "info",
+          message: "Asset creation saved offline: will sync when you reconnect.",
+        });
+        onClose();
+        return;
+      }
+      setErrorMessage(translateApiError(err));
+    },
   });
 
   function onSubmit(e: FormEvent) {

@@ -9,6 +9,7 @@ import {
   type HydrantBagStatus,
   unbagHydrant,
 } from "../../lib/oroApi";
+import { isOfflineQueuedError } from "../../lib/apiClient";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
 
@@ -77,7 +78,18 @@ export function HydrantBagControl({ assetUid, bagged, bagStatus, canEdit, onUpda
         },
       });
     },
-    onError: (err) => setError(translateApiError(err)),
+    onError: (err) => {
+      if (isOfflineQueuedError(err)) {
+        setError(null);
+        setShowDetails(false);
+        showToast({
+          tone: "info",
+          message: `${assetUid} status update saved offline: will sync when you reconnect.`,
+        });
+        return;
+      }
+      setError(translateApiError(err));
+    },
   });
 
   const unbagMutation = useMutation({
@@ -117,7 +129,18 @@ export function HydrantBagControl({ assetUid, bagged, bagStatus, canEdit, onUpda
         },
       });
     },
-    onError: (err) => setError(translateApiError(err)),
+    onError: (err) => {
+      if (isOfflineQueuedError(err)) {
+        setError(null);
+        setShowDetails(false);
+        showToast({
+          tone: "info",
+          message: `${assetUid} status update saved offline: will sync when you reconnect.`,
+        });
+        return;
+      }
+      setError(translateApiError(err));
+    },
   });
 
   const busy = bagMutation.isPending || unbagMutation.isPending;

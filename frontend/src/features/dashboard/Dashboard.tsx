@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
@@ -63,7 +63,7 @@ export function Dashboard({ user, tenant }: Props) {
       : defaultTab;
 
   const dash = useQuery<DashboardResponse, Error>({
-    queryKey: ["dashboard"],
+    queryKey: ["dashboard", tenant.slug, user.id],
     queryFn: getDashboard,
     refetchInterval: 60_000,
     refetchIntervalInBackground: false,
@@ -176,15 +176,49 @@ function DashboardGrid({
       (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData,
     );
   const [mapReady, setMapReady] = useState(false);
+  const mapSlotRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (mapReady || saveData) return;
-    if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
-      const id = window.requestIdleCallback(() => setMapReady(true), { timeout: 250 });
-      return () => window.cancelIdleCallback(id);
+
+    let idleId: number | null = null;
+    let timerId: number | null = null;
+    const scheduleReady = (timeoutMs: number) => {
+      if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
+        idleId = window.requestIdleCallback(() => setMapReady(true), { timeout: timeoutMs });
+      } else {
+        timerId = window.setTimeout(() => setMapReady(true), timeoutMs);
+      }
+    };
+
+    const el = mapSlotRef.current;
+    if (typeof IntersectionObserver === "function" && el) {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            observer.disconnect();
+            scheduleReady(120);
+          }
+        },
+        { rootMargin: "200px" },
+      );
+      observer.observe(el);
+      return () => {
+        observer.disconnect();
+        if (idleId !== null && typeof window.cancelIdleCallback === "function") {
+          window.cancelIdleCallback(idleId);
+        }
+        if (timerId !== null) window.clearTimeout(timerId);
+      };
     }
-    const id = window.setTimeout(() => setMapReady(true), 250);
-    return () => window.clearTimeout(id);
+
+    scheduleReady(250);
+    return () => {
+      if (idleId !== null && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
   }, [mapReady, saveData]);
 
   return (
@@ -198,7 +232,7 @@ function DashboardGrid({
         <div className="dash-area-readout">
           <CockpitGauges data={data} slug={slug} tab={tab} />
         </div>
-        <div className="dash-area-center space-y-4">
+        <div ref={mapSlotRef} className="dash-area-center space-y-4">
           {mapReady ? (
             <ErrorBoundary>
               <Suspense

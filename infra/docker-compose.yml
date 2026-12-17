@@ -54,26 +54,6 @@ services:
       timeout: 5s
       retries: 5
 
-  # Local-dev only! Production serves MVT tiles exclusively through the
-  # authenticated, tenant-scoped backend endpoint (/api/v1/tiles/...).
-  pg_tileserv:
-    image: pramsey/pg_tileserv:v1.0.9
-    depends_on:
-      postgres:
-        condition: service_healthy
-    environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-citywater}:${POSTGRES_PASSWORD:-citywater}@postgres:5432/${POSTGRES_DB:-citywater}
-    ports:
-      - "127.0.0.1:7800:7800"
-    volumes:
-      - ./pg_tileserv.toml:/config/pg_tileserv.toml:ro
-    command: ["/app/pg_tileserv", "--config", "/config/pg_tileserv.toml"]
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q -O - http://localhost:7800/index.json || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
 volumes:
   postgres_data:
   redis_data:

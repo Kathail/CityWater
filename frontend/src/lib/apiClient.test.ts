@@ -274,5 +274,39 @@ describe("apiClient", () => {
       vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
       await expect(apiFetch("/api/v1/reports")).rejects.toThrow("offline");
     });
+
+    it("rejects with AbortError on aborted GET even when IDB cache has an entry", async () => {
+      setActiveSessionOwner({ tenantSlug: "acme", userId: 1 });
+      vi.stubGlobal("navigator", { onLine: true });
+      await cacheAssetResponse("/api/v1/assets", { items: [{ asset_uid: "HYD-1" }] });
+
+      const controller = new AbortController();
+      const abortErr = new DOMException("The operation was aborted.", "AbortError");
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(abortErr));
+      controller.abort();
+
+      await expect(apiFetch("/api/v1/assets", { signal: controller.signal })).rejects.toMatchObject({
+        name: "AbortError",
+      });
+    });
+
+    it("allows field-operator mutation paths in isQueueablePath while blocking auth/invitations", () => {
+      expect(isQueueablePath("/api/v1/gis/laterals/12")).toBe(true);
+      expect(isQueueablePath("/api/v1/water-quality/readings")).toBe(true);
+      expect(isQueueablePath("/api/v1/field/me/profile")).toBe(true);
+      expect(isQueueablePath("/api/v1/auth/login")).toBe(false);
+      expect(isQueueablePath("/api/v1/invitations/accept")).toBe(false);
+    });
+
+    it("isolates cached responses by (tenantSlug, userId)", async () => {
+      vi.stubGlobal("navigator", { onLine: true });
+      setActiveSessionOwner({ tenantSlug: "acme", userId: 1 });
+      await cacheAssetResponse("/api/v1/assets", { items: [{ asset_uid: "HYD-1" }] });
+
+      setActiveSessionOwner({ tenantSlug: "acme", userId: 2 });
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+
+      await expect(apiFetch("/api/v1/assets")).rejects.toThrow("offline");
+    });
   });
 });

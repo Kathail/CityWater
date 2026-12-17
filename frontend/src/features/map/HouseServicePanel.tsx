@@ -9,6 +9,7 @@ import {
   type GisServiceLateral,
   updateServiceLateral,
 } from "../../lib/gisApi";
+import { isOfflineQueuedError } from "../../lib/apiClient";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
 
@@ -311,6 +312,15 @@ function LateralCard({
       }
     },
     onError: (err) => {
+      if (isOfflineQueuedError(err)) {
+        setEditing(false);
+        setSaveError(null);
+        showToast({
+          tone: "info",
+          message: `Saved ${isWater ? "curb stop" : "cleanout"} tie notes offline: will sync when you reconnect.`,
+        });
+        return;
+      }
       setSaveError(translateApiError(err));
     },
   });

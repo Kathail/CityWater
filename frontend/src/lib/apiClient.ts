@@ -23,6 +23,8 @@ const OFFLINE_READ_CACHE_PATTERNS = [
   /^\/api\/v1\/assets\/(?!export(?:$|\?))[^/?#]+(?:\/history)?($|\?)/,
   /^\/api\/v1\/work-orders($|\?|\/[^/?#]+(?:\/(?:resolved|comments))?($|\?))/,
   /^\/api\/v1\/task-definitions($|\?|\/[^/?#]+($|\?))/,
+  /^\/api\/v1\/material-presets($|\?)/,
+  /^\/api\/v1\/inspections($|\?|\/[^/?#]+($|\?))/,
 ];
 
 const MAX_QUEUED_ATTACHMENT_BYTES = 25 * 1024 * 1024; // matches backend MAX_CONTENT_LENGTH
@@ -90,6 +92,11 @@ const QUEUEABLE_PATH_PREFIXES = [
   "/api/v1/links",
   "/api/v1/schedules",
   "/api/v1/daily-assignments",
+  "/api/v1/water-quality",
+  "/api/v1/gis/laterals",
+  "/api/v1/field/me/profile",
+  "/api/v1/dispatch/crews",
+  "/api/v1/dispatch/handoffs",
 ];
 
 export function isQueueablePath(path: string): boolean {
@@ -239,19 +246,25 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     ) {
       window.dispatchEvent(new CustomEvent("citywater:unauthorized"));
     }
-    const tenantSlug = getActiveSessionOwner()?.tenantSlug;
-    if (response.ok && tenantSlug && isCacheableOfflineGet(method, path)) {
+    const owner = getActiveSessionOwner();
+    if (response.ok && owner && isCacheableOfflineGet(method, path)) {
       // Fire-and-forget tenant-scoped cache write so we don't slow the happy path.
       response
         .clone()
         .json()
-        .then((payload) => cacheAssetResponse(path, payload, tenantSlug))
+        .then((payload) => cacheAssetResponse(path, payload, owner.tenantSlug, owner.userId))
         .catch(() => {
           /* non-JSON response, ignore */
         });
     }
     return response;
   } catch (err) {
+    if (
+      (typeof DOMException !== "undefined" && err instanceof DOMException && err.name === "AbortError") ||
+      (err instanceof Error && err.name === "AbortError")
+    ) {
+      throw err;
+    }
     // Lie-fi / genuine network failure (fetch threw TypeError, not an intentional AbortError).
     if (err instanceof TypeError) {
       reportNetworkFailure();
@@ -281,9 +294,9 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     }
 
     // Network error on a cacheable read → serve from tenant-scoped IDB if we have it.
-    const tenantSlug = getActiveSessionOwner()?.tenantSlug;
-    if (tenantSlug && isCacheableOfflineGet(method, path)) {
-      const cached = await readAssetResponse(path, tenantSlug);
+    const owner = getActiveSessionOwner();
+    if (owner && isCacheableOfflineGet(method, path)) {
+      const cached = await readAssetResponse(path, owner.tenantSlug, owner.userId);
       if (cached !== null) {
         return new Response(JSON.stringify(cached), {
           status: 200,

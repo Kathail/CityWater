@@ -7,6 +7,7 @@ import {
   type PhotoStage,
   type StampedPhotoMetadata,
   buildStampedPhotoFilename,
+  normalizeFieldPhotoFile,
   uploadStampedFieldPhoto,
 } from "../../lib/fieldOpsApi";
 import { showToast } from "../../lib/toast";
@@ -76,10 +77,11 @@ export function FieldCameraButton({
 
     setErrorMessage(null);
     setUploadingStage(stage);
+    const preparedFile = await normalizeFieldPhotoFile(file);
     const resolvedCoords = coords ?? (await getBestEffortCoords());
     const capturedAt = new Date();
     const { metadata: previewMeta } = buildStampedPhotoFilename({
-      file,
+      file: preparedFile,
       stage,
       assetUid,
       address,
@@ -90,7 +92,7 @@ export function FieldCameraButton({
     try {
       const { attachment, metadata } = await uploadStampedFieldPhoto({
         woNumber,
-        file,
+        file: preparedFile,
         stage,
         assetUid,
         address,

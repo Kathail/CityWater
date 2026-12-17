@@ -257,7 +257,7 @@ function TenantShellContent() {
   const canExportTimesheet =
     isAdmin || user.roles.some((r) => r.code === "supervisor" || r.code === "tech") || isReadonly;
 
-  const showFieldChrome = isOperationalFieldRoute(location.pathname, encodedSlug);
+  const showFieldChrome = canMutateField && isOperationalFieldRoute(location.pathname, encodedSlug);
   const isMapWorkspace = isMapWorkspaceRoute(location.pathname, encodedSlug);
   const shortcutLabel = detectApplePlatform() ? "⌘K" : "Ctrl K";
 
@@ -408,7 +408,11 @@ function TenantShellContent() {
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-950 text-slate-100">
+    <div
+      className={`${
+        isMapWorkspace ? "h-dvh overflow-hidden" : "min-h-screen"
+      } flex flex-col bg-slate-950 text-slate-100`}
+    >
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded focus:bg-slate-900 focus:px-3 focus:py-2 focus:text-sm focus:text-signal focus:ring-2 focus:ring-signal"
@@ -552,7 +556,9 @@ function TenantShellContent() {
         <main
           id="main-content"
           tabIndex={-1}
-          className={`flex flex-1 min-h-0 flex-col overflow-auto bg-slate-950 outline-none print:overflow-visible ${
+          className={`flex flex-1 min-h-0 flex-col ${
+            isMapWorkspace ? "overflow-hidden" : "overflow-auto"
+          } bg-slate-950 outline-none print:overflow-visible ${
             fieldMode ? "field-main-pad print:pb-0" : ""
           }`}
         >

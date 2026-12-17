@@ -275,6 +275,7 @@ async function runDrain(): Promise<DrainResult> {
 
   let replayed = 0;
   let conflict = 0;
+  let csrfRefreshed = false;
 
   for (const m of ownerQueued) {
     if (m.id === undefined) continue;
@@ -306,12 +307,30 @@ async function runDrain(): Promise<DrainResult> {
       // Read the CSRF cookie afresh in case the session rotated.
       const csrf = readCsrfCookie();
       if (csrf) headers["X-CSRFToken"] = csrf;
-      const resp = await fetch(m.url, {
+      let resp = await fetch(m.url, {
         method: m.method,
         headers,
         body,
         credentials: "include",
       });
+      let prefetchedErrorMessage: string | null = null;
+      if (resp.status === 400 && !csrfRefreshed) {
+        const errText = await extractErrorMessage(resp);
+        if (/csrf/i.test(errText)) {
+          csrfRefreshed = true;
+          await fetch("/api/v1/auth/me", { credentials: "include" }).catch(() => null);
+          const refreshedCsrf = readCsrfCookie();
+          if (refreshedCsrf) headers["X-CSRFToken"] = refreshedCsrf;
+          resp = await fetch(m.url, {
+            method: m.method,
+            headers,
+            body,
+            credentials: "include",
+          });
+        } else {
+          prefetchedErrorMessage = errText;
+        }
+      }
       if (resp.ok) {
         await db.delete("mutations", m.id);
         replayed += 1;
@@ -326,8 +345,22 @@ async function runDrain(): Promise<DrainResult> {
           window.dispatchEvent(new CustomEvent("citywater:unauthorized"));
         }
         break;
-      } else if (resp.status >= 400 && resp.status < 500) {
+      } else if (resp.status === 408 || resp.status === 429) {
         const errorMessage = await extractErrorMessage(resp);
+        const nextAttempts = m.attempts + 1;
+        const nextStatus: MutationStatus = nextAttempts >= MAX_ATTEMPTS ? "failed" : "queued";
+        await updateRecord(m.id, {
+          status: nextStatus,
+          inFlightSince: undefined,
+          errorStatus: resp.status,
+          errorMessage,
+          attempts: nextAttempts,
+        });
+        if (resp.status === 429) {
+          break;
+        }
+      } else if (resp.status >= 400 && resp.status < 500) {
+        const errorMessage = prefetchedErrorMessage ?? (await extractErrorMessage(resp));
         await updateRecord(m.id, {
           status: "conflict",
           inFlightSince: undefined,

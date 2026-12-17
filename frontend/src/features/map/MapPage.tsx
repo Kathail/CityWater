@@ -2877,13 +2877,7 @@ export function MapPage() {
   }
 
   return (
-    <div
-      className={
-        fieldMode
-          ? "relative flex h-[calc(100dvh-11rem-env(safe-area-inset-bottom,0px))] min-h-[24rem] flex-1 overflow-hidden"
-          : "relative flex h-[calc(100dvh-6.25rem)] min-h-[28rem] flex-1 overflow-hidden md:h-[calc(100dvh-2.25rem)]"
-      }
-    >
+    <div className="relative flex min-h-[24rem] flex-1 overflow-hidden">
       <h1 className="sr-only">Map</h1>
       <LayerPanel
         layers={tileLayersQuery.data ?? []}

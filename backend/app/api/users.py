@@ -160,7 +160,7 @@ def get_me():
     """Self-serve profile read. Available to any authenticated user —
     operators land here from `/<tenant>/profile` to view/edit their own
     contact info and notification preferences without admin help."""
-    user = db.session.get(User, current_user.id)
+    user = db.session.scalar(select(User).where(User.id == current_user.id))
     if not user:
         raise NotFoundError("user not found")
     return jsonify(_user_payload(user))
@@ -168,12 +168,13 @@ def get_me():
 
 @users_bp.patch("/me")
 @login_required
+@require_roles("admin", "supervisor", "tech", "intake")
 def update_me():
     """Self-serve profile edit — operators can change name/phone/title/
     default area/notify flag. Excludes role + active state (admin-only)
     and employee_number (audit-trail safety; only admins can change it)."""
     data = _validate(UserSelfUpdate, request.get_json(silent=True) or {})
-    user = db.session.get(User, current_user.id)
+    user = db.session.scalar(select(User).where(User.id == current_user.id))
     if not user:
         raise NotFoundError("user not found")
 
@@ -182,6 +183,12 @@ def update_me():
     # profile UI send `default_area_id: null`; the `is not None` form
     # silently dropped that update.
     fields_set = data.model_fields_set
+    if (
+        "full_name" in fields_set
+        or "title" in fields_set
+        or "phone" in fields_set
+    ):
+        _guard_demo_admin(user, action="modify")
     if "full_name" in fields_set and data.full_name is not None:
         user.full_name = data.full_name
     if "phone" in fields_set:
@@ -254,6 +261,8 @@ def update_user(user_uid: str):
     # `is not None` check we used earlier conflates both cases — so
     # an admin couldn't unset employee_number, default_area_id, etc.
     fields_set = data.model_fields_set
+    if "full_name" in fields_set and data.full_name != user.full_name:
+        _guard_demo_admin(user, action="modify")
     if "full_name" in fields_set and data.full_name is not None:
         user.full_name = data.full_name
     if "phone" in fields_set:

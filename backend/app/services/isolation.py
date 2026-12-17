@@ -432,6 +432,47 @@ def _to_summary(asset: Asset, *, distance_m: float | None = None) -> AssetSummar
     )
 
 
+def _light_summary_from_row(row: Any) -> AssetSummary:
+    """Build an AssetSummary without querying or deserializing geometry."""
+    attrs = row.attrs if isinstance(row.attrs, dict) else {}
+    inop, reason = _valve_inoperability(row.class_code, row.status, attrs)
+    return AssetSummary(
+        id=row.id,
+        asset_uid=row.asset_uid,
+        class_code=row.class_code,
+        status=row.status,
+        address_cached=row.address_cached,
+        condition=row.condition,
+        criticality=row.criticality,
+        diameter_mm=row.diameter_mm,
+        distance_m=None,
+        geometry=None,
+        tie_notes=row.tie_notes,
+        operable=not inop,
+        inoperable_reason=reason,
+        turns_to_close=_resolve_turns_to_close(row.class_code, row.diameter_mm, attrs),
+        bagged=bool(attrs.get("bagged")),
+    )
+
+
+def _attach_geometries(
+    result: IsolationTraceResult,
+    geom_by_id: dict[int, dict[str, Any] | None],
+) -> IsolationTraceResult:
+    """Attach hydrated GeoJSON geometries only to reached trace nodes."""
+    return replace(
+        result,
+        target=replace(result.target, geometry=geom_by_id.get(result.target.id)),
+        isolation_valves=[replace(s, geometry=geom_by_id.get(s.id)) for s in result.isolation_valves],
+        skipped_valves=[replace(s, geometry=geom_by_id.get(s.id)) for s in result.skipped_valves],
+        affected_hydrants=[
+            replace(s, geometry=geom_by_id.get(s.id)) for s in result.affected_hydrants
+        ],
+        affected_mains=[replace(s, geometry=geom_by_id.get(s.id)) for s in result.affected_mains],
+        other_affected=[replace(s, geometry=geom_by_id.get(s.id)) for s in result.other_affected],
+    )
+
+
 def _isolated_water_main_ids(result: IsolationTraceResult) -> list[int]:
     ids: list[int] = []
     if result.target.class_code in MAIN_CLASS_CODES:
@@ -558,8 +599,21 @@ def run_isolation_trace(
         for a, b in edges:
             node_ids.add(a)
             node_ids.add(b)
-        assets = db.session.scalars(select(Asset).where(Asset.id.in_(node_ids))).all()
-        assets_by_id = {a.id: _to_summary(a) for a in assets}
+        light_rows = db.session.execute(
+            select(
+                Asset.id,
+                Asset.asset_uid,
+                Asset.class_code,
+                Asset.status,
+                Asset.address_cached,
+                Asset.condition,
+                Asset.criticality,
+                Asset.diameter_mm,
+                Asset.tie_notes,
+                Asset.attrs,
+            ).where(Asset.id.in_(node_ids))
+        ).all()
+        assets_by_id = {row.id: _light_summary_from_row(row) for row in light_rows}
 
         expanded = trace_isolation_zone(
             start_asset_id=target_asset.id,
@@ -568,6 +622,25 @@ def run_isolation_trace(
             skip_inoperable_valves=skip_inoperable_valves,
             bypass_valve_ids=bypass_set,
         )
+        reached_ids: set[int] = {expanded.target.id}
+        for group in (
+            expanded.isolation_valves,
+            expanded.skipped_valves,
+            expanded.affected_hydrants,
+            expanded.affected_mains,
+            expanded.other_affected,
+        ):
+            for s in group:
+                reached_ids.add(s.id)
+
+        geom_rows = db.session.execute(
+            select(Asset.id, Asset.geom).where(Asset.id.in_(reached_ids))
+        ).all()
+        geom_by_id = {
+            row.id: (wkb_to_geojson(row.geom) if row.geom is not None else None)
+            for row in geom_rows
+        }
+        expanded = _attach_geometries(expanded, geom_by_id)
         affected_addresses = _fetch_affected_water_addresses(_isolated_water_main_ids(expanded))
         critical_facilities = _build_critical_facility_alerts(affected_addresses)
 

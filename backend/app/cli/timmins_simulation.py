@@ -3876,6 +3876,9 @@ def simulate_timmins_year(
     )
 
     db.session.commit()
+    from app.services.gis import purge_tenant_gis_cache
+
+    purge_tenant_gis_cache(tenant.id)
     return counts
 
 

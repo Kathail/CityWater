@@ -25,7 +25,7 @@ from app.services.redis_client import get_redis_client
 logger = logging.getLogger(__name__)
 
 AUTOCOMPLETE_TTL_SECONDS = 24 * 60 * 60
-MVT_TTL_SECONDS = 60 * 60
+MVT_TTL_SECONDS = 900
 STREETS_MVT_MIN_ZOOM = 10
 SERVICES_MVT_MIN_ZOOM = 15
 MAX_AUTOCOMPLETE_CACHE_LIMIT = 12
@@ -50,19 +50,43 @@ def _get_redis_client() -> Any | None:
     return get_redis_client(decode_responses=False)
 
 
+def _get_tile_cache_version(client: Any, tenant_id: int, namespace: str) -> int:
+    """Return current integer tile cache version for `(tenant_id, namespace)`, defaulting to 0."""
+    if client is None:
+        return 0
+    try:
+        raw = client.get(f"cw:gis:{tenant_id}:ver:{namespace}")
+        return int(raw) if raw is not None else 0
+    except Exception:
+        logger.debug("Redis tile version read error for tenant %s (%s)", tenant_id, namespace, exc_info=True)
+        return 0
+
+
+def _bump_tile_cache_version(tenant_id: int, namespace: str) -> int:
+    """Atomically increment tile cache version for O(1) invalidation."""
+    client = _get_redis_client()
+    if client is None:
+        return 0
+    try:
+        return int(client.incr(f"cw:gis:{tenant_id}:ver:{namespace}"))
+    except Exception:
+        logger.warning("Failed to bump Redis tile version (%s) for tenant %s", namespace, tenant_id, exc_info=True)
+        return 0
+
+
 def purge_tenant_gis_cache(tenant_id: int) -> int:
     """Delete all `cw:gis:{tenant_id}:*` keys in Redis via non-blocking SCAN."""
     return _purge_redis_pattern(f"cw:gis:{tenant_id}:*", tenant_id=tenant_id)
 
 
 def purge_tenant_services_tile_cache(tenant_id: int) -> int:
-    """Delete `cw:gis:{tenant_id}:svc:*` tile cache keys after lateral edits."""
-    return _purge_redis_pattern(f"cw:gis:{tenant_id}:svc:*", tenant_id=tenant_id)
+    """Bump `cw:gis:{tenant_id}:ver:svc` in O(1) to invalidate service tile cache keys."""
+    return _bump_tile_cache_version(tenant_id, "svc")
 
 
 def purge_tenant_assets_tile_cache(tenant_id: int) -> int:
-    """Delete `cw:gis:{tenant_id}:ast:*` tile cache keys after asset mutations."""
-    return _purge_redis_pattern(f"cw:gis:{tenant_id}:ast:*", tenant_id=tenant_id)
+    """Bump `cw:gis:{tenant_id}:ver:ast` in O(1) to invalidate asset tile cache keys."""
+    return _bump_tile_cache_version(tenant_id, "ast")
 
 
 def _purge_redis_pattern(pattern: str, *, tenant_id: int) -> int:
@@ -422,8 +446,9 @@ def resolve_local_address(
 
 def get_assets_tile_pbf(*, tenant_id: int, z: int, x: int, y: int) -> bytes:
     """Return cached or freshly generated Mapbox Vector Tile for tenant `asset` layer."""
-    cache_key = f"cw:gis:{tenant_id}:ast:{z}:{x}:{y}"
     client = _get_redis_client()
+    ver = _get_tile_cache_version(client, tenant_id, "ast")
+    cache_key = f"cw:gis:{tenant_id}:ast:v{ver}:{z}:{x}:{y}"
     if client is not None:
         try:
             cached = client.get(cache_key)
@@ -492,8 +517,9 @@ def get_services_tile_pbf(*, tenant_id: int, z: int, x: int, y: int) -> bytes:
     if z < SERVICES_MVT_MIN_ZOOM:
         return b""
 
-    cache_key = f"cw:gis:{tenant_id}:svc:{z}:{x}:{y}"
     client = _get_redis_client()
+    ver = _get_tile_cache_version(client, tenant_id, "svc")
+    cache_key = f"cw:gis:{tenant_id}:svc:v{ver}:{z}:{x}:{y}"
     if client is not None:
         try:
             cached = client.get(cache_key)

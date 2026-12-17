@@ -49,7 +49,7 @@ PERMISSIONS_POLICY = ", ".join(
         # Field PWAs need geolocation + camera (photo capture w/ EXIF).
         "geolocation=(self)",
         "camera=(self)",
-        "microphone=()",
+        "microphone=(self)",
         "payment=()",
         "usb=()",
         "interest-cohort=()",

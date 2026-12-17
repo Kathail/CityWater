@@ -333,6 +333,60 @@ function inferImageExtension(file: File): string {
 }
 
 /**
+ * Transcodes HEIC/HEIF photos or downscales oversized images to a JPEG
+ * (<= maxDimension px on the longest side) before offline queuing or upload.
+ * Falls back to the original file in non-DOM/JSDOM environments or on decode error.
+ */
+export async function normalizeFieldPhotoFile(file: File, maxDimension = 2048): Promise<File> {
+  const isHeic = /heic|heif/i.test(file.type) || /\.(heic|heif)$/i.test(file.name);
+  const isSupportedPassthrough =
+    (file.type === "image/jpeg" || file.type === "image/png" || file.type === "image/webp") &&
+    !isHeic &&
+    file.size <= 1_500_000;
+
+  if (
+    isSupportedPassthrough ||
+    typeof createImageBitmap !== "function" ||
+    typeof document === "undefined"
+  ) {
+    return file;
+  }
+
+  try {
+    const bitmap = await createImageBitmap(file);
+    try {
+      const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height, 1));
+      const width = Math.max(1, Math.round(bitmap.width * scale));
+      const height = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        return file;
+      }
+      ctx.drawImage(bitmap, 0, 0, width, height);
+
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((result) => resolve(result), "image/jpeg", 0.85),
+      );
+      if (!blob) {
+        return file;
+      }
+      const baseName = file.name.replace(/\.[^.]+$/, "") || "field-photo";
+      return new File([blob], `${baseName}.jpg`, {
+        type: "image/jpeg",
+        lastModified: file.lastModified,
+      });
+    } finally {
+      bitmap.close?.();
+    }
+  } catch {
+    return file;
+  }
+}
+
+/**
  * Builds a clean, allowlist-safe filename containing the before/after tag,
  * asset UID, capture timestamp, GPS coordinates, and street address while
  * keeping the original image binary bytes intact for backend magic-byte checks.

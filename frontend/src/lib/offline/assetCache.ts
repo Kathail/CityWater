@@ -3,18 +3,26 @@ import { getActiveSessionOwner } from "./sessionOwner";
 
 const MAX_ENTRIES = 512;
 
-function resolveTenantKey(url: string, tenantSlug?: string): { slug: string; key: string } | null {
-  const slug = tenantSlug ?? getActiveSessionOwner()?.tenantSlug;
+function resolveTenantKey(
+  url: string,
+  tenantSlug?: string,
+  userId?: number,
+): { slug: string; key: string } | null {
+  const owner = getActiveSessionOwner();
+  const slug = tenantSlug ?? owner?.tenantSlug;
   if (!slug) return null;
-  return { slug, key: `${slug}::${url}` };
+  const uid = userId ?? (owner?.tenantSlug === slug ? owner.userId : undefined);
+  const key = uid !== undefined ? `${slug}::${uid}::${url}` : `${slug}::${url}`;
+  return { slug, key };
 }
 
 export async function cacheAssetResponse(
   url: string,
   payload: unknown,
   tenantSlug?: string,
+  userId?: number,
 ): Promise<void> {
-  const resolved = resolveTenantKey(url, tenantSlug);
+  const resolved = resolveTenantKey(url, tenantSlug, userId);
   if (!resolved) return;
 
   const db = await getDB();
@@ -35,8 +43,12 @@ export async function cacheAssetResponse(
   }
 }
 
-export async function readAssetResponse(url: string, tenantSlug?: string): Promise<unknown | null> {
-  const resolved = resolveTenantKey(url, tenantSlug);
+export async function readAssetResponse(
+  url: string,
+  tenantSlug?: string,
+  userId?: number,
+): Promise<unknown | null> {
+  const resolved = resolveTenantKey(url, tenantSlug, userId);
   if (!resolved) return null;
 
   const db = await getDB();

@@ -539,3 +539,23 @@ def test_non_lead_crew_member_visibility_across_endpoints(app, client, tenant, a
     out_search = client.get("/api/v1/search?q=Valve").get_json()
     assert out_search["work_orders"] == []
     assert out_search["inspections"] == []
+
+
+def test_strip_non_gps_exif_transposes_orientation_tag_6() -> None:
+    import io
+
+    from PIL import Image
+
+    from app.services.exif import strip_non_gps_exif
+
+    img = Image.new("RGB", (100, 50), color=(255, 0, 0))
+    exif = img.getexif()
+    exif[274] = 6  # Orientation: Rotate 90 CW
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", exif=exif)
+    buf.seek(0)
+
+    stripped_bytes = strip_non_gps_exif(buf)
+    with Image.open(io.BytesIO(stripped_bytes)) as out_img:
+        assert out_img.size == (50, 100)
+        assert len(out_img.getexif()) == 0

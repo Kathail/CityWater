@@ -102,4 +102,46 @@ describe("LoginPage", () => {
       expect(screen.getByRole("alert")).toHaveTextContent(/invalid/i);
     });
   });
+
+  it("uses passwordless /api/v1/auth/demo-session when clicking Try the demo", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          user: {
+            id: 2,
+            user_uid: "demo-1",
+            email: "admin@demo.citywater.io",
+            full_name: "Demo Admin",
+            phone: null,
+            is_active: true,
+            last_login_at: null,
+            created_at: "",
+            updated_at: "",
+            roles: ["admin"],
+          },
+          tenant: {
+            id: 2,
+            name: "Demo City",
+            slug: "demo",
+            settings: {},
+            created_at: "",
+            updated_at: "",
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderLogin();
+    await userEvent.click(screen.getByRole("button", { name: /try the demo/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("tenant-home")).toBeInTheDocument();
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/auth/demo-session",
+      expect.objectContaining({ method: "POST", credentials: "include" }),
+    );
+  });
 });

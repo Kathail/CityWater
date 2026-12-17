@@ -10,6 +10,7 @@ import {
   OREG_170_MIN_FREE_CHLORINE_MG_L,
   type WaterQualityReadingOut,
 } from "../../lib/oroApi";
+import { isOfflineQueuedError } from "../../lib/apiClient";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
 
@@ -86,6 +87,17 @@ export function QuickResidualModal({ open, assetUid, assetAddress, onClose, onLo
       }
       onLogged?.(reading);
       resetAndClose();
+    },
+    onError: (err) => {
+      if (isOfflineQueuedError(err)) {
+        showToast({
+          tone: "info",
+          message: `Residual for ${assetUid} saved offline: will sync when you reconnect.`,
+        });
+        resetAndClose();
+        return;
+      }
+      setValidationError(translateApiError(err));
     },
   });
 
@@ -293,7 +305,9 @@ export function QuickResidualModal({ open, assetUid, assetAddress, onClose, onLo
             <Alert>{validationError}</Alert>
           </div>
         )}
-        {mutation.isError && <Alert>{translateApiError(mutation.error)}</Alert>}
+        {mutation.isError && !isOfflineQueuedError(mutation.error) && (
+          <Alert>{translateApiError(mutation.error)}</Alert>
+        )}
 
         <div className="flex items-center justify-end gap-2 border-t border-dashed border-slate-800 pt-3">
           <Button variant="ghost" onClick={resetAndClose} disabled={mutation.isPending}>

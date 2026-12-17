@@ -679,6 +679,7 @@ def _load_asset_compliance_rows(
     class_code: str | None = None,
     regulatory_framework: str | None = None,
     as_of: datetime | None = None,
+    include_coords: bool = False,
 ) -> list[dict[str, Any]]:
     now = as_of or datetime.now(UTC)
 
@@ -691,6 +692,10 @@ def _load_asset_compliance_rows(
             )
         ).all()
     )
+    rules_by_class: dict[str, list[Any]] = defaultdict(list)
+    for r in rules:
+        if r.is_active and r.deleted_at is None:
+            rules_by_class[r.class_code].append(r)
 
     active_asset_filters = [
         Asset.tenant_id == tenant_id,
@@ -700,18 +705,25 @@ def _load_asset_compliance_rows(
     if class_code:
         active_asset_filters.append(Asset.class_code == class_code)
 
-    asset_stmt = (
-        select(
-            Asset.id,
-            Asset.asset_uid,
-            Asset.class_code,
-            Asset.attrs,
-            Asset.install_date,
-            Asset.address_cached,
-            AssetClass.name.label("class_name"),
-            func.ST_X(func.ST_Centroid(Asset.geom)).label("lon"),
-            func.ST_Y(func.ST_Centroid(Asset.geom)).label("lat"),
+    asset_columns: list[Any] = [
+        Asset.id,
+        Asset.asset_uid,
+        Asset.class_code,
+        Asset.attrs,
+        Asset.install_date,
+        Asset.address_cached,
+        AssetClass.name.label("class_name"),
+    ]
+    if include_coords:
+        asset_columns.extend(
+            [
+                func.ST_X(func.ST_Centroid(Asset.geom)).label("lon"),
+                func.ST_Y(func.ST_Centroid(Asset.geom)).label("lat"),
+            ]
         )
+
+    asset_stmt = (
+        select(*asset_columns)
         .outerjoin(AssetClass, Asset.class_code == AssetClass.code)
         .where(*active_asset_filters)
         .order_by(Asset.asset_uid.asc())
@@ -782,7 +794,7 @@ def _load_asset_compliance_rows(
 
     evaluated: list[dict[str, Any]] = []
     for row in asset_rows:
-        rule, source = resolve_effective_pm_rule(row.class_code, row.attrs, rules)
+        rule, source = resolve_effective_pm_rule(row.class_code, row.attrs, rules_by_class.get(row.class_code, ()))
         if rule is None:
             continue
         fw = rule.regulatory_framework or "internal"
@@ -803,8 +815,8 @@ def _load_asset_compliance_rows(
                 "class_code": row.class_code,
                 "class_name": row.class_name or row.class_code,
                 "address": row.address_cached,
-                "lon": float(row.lon) if row.lon is not None else None,
-                "lat": float(row.lat) if row.lat is not None else None,
+                "lon": float(row.lon) if include_coords and row.lon is not None else None,
+                "lat": float(row.lat) if include_coords and row.lat is not None else None,
                 "rule_id": rule.id,
                 "rule_name": rule.name,
                 "rule_source": source,
@@ -932,6 +944,7 @@ def preview_route_clusters(
         class_code=class_code,
         regulatory_framework=regulatory_framework,
         as_of=as_of,
+        include_coords=True,
     )
 
     if status_filter == "overdue":

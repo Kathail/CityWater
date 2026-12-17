@@ -200,7 +200,7 @@ def test_sanitize_embed_photo_accepts_png_and_rejects_svg():
     out = sanitize_embed_photo(png)
     assert out is not None
     clean_bytes, w, h = out
-    assert clean_bytes.startswith(b"\x89PNG")
+    assert clean_bytes.startswith(b"\xff\xd8")
     assert w == 64 and h == 48
 
     assert sanitize_embed_photo(b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>') is None
@@ -213,7 +213,11 @@ def test_pdf_renderers_escape_markup_and_embed_photos(monkeypatch):
 
     png_bytes = _make_png_bytes((220, 40, 40), (120, 80))
 
-    monkeypatch.setattr(incident_pdfs, "fetch_attachment_bytes", lambda key: png_bytes if "present" in key else None)
+    monkeypatch.setattr(
+        incident_pdfs,
+        "fetch_attachment_bytes",
+        lambda key, **_kw: png_bytes if "present" in key else None,
+    )
 
     now = datetime(2026, 6, 15, 14, 30, tzinfo=UTC)
     evil_str = '<img src="http://169.254.169.254/latest"/> <script>alert(1)</script> & Co.'
@@ -310,7 +314,7 @@ def test_pdf_renderers_escape_markup_and_embed_photos(monkeypatch):
     assert rl_config.trustedHosts == []
 
     # Verify PDF without photo is smaller than PDF with embedded PNG bytes
-    monkeypatch.setattr(incident_pdfs, "fetch_attachment_bytes", lambda key: None)
+    monkeypatch.setattr(incident_pdfs, "fetch_attachment_bytes", lambda key, **_kw: None)
     wmb_pdf_no_photo = render_watermain_break_pdf(
         report_number="WMB-2026-0001",
         status="finalized",
@@ -400,3 +404,30 @@ def test_pdf_renderers_escape_markup_and_embed_photos(monkeypatch):
         report_number="DHP-2026-0001",
     )
     assert dh_pdf.startswith(b"%PDF-")
+
+
+def test_fetch_attachment_bytes_rejects_cross_tenant_key(monkeypatch) -> None:
+    from app.services import storage
+    from app.services.incident_pdfs import fetch_attachment_bytes
+
+    def _fail_client():
+        raise AssertionError("S3 client should not be called for cross-tenant key")
+
+    monkeypatch.setattr(storage, "_client", _fail_client)
+    assert fetch_attachment_bytes("tenants/999/work-orders/1/a.jpg", tenant_id=1) is None
+
+
+def test_sanitize_embed_photo_produces_compact_jpeg() -> None:
+    import io
+
+    from PIL import Image
+
+    from app.services.incident_pdfs import sanitize_embed_photo
+
+    buf = io.BytesIO()
+    Image.new("RGBA", (200, 100), (10, 20, 30, 128)).save(buf, format="PNG")
+    result = sanitize_embed_photo(buf.getvalue())
+    assert result is not None
+    jpeg_bytes, width, height = result
+    assert jpeg_bytes[:2] == b"\xff\xd8"
+    assert (width, height) == (200, 100)

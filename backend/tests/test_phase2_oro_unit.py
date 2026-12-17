@@ -448,3 +448,101 @@ def test_trace_isolation_zone_interactive_bypass_valve_ids():
         IsolationDispatchCreate(bypass_valve_ids=[-2])
     with pytest.raises(ValidationError):
         IsolationDispatchCreate(bypass_valve_ids=list(range(1, 52)))
+
+
+def test_light_summary_and_attach_geometries_hydrates_only_reached_nodes() -> None:
+    """Two-stage O(1) geometry hydration preserves operability, turns, delta, and reached geoms."""
+    from types import SimpleNamespace
+
+    from app.services.isolation import (
+        _attach_geometries,
+        _light_summary_from_row,
+        trace_isolation_zone,
+    )
+
+    rows = [
+        SimpleNamespace(
+            id=1,
+            asset_uid="MAIN-1",
+            class_code="WAT_MAIN",
+            status="active",
+            address_cached="100 Main St",
+            condition="good",
+            criticality="high",
+            diameter_mm=200,
+            tie_notes=None,
+            attrs={},
+        ),
+        SimpleNamespace(
+            id=2,
+            asset_uid="VLV-OP",
+            class_code="WAT_VLV",
+            status="active",
+            address_cached="102 Main St",
+            condition="good",
+            criticality="medium",
+            diameter_mm=200,
+            tie_notes="3m N of curb",
+            attrs={"turns_to_close": 16, "bagged": True},
+        ),
+        SimpleNamespace(
+            id=3,
+            asset_uid="VLV-INOP",
+            class_code="WAT_VLV",
+            status="active",
+            address_cached="98 Main St",
+            condition="poor",
+            criticality="high",
+            diameter_mm=150,
+            tie_notes=None,
+            attrs={"operable": False, "inoperable_reason": "seized"},
+        ),
+        SimpleNamespace(
+            id=4,
+            asset_uid="VLV-OUTER",
+            class_code="WAT_VLV",
+            status="active",
+            address_cached="90 Main St",
+            condition="good",
+            criticality="medium",
+            diameter_mm=150,
+            tie_notes=None,
+            attrs={},
+        ),
+        SimpleNamespace(
+            id=5,
+            asset_uid="UNREACHED-MAIN",
+            class_code="WAT_MAIN",
+            status="active",
+            address_cached="999 Far Rd",
+            condition="good",
+            criticality="low",
+            diameter_mm=100,
+            tie_notes=None,
+            attrs={},
+        ),
+    ]
+    assets_by_id = {r.id: _light_summary_from_row(r) for r in rows}
+    assert all(s.geometry is None for s in assets_by_id.values())
+    assert assets_by_id[2].operable is True
+    assert assets_by_id[2].turns_to_close == 16
+    assert assets_by_id[2].bagged is True
+    assert assets_by_id[3].operable is False
+    assert assets_by_id[3].inoperable_reason == "operable:false"
+
+    edges = [(1, 2), (1, 3), (3, 4), (4, 5)]
+    traced = trace_isolation_zone(start_asset_id=1, edges=edges, assets_by_id=assets_by_id)
+    assert traced.blast_radius_delta["triggered"] is True
+    assert traced.blast_radius_delta["skipped_valve_count"] == 1
+
+    geom_by_id = {
+        1: {"type": "LineString", "coordinates": [[-79.38, 43.65], [-79.37, 43.65]]},
+        2: {"type": "Point", "coordinates": [-79.38, 43.65]},
+        3: {"type": "Point", "coordinates": [-79.39, 43.65]},
+        4: {"type": "Point", "coordinates": [-79.40, 43.65]},
+    }
+    hydrated = _attach_geometries(traced, geom_by_id)
+    assert hydrated.target.geometry == geom_by_id[1]
+    assert [v.geometry for v in hydrated.isolation_valves] == [geom_by_id[2], geom_by_id[4]]
+    assert [v.geometry for v in hydrated.skipped_valves] == [geom_by_id[3]]
+    assert assets_by_id[5].geometry is None

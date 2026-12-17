@@ -376,6 +376,15 @@
     margin-left: 0.35rem;
     font-weight: 600;
   }
+  .mobile-menu .menu-label-open {
+    display: none;
+  }
+  .mobile-menu[open] .menu-label-closed {
+    display: none;
+  }
+  .mobile-menu[open] .menu-label-open {
+    display: inline;
+  }
 }
 
 @media (pointer: coarse) {

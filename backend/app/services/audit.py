@@ -13,11 +13,21 @@ from app.models.mixins import AuditableMixin
 
 _PENDING_KEY = "_pending_audit_entries"
 _NEVER_AUDIT_FIELDS: set[str] = {"password_hash", "token_hash"}
+_REDACTED_JSON_KEYS: frozenset[str] = frozenset(
+    {"scada_webhook_secret", "password_hash", "token_hash"}
+)
 
 
 def _serialize(value: Any) -> Any:
     if value is None:
         return None
+    if isinstance(value, dict):
+        return {
+            k: ("[REDACTED]" if k in _REDACTED_JSON_KEYS else _serialize(v))
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [_serialize(v) for v in value]
     if hasattr(value, "isoformat"):
         return value.isoformat()
     # PostGIS geometries → GeoJSON
@@ -80,10 +90,20 @@ def _current_user_id() -> int | None:
     return getattr(g, "audit_user_id", None)
 
 
+def _resolve_obj_tenant_id(obj: Any, fallback_tenant_id: int | None) -> int | None:
+    if type(obj).__name__ == "Tenant":
+        return getattr(obj, "id", None)
+    tid = getattr(obj, "tenant_id", None)
+    if tid is not None:
+        return int(tid)
+    return int(fallback_tenant_id) if fallback_tenant_id is not None else None
+
+
 @event.listens_for(Session, "before_flush")
 def _capture_pending(session: Session, _flush_context, _instances) -> None:
     pending: list[dict[str, Any]] = session.info.setdefault(_PENDING_KEY, [])
     user_id = _current_user_id()
+    req_tenant_id = getattr(g, "tenant_id", None) if has_request_context() else None
     ip, ua = _request_meta()
 
     for obj in list(session.new):
@@ -95,6 +115,7 @@ def _capture_pending(session: Session, _flush_context, _instances) -> None:
                     "before": None,
                     "after": _state_dict(obj),
                     "user_id": user_id,
+                    "tenant_id": req_tenant_id,
                     "ip": ip,
                     "user_agent": ua,
                 }
@@ -115,6 +136,7 @@ def _capture_pending(session: Session, _flush_context, _instances) -> None:
                 "before": before,
                 "after": after,
                 "user_id": user_id,
+                "tenant_id": req_tenant_id,
                 "ip": ip,
                 "user_agent": ua,
             }
@@ -129,6 +151,7 @@ def _capture_pending(session: Session, _flush_context, _instances) -> None:
                     "before": _state_dict(obj),
                     "after": None,
                     "user_id": user_id,
+                    "tenant_id": req_tenant_id,
                     "ip": ip,
                     "user_agent": ua,
                 }
@@ -145,7 +168,7 @@ def _emit_pending(session: Session, _flush_context) -> None:
         obj = entry["obj"]
         new_entries.append(
             AuditLog(
-                tenant_id=getattr(obj, "tenant_id", None),
+                tenant_id=_resolve_obj_tenant_id(obj, entry.get("tenant_id")),
                 user_id=entry["user_id"],
                 entity_type=type(obj).__name__,
                 entity_id=str(getattr(obj, "id", "") or ""),

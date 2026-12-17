@@ -1,0 +1,16 @@
+# syntax=docker/dockerfile:1.7
+FROM postgres:16-alpine
+
+RUN apk add --no-cache \
+        age \
+        aws-cli \
+        bash \
+        ca-certificates \
+        python3 \
+    && adduser -D -u 10001 backupuser
+
+WORKDIR /backup
+COPY --chmod=0755 backup.sh /backup/backup.sh
+
+USER backupuser
+ENTRYPOINT ["/backup/backup.sh"]

@@ -340,6 +340,7 @@ def soft_delete_task_definition(td_id: int):
 
 @task_definitions_bp.post("/<string:code>/match")
 @login_required
+@require_roles("admin", "supervisor", "tech", "readonly", "intake")
 def match_task_definition(code: str):
     """Match the supplied source/payload to a task. The `code` route arg
     is decorative for client-side caching — the actual match is by
@@ -358,6 +359,7 @@ def match_task_definition(code: str):
 
 @task_definitions_bp.post("/<string:code>/validate")
 @login_required
+@require_roles("admin", "supervisor", "tech", "readonly", "intake")
 def validate_task_data(code: str):
     td = db.session.scalar(
         select(TaskDefinition).where(

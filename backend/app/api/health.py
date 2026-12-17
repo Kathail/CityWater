@@ -29,16 +29,14 @@ def healthz():
         db.session.rollback()
         db_status = "error"
         status_code = 503
-    return (
-        jsonify(
-            {
-                "db": db_status,
-                "version": settings.effective_git_sha,
-                "environment": settings.environment,
-            }
-        ),
-        status_code,
+    expose_details = settings.environment in {"development", "test"} or (
+        bool(current_user and current_user.is_authenticated) and "admin" in user_roles(current_user)
     )
+    payload: dict[str, str] = {"db": db_status}
+    if expose_details:
+        payload["version"] = settings.effective_git_sha
+        payload["environment"] = settings.environment
+    return jsonify(payload), status_code
 
 
 @health_bp.get("/healthz/deep")

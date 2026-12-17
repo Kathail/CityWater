@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from flask_login import current_user, login_required
 from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy.orm.attributes import flag_modified
 
-from app.errors import NotFoundError, ValidationError
+from app.errors import ForbiddenError, NotFoundError, ValidationError
 from app.extensions import db
 from app.models import Tenant
 from app.schemas.field_ops import CbaRulesRead, CbaRulesUpdate
@@ -37,6 +37,16 @@ def _get_current_tenant() -> Tenant:
     return tenant
 
 
+def _guard_not_demo_tenant(tenant: Tenant) -> None:
+    settings = current_app.config["SETTINGS"]
+    demo_slug = (settings.demo_tenant_slug or "").strip().lower()
+    if demo_slug and tenant.slug.lower() == demo_slug:
+        raise ForbiddenError(
+            "tenant settings cannot be modified in the public demo sandbox",
+            code="demo_tenant_protected",
+        )
+
+
 @tenant_bp.get("")
 @login_required
 def get_tenant():
@@ -53,6 +63,7 @@ def update_tenant():
         raise ValidationError(str(e.errors())) from e
 
     tenant = _get_current_tenant()
+    _guard_not_demo_tenant(tenant)
     if data.name is not None:
         tenant.name = data.name
     if data.settings is not None:
@@ -75,6 +86,7 @@ def update_tenant():
 def get_cba_rules():
     """Return resolved CBA shift rules for the authenticated tenant."""
     tenant = _get_current_tenant()
+    _guard_not_demo_tenant(tenant)
     rules = resolve_cba_rules(tenant.settings)
     return jsonify(CbaRulesRead.model_validate(rules.to_dict()).model_dump(mode="json"))
 
@@ -90,6 +102,7 @@ def update_cba_rules():
         raise ValidationError(str(e.errors())) from e
 
     tenant = _get_current_tenant()
+    _guard_not_demo_tenant(tenant)
     before = resolve_cba_rules(tenant.settings).to_dict()
     merged = dict(before)
 

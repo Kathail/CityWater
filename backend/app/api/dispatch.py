@@ -78,6 +78,7 @@ from app.services.permissions import (
     user_roles,
     visible_work_order_clause,
 )
+from app.services.sms import is_sms_enabled_for_tenant, send_caller_update_sms
 from app.services.sse import publish_tenant_event, stream_tenant_events
 from app.services.wo_number import next_wo_number
 
@@ -809,7 +810,8 @@ def assign_nearest_crew(sr_number: str):
 def get_caller_templates():
     """Return available resident SMS/email notification templates."""
     items = [CallerTemplateRead.model_validate(t).model_dump(mode="json") for t in list_caller_templates()]
-    return jsonify({"items": items})
+    tenant_slug = db.session.scalar(select(Tenant.slug).where(Tenant.id == current_user.tenant_id))
+    return jsonify({"items": items, "sms_enabled": is_sms_enabled_for_tenant(tenant_slug)})
 
 
 @dispatch_bp.get("/service-requests/<string:sr_number>/notifications")
@@ -899,7 +901,22 @@ def notify_sr_caller(sr_number: str):
             )
             delivery_status = "failed"
     else:
-        logger.info("sms[stdout] sr=%s to=%s template=%s", sr.sr_number, recipient, data.template_code)
+        tenant_slug = db.session.scalar(select(Tenant.slug).where(Tenant.id == current_user.tenant_id))
+        if not is_sms_enabled_for_tenant(tenant_slug):
+            raise ValidationError(
+                "SMS delivery is not configured for this utility; use email notification",
+                code="sms_not_configured",
+            )
+        try:
+            send_caller_update_sms(to=recipient, body=body, tenant_slug=tenant_slug)
+        except Exception:
+            logger.warning(
+                "caller sms failed sr=%s recipient=%s",
+                sr.sr_number,
+                recipient,
+                exc_info=True,
+            )
+            delivery_status = "failed"
 
     now = datetime.now(UTC)
     log_row = CallerNotificationLog(

@@ -18,6 +18,7 @@ import json
 import logging
 import queue
 import threading
+import uuid
 from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
@@ -26,14 +27,17 @@ from typing import Any
 
 from flask import current_app, has_app_context
 
+from app.services.redis_client import get_redis_client
+
 logger = logging.getLogger(__name__)
 
 _SUBSCRIBER_QUEUE_MAX = 200
+_PROCESS_ORIGIN_ID = uuid.uuid4().hex
 _lock = threading.Lock()
 _subscribers: dict[int, set[queue.Queue[str]]] = defaultdict(set)
 
-_redis_lock = threading.Lock()
-_redis_clients: dict[str, Any] = {}
+_bridge_lock = threading.Lock()
+_active_bridges: dict[tuple[str, int], threading.Event] = {}
 
 
 def tenant_channel(tenant_id: int) -> str:
@@ -47,13 +51,10 @@ def _configured_redis_url() -> str:
     return (getattr(settings, "redis_url", "") or "").strip()
 
 
-def _get_redis_client(redis_url: str) -> Any | None:
-    if not redis_url:
-        return None
-    with _redis_lock:
-        client = _redis_clients.get(redis_url)
-        if client is not None:
-            return client
+def _connect_redis(redis_url: str | None) -> tuple[Any | None, bool]:
+    """Return `(client, should_close)` using shared pool when `redis_url is None`."""
+    if redis_url is None:
+        return get_redis_client(decode_responses=True), False
     try:
         import redis
 
@@ -63,12 +64,10 @@ def _get_redis_client(redis_url: str) -> Any | None:
             socket_connect_timeout=1.0,
             socket_timeout=1.0,
         )
+        return client, True
     except Exception:
         logger.debug("sse: unable to construct redis client for %s", redis_url, exc_info=True)
-        return None
-    with _redis_lock:
-        _redis_clients[redis_url] = client
-    return client
+        return None, False
 
 
 def _enqueue_nowait(q: queue.Queue[str], payload: str) -> None:
@@ -151,22 +150,32 @@ def publish_tenant_event(
     if not url:
         return
 
+    client, should_close = _connect_redis(redis_url)
+    if client is None:
+        return
     try:
-        client = _get_redis_client(url)
-        if client is not None:
-            client.publish(tenant_channel(tenant_id), encoded)
+        redis_envelope = {**envelope, "_origin": _PROCESS_ORIGIN_ID}
+        redis_encoded = json.dumps(redis_envelope, separators=(",", ":"), default=str)
+        client.publish(tenant_channel(tenant_id), redis_encoded)
     except Exception:
         logger.debug("sse: redis publish failed for tenant=%s channel=%s", tenant_id, tenant_channel(tenant_id))
+    finally:
+        if should_close:
+            with suppress(Exception):
+                client.close()
 
 
-def _stream_from_redis(
-    tenant_id: int,
-    redis_url: str,
-    *,
-    max_events: int | None,
-    keepalive_seconds: float,
-) -> Iterator[str] | None:
-    """Try to subscribe via Redis pub/sub. Returns None if Redis is unreachable."""
+def _fanout_in_process(tenant_id: int, encoded: str) -> None:
+    with _lock:
+        queues = list(_subscribers.get(tenant_id, ()))
+    for q in queues:
+        _enqueue_nowait(q, encoded)
+
+
+def _run_redis_bridge(redis_url: str, tenant_id: int, stop_event: threading.Event) -> None:
+    """Subscribe one Redis pub/sub socket per `(redis_url, tenant_id)` and fan out locally."""
+    client: Any | None = None
+    pubsub: Any | None = None
     try:
         import redis
 
@@ -174,44 +183,67 @@ def _stream_from_redis(
             redis_url,
             decode_responses=True,
             socket_connect_timeout=1.0,
-            socket_timeout=keepalive_seconds + 2.0,
+            socket_timeout=2.0,
         )
         client.ping()
         pubsub = client.pubsub(ignore_subscribe_messages=True)
         pubsub.subscribe(tenant_channel(tenant_id))
+
+        while not stop_event.is_set():
+            msg = pubsub.get_message(timeout=1.0)
+            if msg is None or msg.get("type") != "message":
+                continue
+            raw = msg.get("data")
+            if not isinstance(raw, str):
+                continue
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict):
+                    if parsed.get("_origin") == _PROCESS_ORIGIN_ID:
+                        continue
+                    if "_origin" in parsed:
+                        parsed.pop("_origin", None)
+                        raw = json.dumps(parsed, separators=(",", ":"), default=str)
+            except ValueError:
+                pass
+            _fanout_in_process(tenant_id, raw)
     except Exception:
-        logger.debug("sse: redis subscribe unavailable for tenant=%s; using in-process bus", tenant_id)
-        return None
-
-    def _gen() -> Iterator[str]:
-        sent = 0
-        try:
-            while max_events is None or sent < max_events:
-                msg = pubsub.get_message(timeout=keepalive_seconds)
-                if msg is None:
-                    yield ": keepalive\n\n"
-                    continue
-                if msg.get("type") != "message":
-                    continue
-                raw = msg.get("data")
-                if not isinstance(raw, str):
-                    continue
-                event_type = "message"
-                try:
-                    parsed = json.loads(raw)
-                    if isinstance(parsed, dict) and isinstance(parsed.get("type"), str):
-                        event_type = parsed["type"]
-                except ValueError:
-                    pass
-                yield format_sse_frame(event_type, raw)
-                sent += 1
-        finally:
-            with suppress(Exception):
+        logger.debug("sse: redis bridge stopped for tenant=%s; using in-process bus", tenant_id)
+    finally:
+        with suppress(Exception):
+            if pubsub is not None:
                 pubsub.close()
-            with suppress(Exception):
+        with suppress(Exception):
+            if client is not None:
                 client.close()
+        with _bridge_lock:
+            if _active_bridges.get((redis_url, tenant_id)) is stop_event:
+                _active_bridges.pop((redis_url, tenant_id), None)
 
-    return _gen()
+
+def _ensure_redis_bridge(redis_url: str, tenant_id: int) -> None:
+    key = (redis_url, tenant_id)
+    with _bridge_lock:
+        if key in _active_bridges:
+            return
+        stop_event = threading.Event()
+        _active_bridges[key] = stop_event
+    thread = threading.Thread(
+        target=_run_redis_bridge,
+        args=(redis_url, tenant_id, stop_event),
+        name=f"sse-redis-bridge-{tenant_id}",
+        daemon=True,
+    )
+    thread.start()
+
+
+def _stop_redis_bridge_if_unused(redis_url: str, tenant_id: int) -> None:
+    if subscriber_count(tenant_id) > 0:
+        return
+    with _bridge_lock:
+        stop_event = _active_bridges.pop((redis_url, tenant_id), None)
+    if stop_event is not None:
+        stop_event.set()
 
 
 def stream_tenant_events(
@@ -241,31 +273,31 @@ def stream_tenant_events(
         return
 
     url = _configured_redis_url() if redis_url is None else redis_url.strip()
-    if url:
-        redis_iter = _stream_from_redis(
-            tenant_id,
-            url,
-            max_events=max_events,
-            keepalive_seconds=keepalive_seconds,
-        )
-        if redis_iter is not None:
-            yield from redis_iter
-            return
 
     sent = 0
-    with subscribe_tenant(tenant_id) as q:
-        while max_events is None or sent < max_events:
-            try:
-                raw = q.get(timeout=keepalive_seconds)
-            except queue.Empty:
-                yield ": keepalive\n\n"
-                continue
-            event_type = "message"
-            try:
-                parsed = json.loads(raw)
-                if isinstance(parsed, dict) and isinstance(parsed.get("type"), str):
-                    event_type = parsed["type"]
-            except ValueError:
-                pass
-            yield format_sse_frame(event_type, raw)
-            sent += 1
+    try:
+        with subscribe_tenant(tenant_id) as q:
+            if url:
+                _ensure_redis_bridge(url, tenant_id)
+            while max_events is None or sent < max_events:
+                try:
+                    raw = q.get(timeout=keepalive_seconds)
+                except queue.Empty:
+                    yield ": keepalive\n\n"
+                    continue
+                event_type = "message"
+                try:
+                    parsed = json.loads(raw)
+                    if isinstance(parsed, dict):
+                        if "_origin" in parsed:
+                            parsed.pop("_origin", None)
+                            raw = json.dumps(parsed, separators=(",", ":"), default=str)
+                        if isinstance(parsed.get("type"), str):
+                            event_type = parsed["type"]
+                except ValueError:
+                    pass
+                yield format_sse_frame(event_type, raw)
+                sent += 1
+    finally:
+        if url:
+            _stop_redis_bridge_if_unused(url, tenant_id)

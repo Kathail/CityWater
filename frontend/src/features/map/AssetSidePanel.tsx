@@ -10,6 +10,7 @@ import {
   type OroIsolationTraceResponse,
   type SewerTraceResponse,
 } from "../../lib/oroApi";
+import { isOfflineQueuedError } from "../../lib/apiClient";
 import { PRIORITY_TEXT } from "../../lib/theme";
 import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
@@ -587,7 +588,18 @@ function AssetTieNotesEditor({
         });
       }
     },
-    onError: (err) => setSaveError(translateApiError(err)),
+    onError: (err) => {
+      if (isOfflineQueuedError(err)) {
+        setEditing(false);
+        setSaveError(null);
+        showToast({
+          tone: "info",
+          message: `Tie notes for ${assetUid} saved offline: will sync when you reconnect.`,
+        });
+        return;
+      }
+      setSaveError(translateApiError(err));
+    },
   });
 
   return (

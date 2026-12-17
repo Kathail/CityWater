@@ -27,6 +27,17 @@ def test_security_headers_present(client):
     assert resp.headers.get("X-Frame-Options") == "DENY"
     assert "strict-origin" in resp.headers.get("Referrer-Policy", "")
     assert "geolocation=(self)" in resp.headers.get("Permissions-Policy", "")
+    assert "microphone=(self)" in resp.headers.get("Permissions-Policy", "")
+
+
+def test_healthz_redacts_version_in_production_for_unauthenticated(monkeypatch, app, client):
+    monkeypatch.setattr(app.config["SETTINGS"], "environment", "production")
+    resp = client.get("/healthz")
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body == {"db": "ok"}
+    assert "version" not in body
+    assert "environment" not in body
 
 
 def test_request_id_round_trips(client):

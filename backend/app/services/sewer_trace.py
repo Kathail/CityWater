@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict, deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from geoalchemy2 import Geography
@@ -27,10 +27,12 @@ from sqlalchemy.orm import aliased
 
 from app.extensions import db
 from app.models import Asset, AssetLink, GisAddress, GisServiceLateral, Inspection
+from app.services.geometry import wkb_to_geojson
 from app.services.isolation import (
     DEAD_ASSET_STATUSES,
     MAX_TRACE_NODES,
     AssetSummary,
+    _light_summary_from_row,
     _to_summary,
     address_sort_key,
 )
@@ -364,12 +366,64 @@ def run_sewer_trace(
         for a, b in directed_edges:
             node_ids.add(a)
             node_ids.add(b)
-        assets = db.session.scalars(select(Asset).where(Asset.id.in_(node_ids))).all()
-        assets_by_id = {a.id: _to_summary(a) for a in assets}
+        light_rows = db.session.execute(
+            select(
+                Asset.id,
+                Asset.asset_uid,
+                Asset.class_code,
+                Asset.status,
+                Asset.address_cached,
+                Asset.condition,
+                Asset.criticality,
+                Asset.diameter_mm,
+                Asset.tie_notes,
+                Asset.attrs,
+            ).where(Asset.id.in_(node_ids))
+        ).all()
+        assets_by_id = {row.id: _light_summary_from_row(row) for row in light_rows}
         base = trace_sewer_clearing(
             start_asset_id=target_asset.id,
             directed_edges=directed_edges,
             assets_by_id=assets_by_id,
+        )
+        reached_ids: set[int] = {base.target.id}
+        if base.setup_manhole is not None:
+            reached_ids.add(base.setup_manhole.id)
+        if base.check_manhole is not None:
+            reached_ids.add(base.check_manhole.id)
+        for group in (base.downstream_manholes, base.upstream_manholes, base.upstream_mains):
+            for s in group:
+                reached_ids.add(s.id)
+
+        geom_rows = db.session.execute(
+            select(Asset.id, Asset.geom).where(Asset.id.in_(reached_ids))
+        ).all()
+        geom_by_id = {
+            row.id: (wkb_to_geojson(row.geom) if row.geom is not None else None)
+            for row in geom_rows
+        }
+        base = replace(
+            base,
+            target=replace(base.target, geometry=geom_by_id.get(base.target.id)),
+            setup_manhole=(
+                replace(base.setup_manhole, geometry=geom_by_id.get(base.setup_manhole.id))
+                if base.setup_manhole is not None
+                else None
+            ),
+            check_manhole=(
+                replace(base.check_manhole, geometry=geom_by_id.get(base.check_manhole.id))
+                if base.check_manhole is not None
+                else None
+            ),
+            downstream_manholes=[
+                replace(s, geometry=geom_by_id.get(s.id)) for s in base.downstream_manholes
+            ],
+            upstream_manholes=[
+                replace(s, geometry=geom_by_id.get(s.id)) for s in base.upstream_manholes
+            ],
+            upstream_mains=[
+                replace(s, geometry=geom_by_id.get(s.id)) for s in base.upstream_mains
+            ],
         )
         main_ids = _surcharge_main_ids(base)
         uid_map = {aid: s.asset_uid for aid, s in assets_by_id.items()}

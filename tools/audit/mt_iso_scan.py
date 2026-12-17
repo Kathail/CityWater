@@ -107,6 +107,25 @@ def main() -> int:
                 "endpoint reads tenant_id from client request — must derive from session",
             ))
 
+    # 3b. Ban session.get() on models other than Tenant and AssetClass
+    session_get_pattern = re.compile(r"\bsession\.get\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,")
+    for path in BACKEND.rglob("*.py"):
+        if "__pycache__" in path.parts:
+            continue
+        try:
+            src = path.read_text()
+        except UnicodeDecodeError:
+            continue
+        for m in session_get_pattern.finditer(src):
+            model_name = m.group(1)
+            if model_name not in {"Tenant", "AssetClass"}:
+                line_no = src[: m.start()].count("\n") + 1
+                findings.append((
+                    "high", "CP-MT-4",
+                    f"{path.relative_to(REPO)}:{line_no}",
+                    f"db.session.get({model_name}, ...) bypasses do_orm_execute loader criteria; use select({model_name}).where(...)",
+                ))
+
     # 4. RQ jobs (if any) — every job entry point should take tenant_id.
     jobs_dir = BACKEND / "jobs"
     if jobs_dir.exists():

@@ -329,6 +329,7 @@ def wipe_tenant_operational_data(
             db.session.add(demo_user)
             db.session.flush()
         else:
+            demo_user.full_name = "Timmins Demo Admin"
             demo_user.is_active = True
             demo_user.deleted_at = None
             demo_user.password_hash = hash_password(DEMO_ADMIN_PASSWORD)
@@ -347,9 +348,19 @@ def wipe_tenant_operational_data(
 
     # Clear any tenant-level overrides/CBA config so simulator starts clean.
     settings = dict(tenant.settings or {})
-    settings.pop("asset_class_overrides", None)
-    settings.pop("cba_rules", None)
-    tenant.settings = settings
+    if is_demo_tenant:
+        merged_demo_settings: dict = {
+            k: settings[k]
+            for k in ("cba_rules", "scada_webhook_secret", "scada_auto_intake")
+            if k in settings
+        }
+        merged_demo_settings["citizen_portal_enabled"] = True
+        merged_demo_settings.pop("logo_url", None)
+        tenant.settings = merged_demo_settings
+    else:
+        settings.pop("asset_class_overrides", None)
+        settings.pop("cba_rules", None)
+        tenant.settings = settings
     flag_modified(tenant, "settings")
 
     db.session.commit()

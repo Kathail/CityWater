@@ -15,6 +15,7 @@ Each cron service builds from the same `/backend` root directory and `backend/Do
 | `cron-schedules` | `*/5 * * * *` | `flask --app app.wsgi schedules-tick` | Fans out due recurring PM `Schedule` rows across all tenants (each schedule isolated in a savepoint). |
 | `cron-geocode` | `* * * * *` | `flask --app app.wsgi geocode-tick` | Drains `geocode_queue` against local tenant PostGIS `gis_addresses`/`gis_streets` first, then optional Nominatim fallback. |
 | `cron-demo-reset` | `0 8 * * *` | `sh -c 'flask --app app.wsgi wipe-demo-data --tenant demo --yes && flask --app app.wsgi seed-timmins-network --tenant demo --seed 42 && flask --app app.wsgi simulate-timmins-year --tenant demo --seed 42 --months 12 --scale 1.0'` | Nightly reset (03:00 EST / 04:00 EDT) of the public `/try-demo` Timmins sandbox (`slug == "demo"`). |
+| `cron-backup` | `0 7 * * *` | `/backup/backup.sh` (`infra/Dockerfile.backup`, root `/infra`) | Daily `pg_dump` encrypted with `age` and uploaded to S3/B2 with 7-year retention. |
 
 ### Notes on `cron-demo-reset` & Safeguards
 
@@ -29,6 +30,11 @@ Each cron service builds from the same `/backend` root directory and `backend/Do
    - Strategic seized valves and bagged hydrants with Fire Dept audit trails
    - Featured Quick Tour sewer mains guaranteed to have connected Setup + Check manholes and Grade 4 PACP CCTV defects (`RMJ` + `FM`)
    - 12 months of seasonal WOs, MECP break/backup reports, O. Reg. 170/03 water quality readings, crews, contractors, and PM schedules.
+
+### Backup & 7-Year Retention Checklist
+- [ ] **Required env vars on `cron-backup`:** `DATABASE_URL`, `BACKUP_BUCKET`, `BACKUP_S3_ENDPOINT`, `BACKUP_AGE_RECIPIENT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`
+- [ ] **S3 Object Versioning:** Enable object versioning and lifecycle retention on `S3_BUCKET` for WO attachments and compliance records.
+- [ ] **Quarterly restore drill:** Verify backup integrity quarterly with `age -d -i <key.txt> <backup.dump.age> | pg_restore --list`.
 
 ---
 

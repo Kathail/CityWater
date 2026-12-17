@@ -62,6 +62,7 @@ export function LayerPanel({
   onSelectPreset,
 }: Props) {
   const asideRef = useRef<HTMLElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const { fieldMode } = useFieldMode();
   const [collapsedDomains, setCollapsedDomains] = useState<Set<string>>(() => new Set());
   const [isDrawerViewport, setIsDrawerViewport] = useState<boolean>(() =>
@@ -80,17 +81,51 @@ export function LayerPanel({
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
-  // Overlay drawer Escape handler (<1280px or Field Mode)
+  // Overlay drawer WCAG focus trap & Escape handler (<1280px or Field Mode)
   useEffect(() => {
-    if (!isOverlayDrawer || !open || !onClose) return;
+    if (!isOverlayDrawer || !open) return;
+    const FOCUSABLE =
+      'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    (closeBtnRef.current ?? asideRef.current)?.focus();
+
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         e.preventDefault();
         onClose?.();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const root = asideRef.current;
+      if (!root) return;
+      const focusables = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (el) => !el.hasAttribute("disabled") && el.offsetParent !== null,
+      );
+      if (focusables.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first || !root.contains(document.activeElement)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (document.activeElement === last || !root.contains(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
       }
     }
+
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (previouslyFocused?.isConnected) {
+        previouslyFocused.focus();
+      }
+    };
   }, [isOverlayDrawer, open, onClose]);
 
   // Sync the HTML `inert` attribute imperatively (React 18 lacks native
@@ -171,6 +206,7 @@ export function LayerPanel({
           <p className="section-label-strong">Layers</p>
           {onClose && (
             <button
+              ref={closeBtnRef}
               type="button"
               onClick={onClose}
               aria-label="Hide layers panel"

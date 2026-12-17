@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import logging
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -1607,8 +1608,13 @@ def update_task(wo_number: str, task_id: int):
     data = _validate(TaskUpdate, request.get_json(silent=True) or {})
     wo = _get_wo(wo_number)
     _require_mutable_wo(wo)
-    task = db.session.get(WorkOrderTask, task_id)
-    if not task or task.work_order_id != wo.id:
+    task = db.session.scalar(
+        select(WorkOrderTask).where(
+            WorkOrderTask.id == task_id,
+            WorkOrderTask.work_order_id == wo.id,
+        )
+    )
+    if not task:
         raise NotFoundError(f"task {task_id} not found")
 
     if data.title is not None:
@@ -1781,8 +1787,14 @@ def upload_attachment_endpoint(wo_number: str):
         geo=geo,
         uploaded_by=current_user.id,
     )
-    db.session.add(attachment)
-    db.session.commit()
+    try:
+        db.session.add(attachment)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        with contextlib.suppress(Exception):
+            delete_attachment(s3_key)
+        raise
     db.session.refresh(attachment)
     return jsonify(_serialize_attachment(attachment)), 201
 

@@ -16,6 +16,9 @@ from datetime import datetime
 from typing import Any
 from xml.sax.saxutils import escape as xml_escape
 
+from PIL import Image as _PilImage
+from PIL import ImageOps as _PilImageOps
+
 from app.services.report_renderers import decode_safe_pdf_logo
 
 logger = logging.getLogger(__name__)
@@ -24,6 +27,7 @@ MAX_EMBED_PHOTO_BYTES = 10 * 1024 * 1024
 MAX_EMBED_PHOTO_PIXELS = 25_000_000
 MAX_EMBED_PHOTOS = 6
 _ALLOWED_PIL_FORMATS = frozenset({"PNG", "JPEG", "WEBP"})
+_PilImage.MAX_IMAGE_PIXELS = MAX_EMBED_PHOTO_PIXELS
 
 
 def _esc(value: Any, default: str = "—") -> str:
@@ -32,9 +36,12 @@ def _esc(value: Any, default: str = "—") -> str:
     return xml_escape(str(value))
 
 
-def fetch_attachment_bytes(s3_key: str) -> bytes | None:
+def fetch_attachment_bytes(s3_key: str, *, tenant_id: int | None = None) -> bytes | None:
     """Fetch an attachment's raw bytes from S3 storage, returning None if unavailable."""
     if not s3_key:
+        return None
+    if tenant_id is not None and not s3_key.startswith(f"tenants/{tenant_id}/"):
+        logger.warning("rejecting cross-tenant or malformed photo s3_key=%s for tenant_id=%s", s3_key, tenant_id)
         return None
     try:
         from app.services import storage
@@ -64,28 +71,24 @@ def sanitize_embed_photo(raw: bytes) -> tuple[bytes, int, int] | None:
     if not raw or len(raw) > MAX_EMBED_PHOTO_BYTES:
         return None
     try:
-        from PIL import Image as PilImage
-
-        prev_max = PilImage.MAX_IMAGE_PIXELS
-        PilImage.MAX_IMAGE_PIXELS = MAX_EMBED_PHOTO_PIXELS
-        try:
-            with PilImage.open(io.BytesIO(raw)) as img:
-                if img.format not in _ALLOWED_PIL_FORMATS:
-                    return None
-                img.load()
-                if img.mode in {"RGBA", "LA", "P"}:
-                    rgba = img.convert("RGBA")
-                    bg = PilImage.new("RGB", rgba.size, (255, 255, 255))
-                    bg.paste(rgba, mask=rgba.split()[3])
-                    clean = bg
-                else:
-                    clean = img.convert("RGB")
-                clean.thumbnail((1200, 900))
-                out = io.BytesIO()
-                clean.save(out, format="PNG")
-                return out.getvalue(), clean.width, clean.height
-        finally:
-            PilImage.MAX_IMAGE_PIXELS = prev_max
+        with _PilImage.open(io.BytesIO(raw)) as img:
+            if img.format not in _ALLOWED_PIL_FORMATS:
+                return None
+            if img.width * img.height > MAX_EMBED_PHOTO_PIXELS:
+                return None
+            img.load()
+            oriented = _PilImageOps.exif_transpose(img)
+            if oriented.mode in {"RGBA", "LA", "P"}:
+                rgba = oriented.convert("RGBA")
+                bg = _PilImage.new("RGB", rgba.size, (255, 255, 255))
+                bg.paste(rgba, mask=rgba.split()[3])
+                clean = bg
+            else:
+                clean = oriented.convert("RGB")
+            clean.thumbnail((1200, 900))
+            out = io.BytesIO()
+            clean.save(out, format="JPEG", quality=82, optimize=True)
+            return out.getvalue(), clean.width, clean.height
     except Exception:
         logger.debug("failed to sanitize photo for PDF embedding", exc_info=True)
         return None
@@ -308,7 +311,13 @@ def _grid_table(
     return tbl
 
 
-def _append_photos_section(story: list[Any], rl: dict[str, Any], photos_block: dict[str, Any] | None) -> None:
+def _append_photos_section(
+    story: list[Any],
+    rl: dict[str, Any],
+    photos_block: dict[str, Any] | None,
+    *,
+    tenant_id: int | None = None,
+) -> None:
     paragraph = rl["Paragraph"]
     spacer = rl["Spacer"]
     rl_image = rl["RLImage"]
@@ -340,7 +349,7 @@ def _append_photos_section(story: list[Any], rl: dict[str, Any], photos_block: d
         s3_key = str(photo.get("s3_key") or "")
         caption = f"<b>[{_esc(phase)}]</b> {_esc(filename)}" + (f" · {_esc(taken)}" if taken else "")
 
-        raw = fetch_attachment_bytes(s3_key)
+        raw = fetch_attachment_bytes(s3_key, tenant_id=tenant_id)
         sanitized = sanitize_embed_photo(raw) if raw is not None else None
         if sanitized is not None:
             png_bytes, img_w, img_h = sanitized
@@ -548,7 +557,7 @@ def render_watermain_break_pdf(
         )
     )
 
-    _append_photos_section(story, rl, snapshot.get("photos"))
+    _append_photos_section(story, rl, snapshot.get("photos"), tenant_id=snapshot.get("tenant_id"))
     doc.build(story)
     return buffer.getvalue()
 
@@ -727,7 +736,7 @@ def render_sewer_backup_pdf(
         )
     )
 
-    _append_photos_section(story, rl, snapshot.get("photos"))
+    _append_photos_section(story, rl, snapshot.get("photos"), tenant_id=snapshot.get("tenant_id"))
     doc.build(story)
     return buffer.getvalue()
 

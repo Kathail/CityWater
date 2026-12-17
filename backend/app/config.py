@@ -83,6 +83,18 @@ class Settings(BaseSettings):
     email_from: str = Field(default="CityWater <noreply@citywater.local>")
     public_base_url: str = Field(default="")
 
+    # SMS driver: "auto" ("stdout" in dev/test, "disabled" in prod), "stdout", "webhook", or "disabled".
+    sms_provider: str = Field(default="auto")
+    sms_webhook_url: str = Field(default="")
+    sms_webhook_token: str = Field(default="")
+
+    @property
+    def effective_sms_provider(self) -> str:
+        raw = (self.sms_provider or "auto").strip().lower()
+        if raw == "auto":
+            return "stdout" if self.environment in {"development", "test"} else "disabled"
+        return raw
+
     # Object storage for attachments. AGENTS.md: "Config via pydantic-settings
     # reading from env. No hardcoded values." Plumb the values that
     # services/storage.py used to read straight from os.environ here.

@@ -7,17 +7,8 @@ import { translateApiError } from "../../lib/translateApiError";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { Logo } from "../../components/Logo";
-import { login, type AuthEnvelope } from "./api";
+import { login, loginDemoSession, type AuthEnvelope } from "./api";
 import { ME_QUERY_KEY } from "./useAuth";
-
-// Sandbox demo tenant pre-loaded with simulated work. Anyone hitting the
-// "Try the demo" button lands on the admin profile of this tenant - the
-// data is sandbox content, no real customers.
-const DEMO_LOGIN = {
-  tenant_slug: "demo",
-  email: "admin@demo.citywater.io",
-  password: "DemoPassword123!",
-};
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -45,7 +36,7 @@ export function LoginPage() {
   });
 
   const demoMutation = useMutation<AuthEnvelope, Error>({
-    mutationFn: () => login(DEMO_LOGIN),
+    mutationFn: () => loginDemoSession(),
     onSuccess: (data) => {
       void completeLogin(data);
     },

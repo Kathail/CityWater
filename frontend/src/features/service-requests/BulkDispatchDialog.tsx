@@ -3,6 +3,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { Modal } from "../../components/Modal";
+import { isOfflineQueuedError } from "../../lib/apiClient";
+import { showToast } from "../../lib/toast";
 import { translateApiError } from "../../lib/translateApiError";
 import { lookupUserByEmployeeNumber } from "../admin/api";
 import {
@@ -124,7 +126,17 @@ export function BulkDispatchDialog({ srNumbers, onClose, onComplete }: Props) {
       queryClient.invalidateQueries({ queryKey: ["operator-load"] });
       onComplete(resp);
     },
-    onError: (e) => setErrorMessage(translateApiError(e)),
+    onError: (e) => {
+      if (isOfflineQueuedError(e)) {
+        showToast({
+          tone: "info",
+          message: `Queued ${srNumbers.length} service request dispatch(es) offline.`,
+        });
+        onClose();
+        return;
+      }
+      setErrorMessage(translateApiError(e));
+    },
   });
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {

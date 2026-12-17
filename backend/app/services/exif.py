@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from io import BytesIO
 from typing import BinaryIO
 
-from PIL import ExifTags, Image
+from PIL import ExifTags, Image, ImageOps
 
 # Cap decoded pixel count (~25 MP) to prevent decompression bomb DoS.
 Image.MAX_IMAGE_PIXELS = 25_000_000
@@ -94,11 +94,14 @@ def strip_non_gps_exif(stream: BinaryIO) -> bytes:
         with Image.open(stream) as img:
             out = BytesIO()
             fmt = img.format or "JPEG"
+            transposed = ImageOps.exif_transpose(img)
+            if fmt == "JPEG" and transposed.mode not in {"RGB", "L"}:
+                transposed = transposed.convert("RGB")
             save_kwargs: dict[str, int] = {}
             if fmt == "JPEG":
                 save_kwargs["quality"] = 90
             # No `exif=` parameter → no EXIF in output
-            img.save(out, format=fmt, **save_kwargs)
+            transposed.save(out, format=fmt, **save_kwargs)
     except (OSError, Image.UnidentifiedImageError, Image.DecompressionBombError) as e:
         stream.seek(pos)
         raise ValueError(f"invalid or oversized image: {e}") from e

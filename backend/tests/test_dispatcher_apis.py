@@ -8,7 +8,15 @@ from flask_migrate import upgrade as flask_migrate_upgrade
 from sqlalchemy import inspect, select
 
 from app.extensions import db
-from app.models import AuditLog, Crew, CrewMember, DispatchHandoffLog, ServiceRequest, WorkOrder
+from app.models import (
+    AuditLog,
+    CallerNotificationLog,
+    Crew,
+    CrewMember,
+    DispatchHandoffLog,
+    ServiceRequest,
+    WorkOrder,
+)
 from app.services.geometry import geojson_to_wkb
 from app.services.sse import subscribe_tenant
 from tests.conftest import login_client, make_tenant, make_user
@@ -391,6 +399,38 @@ def test_caller_templates_notify_and_history(app, tenant, supervisor_client, tec
         select(AuditLog).where(AuditLog.action == "dispatch.caller_notified", AuditLog.entity_id == str(sr.id))
     )
     assert audit_row is not None
+
+
+def test_notify_caller_sms_rejected_in_prod_when_unconfigured(
+    monkeypatch, app, tenant, supervisor_client
+):
+    assert tenant.slug != "demo"
+    monkeypatch.setattr(app.config["SETTINGS"], "environment", "production")
+    monkeypatch.setattr(app.config["SETTINGS"], "sms_provider", "auto")
+
+    sr = _make_sr(
+        tenant.id,
+        "SR-2026-00201",
+        caller_name="Prod Caller",
+        caller_phone="705-555-0144",
+    )
+    db.session.commit()
+
+    tmpl_resp = supervisor_client.get("/api/v1/dispatch/caller-templates")
+    assert tmpl_resp.status_code == 200
+    assert tmpl_resp.get_json()["sms_enabled"] is False
+
+    sms_resp = supervisor_client.post(
+        f"/api/v1/dispatch/service-requests/{sr.sr_number}/notify-caller",
+        json={"channel": "sms", "template_code": "received"},
+    )
+    assert sms_resp.status_code == 422
+    assert sms_resp.get_json()["error"]["code"] == "sms_not_configured"
+
+    rows = db.session.scalars(
+        select(CallerNotificationLog).where(CallerNotificationLog.service_request_id == sr.id)
+    ).all()
+    assert rows == []
 
 
 def test_handoff_logs_escalation_ack_and_tenant_checks(
