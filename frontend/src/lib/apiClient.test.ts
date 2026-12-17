@@ -285,9 +285,11 @@ describe("apiClient", () => {
       vi.stubGlobal("fetch", vi.fn().mockRejectedValue(abortErr));
       controller.abort();
 
-      await expect(apiFetch("/api/v1/assets", { signal: controller.signal })).rejects.toMatchObject({
-        name: "AbortError",
-      });
+      await expect(apiFetch("/api/v1/assets", { signal: controller.signal })).rejects.toMatchObject(
+        {
+          name: "AbortError",
+        },
+      );
     });
 
     it("allows field-operator mutation paths in isQueueablePath while blocking auth/invitations", () => {

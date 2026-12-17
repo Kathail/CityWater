@@ -13,19 +13,14 @@ from app.models.mixins import AuditableMixin
 
 _PENDING_KEY = "_pending_audit_entries"
 _NEVER_AUDIT_FIELDS: set[str] = {"password_hash", "token_hash"}
-_REDACTED_JSON_KEYS: frozenset[str] = frozenset(
-    {"scada_webhook_secret", "password_hash", "token_hash"}
-)
+_REDACTED_JSON_KEYS: frozenset[str] = frozenset({"scada_webhook_secret", "password_hash", "token_hash"})
 
 
 def _serialize(value: Any) -> Any:
     if value is None:
         return None
     if isinstance(value, dict):
-        return {
-            k: ("[REDACTED]" if k in _REDACTED_JSON_KEYS else _serialize(v))
-            for k, v in value.items()
-        }
+        return {k: ("[REDACTED]" if k in _REDACTED_JSON_KEYS else _serialize(v)) for k, v in value.items()}
     if isinstance(value, list):
         return [_serialize(v) for v in value]
     if hasattr(value, "isoformat"):

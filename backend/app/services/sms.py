@@ -24,9 +24,7 @@ def is_sms_enabled_for_tenant(tenant_slug: str | None) -> bool:
     """Return True when SMS delivery is active for the given tenant."""
     settings = current_app.config["SETTINGS"]
     provider = _effective_provider_for_tenant(tenant_slug)
-    return provider == "stdout" or (
-        provider == "webhook" and bool(settings.sms_webhook_url.strip())
-    )
+    return provider == "stdout" or (provider == "webhook" and bool(settings.sms_webhook_url.strip()))
 
 
 def send_caller_update_sms(*, to: str, body: str, tenant_slug: str | None = None) -> None:
@@ -40,11 +38,7 @@ def send_caller_update_sms(*, to: str, body: str, tenant_slug: str | None = None
 
     webhook_url = settings.sms_webhook_url.strip()
     if provider == "webhook" and webhook_url:
-        headers = (
-            {"Authorization": f"Bearer {settings.sms_webhook_token}"}
-            if settings.sms_webhook_token
-            else {}
-        )
+        headers = {"Authorization": f"Bearer {settings.sms_webhook_token}"} if settings.sms_webhook_token else {}
         httpx.post(
             webhook_url,
             headers=headers,

@@ -350,9 +350,7 @@ def wipe_tenant_operational_data(
     settings = dict(tenant.settings or {})
     if is_demo_tenant:
         merged_demo_settings: dict = {
-            k: settings[k]
-            for k in ("cba_rules", "scada_webhook_secret", "scada_auto_intake")
-            if k in settings
+            k: settings[k] for k in ("cba_rules", "scada_webhook_secret", "scada_auto_intake") if k in settings
         }
         merged_demo_settings["citizen_portal_enabled"] = True
         merged_demo_settings.pop("logo_url", None)

@@ -401,9 +401,7 @@ def test_caller_templates_notify_and_history(app, tenant, supervisor_client, tec
     assert audit_row is not None
 
 
-def test_notify_caller_sms_rejected_in_prod_when_unconfigured(
-    monkeypatch, app, tenant, supervisor_client
-):
+def test_notify_caller_sms_rejected_in_prod_when_unconfigured(monkeypatch, app, tenant, supervisor_client):
     assert tenant.slug != "demo"
     monkeypatch.setattr(app.config["SETTINGS"], "environment", "production")
     monkeypatch.setattr(app.config["SETTINGS"], "sms_provider", "auto")

@@ -260,7 +260,9 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     return response;
   } catch (err) {
     if (
-      (typeof DOMException !== "undefined" && err instanceof DOMException && err.name === "AbortError") ||
+      (typeof DOMException !== "undefined" &&
+        err instanceof DOMException &&
+        err.name === "AbortError") ||
       (err instanceof Error && err.name === "AbortError")
     ) {
       throw err;

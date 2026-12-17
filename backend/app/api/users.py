@@ -183,11 +183,7 @@ def update_me():
     # profile UI send `default_area_id: null`; the `is not None` form
     # silently dropped that update.
     fields_set = data.model_fields_set
-    if (
-        "full_name" in fields_set
-        or "title" in fields_set
-        or "phone" in fields_set
-    ):
+    if "full_name" in fields_set or "title" in fields_set or "phone" in fields_set:
         _guard_demo_admin(user, action="modify")
     if "full_name" in fields_set and data.full_name is not None:
         user.full_name = data.full_name

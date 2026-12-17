@@ -465,9 +465,7 @@ def _attach_geometries(
         target=replace(result.target, geometry=geom_by_id.get(result.target.id)),
         isolation_valves=[replace(s, geometry=geom_by_id.get(s.id)) for s in result.isolation_valves],
         skipped_valves=[replace(s, geometry=geom_by_id.get(s.id)) for s in result.skipped_valves],
-        affected_hydrants=[
-            replace(s, geometry=geom_by_id.get(s.id)) for s in result.affected_hydrants
-        ],
+        affected_hydrants=[replace(s, geometry=geom_by_id.get(s.id)) for s in result.affected_hydrants],
         affected_mains=[replace(s, geometry=geom_by_id.get(s.id)) for s in result.affected_mains],
         other_affected=[replace(s, geometry=geom_by_id.get(s.id)) for s in result.other_affected],
     )
@@ -633,13 +631,8 @@ def run_isolation_trace(
             for s in group:
                 reached_ids.add(s.id)
 
-        geom_rows = db.session.execute(
-            select(Asset.id, Asset.geom).where(Asset.id.in_(reached_ids))
-        ).all()
-        geom_by_id = {
-            row.id: (wkb_to_geojson(row.geom) if row.geom is not None else None)
-            for row in geom_rows
-        }
+        geom_rows = db.session.execute(select(Asset.id, Asset.geom).where(Asset.id.in_(reached_ids))).all()
+        geom_by_id = {row.id: (wkb_to_geojson(row.geom) if row.geom is not None else None) for row in geom_rows}
         expanded = _attach_geometries(expanded, geom_by_id)
         affected_addresses = _fetch_affected_water_addresses(_isolated_water_main_ids(expanded))
         critical_facilities = _build_critical_facility_alerts(affected_addresses)

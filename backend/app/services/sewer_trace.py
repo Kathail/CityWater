@@ -395,13 +395,8 @@ def run_sewer_trace(
             for s in group:
                 reached_ids.add(s.id)
 
-        geom_rows = db.session.execute(
-            select(Asset.id, Asset.geom).where(Asset.id.in_(reached_ids))
-        ).all()
-        geom_by_id = {
-            row.id: (wkb_to_geojson(row.geom) if row.geom is not None else None)
-            for row in geom_rows
-        }
+        geom_rows = db.session.execute(select(Asset.id, Asset.geom).where(Asset.id.in_(reached_ids))).all()
+        geom_by_id = {row.id: (wkb_to_geojson(row.geom) if row.geom is not None else None) for row in geom_rows}
         base = replace(
             base,
             target=replace(base.target, geometry=geom_by_id.get(base.target.id)),
@@ -415,15 +410,9 @@ def run_sewer_trace(
                 if base.check_manhole is not None
                 else None
             ),
-            downstream_manholes=[
-                replace(s, geometry=geom_by_id.get(s.id)) for s in base.downstream_manholes
-            ],
-            upstream_manholes=[
-                replace(s, geometry=geom_by_id.get(s.id)) for s in base.upstream_manholes
-            ],
-            upstream_mains=[
-                replace(s, geometry=geom_by_id.get(s.id)) for s in base.upstream_mains
-            ],
+            downstream_manholes=[replace(s, geometry=geom_by_id.get(s.id)) for s in base.downstream_manholes],
+            upstream_manholes=[replace(s, geometry=geom_by_id.get(s.id)) for s in base.upstream_manholes],
+            upstream_mains=[replace(s, geometry=geom_by_id.get(s.id)) for s in base.upstream_mains],
         )
         main_ids = _surcharge_main_ids(base)
         uid_map = {aid: s.asset_uid for aid, s in assets_by_id.items()}
